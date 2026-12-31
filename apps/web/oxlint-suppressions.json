@@ -64,11 +64,6 @@
       "count": 5
     }
   },
-  "src/app/components/JoinScreen.tsx": {
-    "conclave/no-comments": {
-      "count": 4
-    }
-  },
   "src/app/components/KnockPrompt.tsx": {
     "conclave/no-comments": {
       "count": 6
@@ -81,12 +76,7 @@
   },
   "src/app/components/MeetsMainContent.tsx": {
     "conclave/no-comments": {
-      "count": 19
-    }
-  },
-  "src/app/components/MeetsWaitingScreen.tsx": {
-    "conclave/no-comments": {
-      "count": 2
+      "count": 17
     }
   },
   "src/app/components/ParticipantsPanel.tsx": {
@@ -191,7 +181,7 @@
   },
   "src/app/hooks/useMeetSocket.ts": {
     "conclave/no-comments": {
-      "count": 93
+      "count": 90
     }
   },
   "src/app/hooks/useMeetState.ts": {
@@ -309,11 +299,6 @@
       "count": 7
     }
   },
-  "src/app/lib/knocking.ts": {
-    "conclave/no-comments": {
-      "count": 5
-    }
-  },
   "src/app/lib/media-path-recovery.ts": {
     "conclave/no-comments": {
       "count": 17
@@ -347,11 +332,6 @@
   "src/app/lib/reconnect-failure.ts": {
     "conclave/no-comments": {
       "count": 2
-    }
-  },
-  "src/app/lib/reconnect-recovery-status.ts": {
-    "conclave/no-comments": {
-      "count": 8
     }
   },
   "src/app/lib/reconnect-request-policy.ts": {
@@ -394,11 +374,6 @@
       "count": 47
     }
   },
-  "src/app/lib/types.ts": {
-    "conclave/no-comments": {
-      "count": 2
-    }
-  },
   "src/app/lib/utils.ts": {
     "conclave/no-comments": {
       "count": 6
@@ -427,11 +402,6 @@
   "src/app/meets-client-page.tsx": {
     "conclave/no-comments": {
       "count": 4
-    }
-  },
-  "src/app/meets-client.tsx": {
-    "conclave/no-comments": {
-      "count": 5
     }
   },
   "src/lib/bounded-request-body.ts": {
@@ -691,7 +661,7 @@
   },
   "transcript-worker/src/room.ts": {
     "conclave/no-comments": {
-      "count": 3
+      "count": 1
     }
   }
 }

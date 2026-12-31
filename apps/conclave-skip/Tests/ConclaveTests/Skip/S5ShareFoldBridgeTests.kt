@@ -7,6 +7,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import java.util.concurrent.Executor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
@@ -35,6 +36,7 @@ class S5ShareFoldBridgeTests {
     private val recorded = mutableListOf<Pair<Intent, Boolean>>()
     private var service: CallForegroundService? = null
     private var previousPresence: CallPresence? = null
+    private val normalNotificationLane = CallForegroundService.notificationLane
     private val playback = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
     private val microphone = ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
     private val camera = ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
@@ -57,6 +59,7 @@ class S5ShareFoldBridgeTests {
     }
 
     @Before fun prepare() {
+        CallForegroundService.notificationLane = Executor { it.run() }
         shadowOf(context).grantPermissions(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS)
         previousPresence = CallActionDispatcher.attachedPresence()
         CallActionDispatcher.attach(CallPresence())
@@ -73,6 +76,7 @@ class S5ShareFoldBridgeTests {
             deliver(it, Intent(CallForegroundService.ACTION_STOP))
             it.onDestroy()
         }
+        CallForegroundService.notificationLane = normalNotificationLane
         ScreenCaptureManager.onProjectionRevoked = null
         ScreenCaptureManager.armRequestForTesting()
         ScreenCaptureManager.stopCapture()
@@ -276,7 +280,8 @@ class S5ShareFoldBridgeTests {
     }
 
     @Test fun anOlderGrantCannotStopTheCaptureServiceAfterANewerApproval() {
-        val target = Robolectric.buildService(ScreenCaptureService::class.java).create().get()
+        val controller = Robolectric.buildService(ScreenCaptureService::class.java).create()
+        val target = controller.get()
         val older = grantCaptureService(target)
         val newer = request()
         ScreenCaptureManager.releaseConsent(older)
@@ -292,6 +297,30 @@ class S5ShareFoldBridgeTests {
         val grant = requireNotNull(runBlocking { newer.await() })
         assertTrue(ScreenCaptureManager.isConsentActive(grant))
         assertTrue(shadowOf(target).isLastForegroundNotificationAttached)
+        controller.destroy()
+    }
+
+    @Test fun leavingOrReconnectingWithoutAShareDoesNotStartTheCaptureService() {
+        ScreenCaptureManager.stopCapture()
+        assertTrue("a service was started only to be stopped", recorded.isEmpty())
+
+        val controller = Robolectric.buildService(ScreenCaptureService::class.java).create()
+        grantCaptureService(controller.get())
+        ScreenCaptureManager.stopCapture()
+        assertEquals(listOf(ScreenCaptureService.ACTION_STOP), recorded.map { it.first.action })
+        controller.get().onStartCommand(recorded.single().first, 0, 2)
+        controller.destroy()
+        recorded.clear()
+
+        ScreenCaptureManager.stopCapture()
+        assertTrue("the ended share's service was started again to be stopped", recorded.isEmpty())
+    }
+
+    @Test fun aCaptureServiceLeftRunningWithoutAShareIsStillStopped() {
+        val controller = Robolectric.buildService(ScreenCaptureService::class.java).create()
+        ScreenCaptureManager.stopCapture()
+        assertEquals(listOf(ScreenCaptureService.ACTION_STOP), recorded.map { it.first.action })
+        controller.destroy()
     }
 
     @Test fun destroyingAnOlderCaptureServiceCannotRevokeANewerApproval() {

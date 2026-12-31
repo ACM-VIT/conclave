@@ -1,9 +1,1 @@
-import RouteLoadingState from "../../components/RouteLoadingState";
-
-export default function Loading() {
-  return (
-    <RouteLoadingState
-      title="Opening webinar"
-    />
-  );
-}
+export { WebinarCardLoading as default } from "../../components/WebinarCard";

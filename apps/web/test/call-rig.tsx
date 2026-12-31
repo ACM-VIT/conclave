@@ -1101,7 +1101,7 @@ export class CallRig {
       useCallQualityMetrics({
         connectionState,
         meetError: null,
-        reconnectRecoveryStatus: api.reconnectRecoveryStatus,
+        reconnectPhase: api.reconnectPhase,
         reconnectInFlight: api.reconnectInFlight,
         admittedAt: api.admittedAt,
         participantCount: 2,

@@ -18,7 +18,6 @@ final class LocalPreviewController {
     private(set) var scopedStartCount = 0
     private(set) var scopedStopCount = 0
 
-    private(set) var mirrorsSelfView = true
     private var scopedReopenedLatch = false
 
     private(set) var machine = LocalPreviewMachine.initial
@@ -38,7 +37,9 @@ final class LocalPreviewController {
 
     #if os(iOS) && !SKIP
 
-    let captureSession = AVCaptureSession()
+    var captureSession: AVCaptureSession { settingsSurface.session }
+    var settingsLayer: AVCaptureVideoPreviewLayer { settingsSurface.layer }
+    private let settingsSurface = PreviewSurface()
     private let sessionQueue = DispatchQueue(label: "com.acmvit.conclave.localPreview", qos: .userInitiated)
     private var captureGeneration = 0
     private var notificationTokens: [NSObjectProtocol] = []
@@ -156,12 +157,6 @@ final class LocalPreviewController {
         publish()
     }
 
-    func setMirrorPreference(_ on: Bool) {
-        guard on != mirrorsSelfView else { return }
-        mirrorsSelfView = on
-        publish()
-    }
-
     func handOffToCall() {
         isScopedPreviewActive = false
         scopedReopenedLatch = false
@@ -262,49 +257,48 @@ final class LocalPreviewController {
         }
     }
 
+    func showInSettings() {
+        sessionQueue.async { [settingsSurface] in
+            settingsSurface.show()
+        }
+    }
+
+    func hideFromSettings() {
+        sessionQueue.async { [settingsSurface] in
+            settingsSurface.hide()
+        }
+    }
+
     private func observeInterruptions() {
-        let center = NotificationCenter.default
-        notificationTokens.append(center.addObserver(forName: AVCaptureSession.wasInterruptedNotification,
-                                                     object: captureSession, queue: .main) { [weak self] note in
-            let raw = (note.userInfo?[AVCaptureSessionInterruptionReasonKey] as? NSNumber)?.intValue ?? -1
-            let reason = LocalPreviewController.previewInterruption(rawReason: raw)
-            MainActor.assumeIsolated {
-                self?.apply(.interrupted, interruption: reason)
-            }
-        })
-        notificationTokens.append(center.addObserver(forName: AVCaptureSession.interruptionEndedNotification,
-                                                     object: captureSession, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.apply(.interruptionEnded)
-            }
-        })
-        notificationTokens.append(center.addObserver(forName: AVCaptureSession.runtimeErrorNotification,
-                                                     object: captureSession, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.apply(.failed)
-            }
-        })
+        observe(AVCaptureSession.wasInterruptedNotification, object: captureSession) { [weak self] notice in
+            self?.apply(.interrupted, interruption: LocalPreviewController.previewInterruption(rawReason: notice.reason))
+        }
+        observe(AVCaptureSession.interruptionEndedNotification, object: captureSession) { [weak self] _ in
+            self?.apply(.interruptionEnded)
+        }
+        observe(AVCaptureSession.runtimeErrorNotification, object: captureSession) { [weak self] _ in
+            self?.apply(.failed)
+        }
     }
 
     private func observeCallCaptureInterruptions() {
-        let center = NotificationCenter.default
         let own = ObjectIdentifier(captureSession)
-        notificationTokens.append(center.addObserver(forName: AVCaptureSession.wasInterruptedNotification,
-                                                     object: nil, queue: .main) { [weak self] note in
-            guard let session = note.object as? AVCaptureSession, ObjectIdentifier(session) != own else { return }
-            let raw = (note.userInfo?[AVCaptureSessionInterruptionReasonKey] as? NSNumber)?.intValue ?? -1
-            let reason = LocalPreviewController.previewInterruption(rawReason: raw)
-            MainActor.assumeIsolated {
-                self?.noteCallCameraInterruption(reason)
-            }
-        })
-        notificationTokens.append(center.addObserver(forName: AVCaptureSession.interruptionEndedNotification,
-                                                     object: nil, queue: .main) { [weak self] note in
-            guard let session = note.object as? AVCaptureSession, ObjectIdentifier(session) != own else { return }
-            MainActor.assumeIsolated {
-                self?.noteCallCameraResumed()
-            }
-        })
+        observe(AVCaptureSession.wasInterruptedNotification) { [weak self] notice in
+            guard let session = notice.session, session != own else { return }
+            self?.noteCallCameraInterruption(LocalPreviewController.previewInterruption(rawReason: notice.reason))
+        }
+        observe(AVCaptureSession.interruptionEndedNotification) { [weak self] notice in
+            guard let session = notice.session, session != own else { return }
+            self?.noteCallCameraResumed()
+        }
+    }
+
+    private func observe(
+        _ name: Notification.Name,
+        object: AVCaptureSession? = nil,
+        receive: @escaping @MainActor @Sendable (CaptureNotice) -> Void
+    ) {
+        notificationTokens.append(CaptureNotice.observe(name, object: object, reasonKey: AVCaptureSessionInterruptionReasonKey, receive: receive))
     }
 
     nonisolated private static func previewInterruption(rawReason: Int) -> PreviewInterruption {
@@ -330,3 +324,18 @@ final class LocalPreviewController {
     }
     #endif
 }
+
+#if os(iOS) && !SKIP
+private final class PreviewSurface: @unchecked Sendable {
+    let session = AVCaptureSession()
+    let layer = AVCaptureVideoPreviewLayer()
+
+    func show() {
+        if layer.session !== session { layer.session = session }
+    }
+
+    func hide() {
+        if layer.session != nil { layer.session = nil }
+    }
+}
+#endif

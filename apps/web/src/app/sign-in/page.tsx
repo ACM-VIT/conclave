@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import RouteLoadingState from "../components/RouteLoadingState";
+import SignInLoading from "./sign-in-card";
 import SignInClient from "./sign-in-client";
 import { toSafeNextPath } from "../lib/safe-next-path";
 
@@ -19,13 +19,7 @@ const sanitizeNext = (value: string | undefined): string =>
 
 export default function SignInPage({ searchParams }: SignInPageProps) {
   return (
-    <Suspense
-      fallback={
-        <RouteLoadingState
-          title="Preparing sign-in"
-        />
-      }
-    >
+    <Suspense fallback={<SignInLoading />}>
       <SignInContent searchParams={searchParams} />
     </Suspense>
   );

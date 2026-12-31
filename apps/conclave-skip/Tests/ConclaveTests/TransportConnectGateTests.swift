@@ -89,6 +89,32 @@ struct TransportConnectGateTests {
         #expect(!gate.isBusy)
     }
 
+    @Test func laterConsumesRunSideBySideWithoutHoldingTheMainActor() async throws {
+        let gate = ReceiveTransportConnectGate()
+        let log = EventLog()
+        let latch = Latch()
+        _ = try await gate.perform(transportId: "t1", firstOperation: { 1 }, connectedOperation: { -1 })
+
+        let slow = Task {
+            try await gate.perform(
+                transportId: "t1",
+                firstOperation: { -2 },
+                connectedOperation: {
+                    log.events.append("slow started")
+                    await latch.wait()
+                    return 2
+                }
+            )
+        }
+        await yieldUntil { log.events == ["slow started"] }
+        let quick = try await gate.perform(transportId: "t1", firstOperation: { -3 }, connectedOperation: { 3 })
+
+        #expect(quick == 3)
+        #expect(!gate.isBusy)
+        latch.open()
+        #expect(try await slow.value == 2)
+    }
+
     @Test func aFailedFirstConsumeLeavesTheTransportUnconnected() async throws {
         let gate = ReceiveTransportConnectGate()
         let log = EventLog()

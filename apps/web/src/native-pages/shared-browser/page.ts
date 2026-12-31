@@ -133,12 +133,12 @@ const touch = attachTouchInput({
 });
 
 const showPage = (size: SharedBrowserPageSize) => {
-  const isFirst = view.pageSize === null;
+  const known = view.pageSize;
   view.setPage(size);
   canvas.style.width = `${size.width}px`;
   canvas.style.height = `${size.height}px`;
   showView(false);
-  if (isFirst) app.tell({ type: "shown" });
+  if (known?.width !== size.width || known.height !== size.height) app.tell({ type: "shown", ...size });
 };
 
 const type = (text: string) => {

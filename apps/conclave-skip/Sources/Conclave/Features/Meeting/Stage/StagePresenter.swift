@@ -13,8 +13,6 @@ final class StagePresenter {
     private(set) var reactions: StageReactionsSnapshot = StageReactionsSnapshot.empty
     private(set) var announcement: StageAnnouncement? = nil
 
-    private(set) var pipTarget: PipTargetChoice = PipTargetChoice.none
-
     private(set) var banner: MeetingNotice? = nil
     private(set) var aiNotice: MeetingNotice? = nil
     private(set) var assistantNotice: MeetingNotice? = nil
@@ -37,6 +35,7 @@ final class StagePresenter {
     @ObservationIgnored let tileChrome = TileChromeStore()
     @ObservationIgnored let speaking = TileSpeakingStore()
     @ObservationIgnored let bindings = RendererBindingStore()
+    @ObservationIgnored let pip = PipWindowPresenter()
 
     @ObservationIgnored let frameSizes = RendererFrameSizeStore()
     @ObservationIgnored let shell: MeetingShellPresenter
@@ -56,6 +55,8 @@ final class StagePresenter {
     @ObservationIgnored var onCommand: ((StageCommand) -> Void)? = nil
 
     @ObservationIgnored var onVisibilityChanged: ((StageVisibilityReport) -> Void)? = nil
+
+    @ObservationIgnored var onPipTargetsChanged: (() -> Void)? = nil
 
     @ObservationIgnored var onActivityResolved: ((String) -> Void)? = nil
 
@@ -91,7 +92,6 @@ final class StagePresenter {
     @ObservationIgnored private var remoteOrder: [String] = []
     @ObservationIgnored private var featuredUserId = ""
     @ObservationIgnored private var currentSpeakerId = ""
-    @ObservationIgnored private var pipSpeakerId = ""
     @ObservationIgnored private var speakerSinceMillis = 0.0
     @ObservationIgnored private var lastSwapMillis = StageOrderPolicy.neverSwappedMillis
     @ObservationIgnored private var promotionSinceMillis = 0.0
@@ -140,6 +140,7 @@ final class StagePresenter {
         let defaults = shell.defaults
         effects = EffectsPresenter(scope: EffectsScope.call, defaults: defaults)
         chatPreviewsEnabled = { VoicePreferences.showsChatPreviews(defaults: defaults) }
+        pip.onTargetsChanged = { [weak self] in self?.pipTargetsChanged() }
     }
 
     func apply(_ next: StageInputs) {
@@ -178,10 +179,6 @@ final class StagePresenter {
         if id == currentSpeakerId { return }
         if !currentSpeakerId.isEmpty { lastSpokeAt[currentSpeakerId] = atMillis }
         currentSpeakerId = id
-        if !id.isEmpty && id != inputs.localUserId {
-            pipSpeakerId = id
-            refreshPipTarget()
-        }
         speakerSinceMillis = atMillis
         speaking.setSpeaker(id)
         if !id.isEmpty { lastSpokeAt[id] = atMillis }
@@ -192,9 +189,20 @@ final class StagePresenter {
         evaluatePromotion()
     }
 
-    private func refreshPipTarget() {
-        let next = PipTargetPolicy.choose(inputs: inputs, layout: layout, speakerUserId: pipSpeakerId)
-        if next != pipTarget { pipTarget = next }
+    var pipTarget: PipTargetChoice { pip.shown }
+
+    func pageChanged(_ page: PipPage, size: RendererFrameSize) {
+        if page.isDrawn {
+            frameSizes.report(slotId: StageSlot.activityId, width: size.width, height: size.height)
+        } else {
+            frameSizes.remove(slotId: StageSlot.activityId)
+        }
+        pip.apply(page: page)
+    }
+
+    private func pipTargetsChanged() {
+        writeBindings(layout.slots, present: inputs.presentParticipants)
+        onPipTargetsChanged?()
     }
 
     func reactionsChanged(_ items: [StageReactionInput]) {
@@ -447,8 +455,7 @@ final class StagePresenter {
         speaking.removeAll()
         bindings.removeAll()
         frameSizes.removeAll()
-        if !pipTarget.isEmpty { pipTarget = PipTargetChoice.none }
-        pipSpeakerId = ""
+        pip.reset()
         inputs = StageInputs.make()
         visibility = StageVisibilityReport.none
         hasVisibilityReport = false
@@ -609,7 +616,7 @@ final class StagePresenter {
         if kind != nextKind { kind = nextKind }
         let nextAlone = StageAlonePolicy.snapshot(inputs, kind: nextKind)
         if nextAlone != alone { alone = nextAlone }
-        refreshPipTarget()
+        pip.apply(inputs: inputs, layout: layout)
 
         for participant in present {
             tileChrome.write(tileModel(participant))
@@ -699,7 +706,14 @@ final class StagePresenter {
             let key = slot.id.hasPrefix("share:") ? (row?.shareVideoKey ?? "") : (row?.videoKey ?? "")
             bindings.write(slotId: slot.id, videoKey: key)
         }
+        for choice in [pip.shown, pip.next] {
+            if choice.isEmpty || choice.isPage || slotIds.contains(choice.slotId) { continue }
+            slotIds.append(choice.slotId)
+            let row = StageOrderPolicy.participant(choice.userId, in: present)
+            bindings.write(slotId: choice.slotId, videoKey: (choice.isShare ? row?.shareVideoKey : row?.videoKey) ?? "")
+        }
         bindings.prune(keeping: slotIds)
+        frameSizes.forgetShares(except: slotIds)
     }
 
     private func tileModel(_ participant: StageParticipantInput) -> TileChromeModel {
@@ -879,6 +893,9 @@ final class StagePresenter {
         }
         let chimes = notices.applyState(next, nowMillis: now())
         requestChimes(chimes)
+        let isAnyoneAsking = next.isHost && !next.pendingUserIds.isEmpty
+        pip.apply(asking: isAnyoneAsking ? PipAsking(name: next.pendingUserIds.count == 1 ? next.pendingFirstName : "",
+                                                     count: next.pendingUserIds.count) : PipAsking.none)
 
         layoutPanel.apply(layoutPanelInputs())
 

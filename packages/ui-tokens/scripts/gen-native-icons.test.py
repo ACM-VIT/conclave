@@ -575,9 +575,9 @@ def kotlin_vector_numbers(prop):
 
 LOGO_FIXTURE = (b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 20">'
                 b'<path d="M0 4H40V20H0Z" fill="#F95F4A"/><path d="M0 0H40V16H0Z" fill="#141416"/></svg>')
-BRAND_FIXTURE = (b'<svg width="400" height="400" viewBox="0 0 400 400" fill="none" xmlns="http://www.w3.org/2000/svg">\n'
-                 b'<path fill-rule="evenodd" clip-rule="evenodd" d="M200 0L400 200L200 400L0 200Z'
-                 b'M150 180H250V220H150Z" fill="#F95F4A"/>\n</svg>\n')
+
+
+TWO_COLOUR = ('conclave_wordmark', 'conclave_camera', 'conclave_splash', 'ic_launcher_foreground')
 
 
 class AppModuleDrawables(unittest.TestCase):
@@ -591,7 +591,8 @@ class AppModuleDrawables(unittest.TestCase):
         names = sorted(p.name for p in self.outputs if p.parent == g.DRAWABLES)
         self.assertEqual(names, sorted(n + '.xml' for n in [
             'conclave_mic_fill1', 'conclave_mic_off_fill1', 'conclave_call_end_fill1',
-            'conclave_cancel_presentation_fill1', 'conclave_ic_stat',
+            'conclave_cancel_presentation_fill1', 'conclave_videocam_fill1',
+            'conclave_videocam_off_fill1', 'conclave_ic_stat',
             'conclave_wordmark', 'conclave_camera', 'conclave_splash',
             'ic_launcher_foreground', 'ic_launcher_monochrome']))
         self.assertEqual(sorted(p.name for p in self.outputs if p.parent == g.DRAWABLES_NIGHT),
@@ -605,7 +606,9 @@ class AppModuleDrawables(unittest.TestCase):
     def test_system_drawables_are_the_selected_material_artwork(self):
         for name, prop in [('conclave_mic_fill1', 'MicFill1'), ('conclave_mic_off_fill1', 'MicOffFill1'),
                            ('conclave_call_end_fill1', 'CallEndFill1'),
-                           ('conclave_cancel_presentation_fill1', 'CancelPresentationFill1')]:
+                           ('conclave_cancel_presentation_fill1', 'CancelPresentationFill1'),
+                           ('conclave_videocam_fill1', 'VideocamFill1'),
+                           ('conclave_videocam_off_fill1', 'VideocamOffFill1')]:
             with self.subTest(name=name):
                 xml = drawable(self.outputs, name)
                 self.assertEqual(xml.count('<path'), 1)
@@ -621,50 +624,42 @@ class AppModuleDrawables(unittest.TestCase):
                 self.assertEqual(numbers, kotlin_vector_numbers(prop))
                 self.assertIn('Material Symbols by Google', xml)
 
-    def test_status_icon_is_the_letterless_diamond_in_the_live_area(self):
+    def test_status_icon_is_the_mark_without_its_edge_centred_in_the_live_area(self):
         xml = drawable(self.outputs, 'conclave_ic_stat')
-        brand = g.parse_brand_mark((g.ROOT / g.BRAND_MARK).read_bytes())
         self.assertEqual(xml.count('<path'), 1)
         data = xml_attr(xml, 'android:pathData')
-        self.assertEqual(data, brand['subpaths'][0])
-        self.assertEqual(data.count('M'), 1)
-        for letter in brand['subpaths'][1:]:
-            self.assertNotIn(letter, xml)
+        self.assertEqual(data, pinned_mark()['face'])
         self.assertEqual(xml_attr(xml, 'android:fillColor'), '#FFFFFFFF')
-        self.assertNotIn('fillType', xml)
         width, height = xml_attr(xml, 'android:width'), xml_attr(xml, 'android:height')
         self.assertEqual((width, height), ('24dp', '24dp'))
-        size = F(width[:-2])
         viewport = F(xml_attr(xml, 'android:viewportWidth'))
         self.assertEqual(viewport, F(xml_attr(xml, 'android:viewportHeight')))
-        dp = size / viewport
-        (left, right), (top, bottom) = curve_extent(data)
-        for low, high, offset in [(left, right, F(xml_attr(xml, 'android:translateX'))),
-                                  (top, bottom, F(xml_attr(xml, 'android:translateY')))]:
-            self.assertLess(abs((high - low) * dp - 20), F(1, 100))
-            self.assertLess(abs((offset + low) * dp - 2), F(1, 100))
-            self.assertLess(abs((viewport - offset - high) * dp - 2), F(1, 100))
+        dp = F(width[:-2]) / viewport
+        for (low, high), attribute in zip(curve_extent(data), ['android:translateX', 'android:translateY']):
+            offset = F(xml_attr(xml, attribute))
+            self.assertGreaterEqual((offset + low) * dp, 2)
+            self.assertLessEqual((offset + high) * dp, 22)
+            self.assertLess(abs((offset + (low + high) / 2) * dp - 12), F(1, 5))
 
-    def test_launcher_layers_share_one_knockout_path_inside_the_safe_zone(self):
-        brand = g.parse_brand_mark((g.ROOT / g.BRAND_MARK).read_bytes())
-        full = ''.join(brand['subpaths'])
+    def test_launcher_layers_are_the_mark_inside_the_safe_zone(self):
+        mark = pinned_mark()
         layers = {name: drawable(self.outputs, name) for name in ['ic_launcher_foreground', 'ic_launcher_monochrome']}
+        pattern = r'android:(?:fillColor|pathData)="([^"]+)"'
+        self.assertEqual(re.findall(pattern, layers['ic_launcher_foreground']),
+                         ['#FF' + mark['edge_fill'][1:], mark['edge'], '#FF' + mark['face_fill'][1:], mark['face']])
+        self.assertEqual(re.findall(pattern, layers['ic_launcher_monochrome']), ['#FFFFFFFF', mark['face']])
         for name, xml in layers.items():
             with self.subTest(name=name):
-                self.assertEqual(xml.count('<path'), 1)
-                self.assertEqual(xml_attr(xml, 'android:pathData'), full)
-                self.assertEqual(xml_attr(xml, 'android:fillType'), 'evenOdd')
                 self.assertEqual((xml_attr(xml, 'android:width'), xml_attr(xml, 'android:viewportWidth')), ('108dp', '108'))
                 scale = F(xml_attr(xml, 'android:scaleX'))
                 self.assertEqual(scale, F(xml_attr(xml, 'android:scaleY')))
                 offset = F(xml_attr(xml, 'android:translateX'))
                 self.assertEqual(offset, F(xml_attr(xml, 'android:translateY')))
-                self.assertEqual(scale * 400, 66)
-                self.assertEqual(offset * 2 + 66, 108)
-        self.assertEqual(xml_attr(layers['ic_launcher_monochrome'], 'android:fillColor'), '#FFFFFFFF')
-        self.assertEqual(xml_attr(layers['ic_launcher_foreground'], 'android:fillColor'), '#FF' + brand['fill'][1:])
-        self.assertEqual(brand['fill'], '#F95F4A')
-        self.assertEqual(len(brand['subpaths']), 5)
+                self.assertEqual(offset * 2 + scale * 400, 108)
+                corners = [curve_extent(path) for path in (mark['edge'], mark['face'])]
+                for (left, right), (top, bottom) in corners:
+                    for low, high in [(left, right), (top, bottom)]:
+                        self.assertLessEqual(max(abs(offset + n * scale - 54) for n in (low, high)), 33)
 
     def test_logos_carry_the_approved_artwork_with_dark_letters_on_light_screens_and_cream_on_dark(self):
         for name, folder, ink in [('conclave_wordmark', g.DRAWABLES, '#FF141416'),
@@ -744,40 +739,36 @@ class AppModuleDrawables(unittest.TestCase):
                 self.assertTrue(text.startswith('<?xml version="1.0" encoding="utf-8"?>\n<!-- ' + g.GENERATED_MARK))
                 self.assertNotRegex(text.lower(), r'gradient|<aapt:attr|<clip-path|stroke')
                 self.assertEqual(len(re.findall(r'android:fillColor="(#[0-9A-F]{8})"', text)),
-                                 2 if path.stem in ('conclave_wordmark', 'conclave_camera', 'conclave_splash') else 1)
+                                 2 if path.stem in TWO_COLOUR else 1)
                 for forbidden in [chr(0x2013), chr(0x2014), '\r', '/Users/']:
                     self.assertNotIn(forbidden, text)
 
-    def test_brand_source_is_the_mark_the_web_app_serves(self):
-        self.assertEqual((g.ROOT / g.BRAND_MARK).read_bytes(),
-                         (g.ROOT / 'apps/web/public/favicon.svg').read_bytes())
+    def test_the_website_icons_draw_the_same_mark_on_the_same_tile(self):
+        mark = pinned_mark()
+        for name in ['favicon.svg', 'apple-touch-icon.svg']:
+            with self.subTest(name=name):
+                svg = (g.ROOT / 'apps/web/public' / name).read_text()
+                self.assertIn('viewBox="0 0 1024 1024"', svg)
+                offset_x, offset_y, scale = (F(n) for n in re.search(
+                    r'<g transform="translate\(([\d.]+) ([\d.]+)\) scale\(([\d.]+)\)">', svg).groups())
+                self.assertEqual((offset_x * 2 + scale * 400, offset_y * 2 + scale * 400), (1024, 1024))
+                self.assertEqual(scale * 400, 730)
+                self.assertEqual(re.findall(r' d="([^"]+)"', svg), [mark['edge'], mark['face']])
+                self.assertEqual(re.findall(r' fill="([^"]+)"', svg), [token_tile(), mark['edge_fill'], mark['face_fill']])
 
-    def test_brand_source_is_pinned_and_parsed_strictly(self):
-        self.assertEqual(g.digest((g.ROOT / g.BRAND_MARK).read_bytes()), g.BRAND_MARK_SHA)
-        parsed = g.parse_brand_mark(BRAND_FIXTURE)
-        self.assertEqual(parsed, {'fill': '#F95F4A', 'subpaths': ['M200 0L400 200L200 400L0 200Z', 'M150 180H250V220H150Z']})
-        bad = {
-            'relative command': BRAND_FIXTURE.replace(b'L400 200', b'l200 200'),
-            'curve family outside profile': BRAND_FIXTURE.replace(b'L400 200', b'A1 1 0 0 1 400 200'),
-            'second path': BRAND_FIXTURE.replace(b'</svg>', b'<path d="M0 0Z" fill="#000000"/></svg>'),
-            'gradient paint': BRAND_FIXTURE.replace(b'fill="#F95F4A"', b'fill="url(#g)"'),
-            'gradient element': BRAND_FIXTURE.replace(b'</svg>', b'<linearGradient id="g"/></svg>'),
-            'nonzero rule': BRAND_FIXTURE.replace(b'fill-rule="evenodd"', b'fill-rule="nonzero"'),
-            'other canvas': BRAND_FIXTURE.replace(b'viewBox="0 0 400 400"', b'viewBox="0 0 24 24"'),
-            'letters missing': BRAND_FIXTURE.replace(b'M150 180H250V220H150Z', b''),
-            'open subpath': BRAND_FIXTURE.replace(b'L0 200Z', b'L0 200'),
-            'entity': BRAND_FIXTURE.replace(b'M200 0', b'M200&#48;'),
-        }
-        for name, data in bad.items():
-            with self.subTest(case=name), self.assertRaises(g.IconError):
-                g.parse_brand_mark(data)
-        read = Path.read_bytes
-
-        def tampered(path):
-            data = read(path)
-            return data + b' ' if path == g.ROOT / g.BRAND_MARK else data
-        with patch.object(Path, 'read_bytes', tampered), self.assertRaises(g.IconError):
-            g.generate(g.ROOT)
+    def test_the_mark_is_pinned_and_keeps_its_canvas(self):
+        data = (g.ROOT / g.BRAND_MARK).read_bytes()
+        self.assertEqual(g.digest(data), g.BRAND_MARK_SHA)
+        self.assertEqual((pinned_mark()['edge_fill'], pinned_mark()['face_fill']), ('#F95F4A', '#FEFCD9'))
+        with tempfile.TemporaryDirectory() as td:
+            root = sandbox(td)
+            (root / g.BRAND_MARK).write_bytes(data + b' ')
+            with self.assertRaises(g.IconError):
+                g.brand_mark(root)
+            resized = data.replace(b'0 0 400 400', b'0 0 500 500')
+            (root / g.BRAND_MARK).write_bytes(resized)
+            with patch.object(g, 'BRAND_MARK_SHA', g.digest(resized)), self.assertRaises(g.IconError):
+                g.brand_mark(root)
 
     def test_drawable_drift_and_extras_only_count_generated_files(self):
         with tempfile.TemporaryDirectory() as td:
@@ -836,6 +827,10 @@ def curve_extent(subpath, steps=64):
     return (min(xs), max(xs)), (min(ys), max(ys))
 
 
+def pinned_mark():
+    return g.parse_logo((g.ROOT / g.BRAND_MARK).read_bytes())
+
+
 def token_tile():
     """The launcher tile color as gen-native-tokens wrote it, read without the generator under test."""
     text = (g.ROOT / g.TOKEN_COLORS).read_text()
@@ -856,16 +851,16 @@ class DarwinBrandAssets(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.outputs = g.generate(g.ROOT)
-        cls.brand = g.parse_brand_mark((g.ROOT / g.BRAND_MARK).read_bytes())
+        cls.mark = pinned_mark()
 
     def test_inventory(self):
         self.assertEqual(sorted(p for p in self.outputs if g.APP_ICON in p.parents),
-                         [g.APP_ICON / 'Assets/acm-letters.svg', g.APP_ICON / 'Assets/conclave-mark.svg',
+                         [g.APP_ICON / 'Assets/conclave-mark-edge.svg', g.APP_ICON / 'Assets/conclave-mark.svg',
                           g.APP_ICON / 'icon.json'])
         self.assertEqual(sorted(p for p in self.outputs if g.CALLKIT_ICON in p.parents),
                          [g.CALLKIT_ICON / 'CallKitIcon.svg', g.CALLKIT_ICON / 'Contents.json'])
 
-    def test_icon_document_uses_solid_fills_and_hides_the_letters_in_mono(self):
+    def test_icon_document_uses_solid_fills_and_hides_the_edge_in_mono(self):
         text = self.outputs[g.APP_ICON / 'icon.json'].decode()
         self.assertNotIn('gradient', text.lower())
         document = json.loads(text)
@@ -876,46 +871,41 @@ class DarwinBrandAssets(unittest.TestCase):
         group, = document['groups']
         self.assertEqual(group['shadow']['kind'], 'none')
         self.assertIs(group['translucency']['enabled'], False)
-        letters, mark = group['layers']
-        self.assertEqual((letters['name'], letters['image-name']), ('Letters', 'acm-letters.svg'))
+        mark, edge = group['layers']
         self.assertEqual((mark['name'], mark['image-name']), ('Mark', 'conclave-mark.svg'))
-        self.assertEqual(letters['fill'], ink)
-        self.assertEqual(mark['fill'], {'solid': srgb_text(self.brand['fill'])})
-        self.assertIs(letters['glass'], False)
+        self.assertEqual((edge['name'], edge['image-name']), ('Edge', 'conclave-mark-edge.svg'))
+        self.assertEqual(mark['fill'], {'solid': srgb_text(self.mark['face_fill'])})
+        self.assertEqual(edge['fill'], {'solid': srgb_text(self.mark['edge_fill'])})
         self.assertIs(mark['glass'], False)
-        self.assertEqual(letters['hidden-specializations'], [{'appearance': 'tinted', 'value': True}])
+        self.assertIs(edge['glass'], False)
+        self.assertEqual(edge['hidden-specializations'], [{'appearance': 'tinted', 'value': True}])
         self.assertNotIn('hidden-specializations', mark)
 
     def test_layers_carry_the_pinned_path_at_todays_placement(self):
-        subpaths = self.brand['subpaths']
-        for name, path, fill in [('conclave-mark.svg', ''.join(subpaths), self.brand['fill']),
-                                 ('acm-letters.svg', ''.join(subpaths[1:]), token_tile())]:
+        for name, path, fill in [('conclave-mark.svg', self.mark['face'], self.mark['face_fill']),
+                                 ('conclave-mark-edge.svg', self.mark['edge'], self.mark['edge_fill'])]:
             with self.subTest(name=name):
                 svg = self.outputs[g.APP_ICON / 'Assets' / name].decode()
                 self.assertEqual(svg.count('<path'), 1)
                 self.assertEqual(xml_attr(svg, 'd'), path)
                 self.assertEqual(xml_attr(svg, 'fill'), fill)
-                self.assertEqual(xml_attr(svg, 'fill-rule'), 'evenodd')
                 self.assertEqual((xml_attr(svg, 'width'), xml_attr(svg, 'viewBox')), ('1024', '0 0 1024 1024'))
                 offset_x, offset_y, scale = (F(n) for n in re.fullmatch(
                     r'translate\(([0-9.]+) ([0-9.]+)\) scale\(([0-9.]+)\)', xml_attr(svg, 'transform')).groups())
-                self.assertEqual((offset_x, scale * 400, offset_x * 2 + scale * 400), (offset_y, 860, 1024))
+                self.assertEqual((offset_x, scale * 400, offset_x * 2 + scale * 400), (offset_y, 730, 1024))
 
-    def test_callkit_template_is_the_letterless_diamond_vector(self):
+    def test_callkit_template_is_the_mark_without_its_edge(self):
         svg = self.outputs[g.CALLKIT_ICON / 'CallKitIcon.svg'].decode()
-        diamond = self.brand['subpaths'][0]
         self.assertEqual(svg.count('<path'), 1)
-        self.assertEqual(xml_attr(svg, 'd'), diamond)
-        for letter in self.brand['subpaths'][1:]:
-            self.assertNotIn(letter, svg)
+        self.assertEqual(xml_attr(svg, 'd'), self.mark['face'])
         self.assertNotIn('fill', svg)
         self.assertNotRegex(svg.lower(), r'gradient|stroke|opacity')
         self.assertEqual((xml_attr(svg, 'width'), xml_attr(svg, 'height')), ('40', '40'))
-        self.assertEqual(xml_attr(svg, 'viewBox'), '0 0 400 400')
-        (left, right), (top, bottom) = curve_extent(diamond)
-        for low, high in [(left, right), (top, bottom)]:
-            self.assertLess(abs(low), F(1, 100))
-            self.assertLess(abs(high - 400), F(1, 100))
+        left, top, width, height = (F(n) for n in xml_attr(svg, 'viewBox').split())
+        for (low, high), start, size in zip(curve_extent(self.mark['face']), [left, top], [width, height]):
+            self.assertGreaterEqual(low, start)
+            self.assertLessEqual(high, start + size)
+            self.assertLess(abs((low + high) / 2 - start - size / 2), 3)
         contents = json.loads(self.outputs[g.CALLKIT_ICON / 'Contents.json'])
         self.assertEqual(contents['images'], [{'filename': 'CallKitIcon.svg', 'idiom': 'universal'}])
         self.assertEqual(contents['properties'], {'template-rendering-intent': 'template'})

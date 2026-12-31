@@ -225,7 +225,7 @@ open class MainActivity: AppCompatActivity {
         }
 
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-            PipManager.configureForActiveCall(PipController.isInCall, PipController.muted)
+            PipManager.configureForActiveCall(PipController.isInCall)
             return
         }
         if (
@@ -234,8 +234,6 @@ open class MainActivity: AppCompatActivity {
             !ScreenCaptureManager.isRequestingCapture() &&
             android.os.Build.VERSION.SDK_INT >= 26
         ) {
-            PipController.refreshPipContent()
-            CallActionDispatcher.pictureInPictureContentRefresh()
             Handler(Looper.getMainLooper()).post {
                 if (
                     PipController.isInCall &&
@@ -245,7 +243,7 @@ open class MainActivity: AppCompatActivity {
                     !isDestroyed &&
                     !isInPictureInPictureMode
                 ) {
-                    PipManager.enterPip(this, PipController.muted)
+                    PipManager.enterPip(this)
                 } else if (!isInPictureInPictureMode) {
                     PipController.inPipMode = false
                 }
@@ -278,17 +276,7 @@ open class MainActivity: AppCompatActivity {
         newConfig: android.content.res.Configuration
     ) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
-        PipController.inPipMode = isInPictureInPictureMode
-        if (android.os.Build.VERSION.SDK_INT >= 26) {
-            PipManager.handlePictureInPictureModeChanged(
-                this,
-                isInPictureInPictureMode,
-                PipController.muted
-            )
-        }
-        if (isInPictureInPictureMode) {
-            CallActionDispatcher.pictureInPictureEntered()
-        }
+        PipManager.handlePictureInPictureModeChanged(isInPictureInPictureMode)
     }
 
     @androidx.annotation.RequiresApi(android.os.Build.VERSION_CODES.S)

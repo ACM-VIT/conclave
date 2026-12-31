@@ -9,6 +9,7 @@ import type {
   RtpParameters,
   MediaKind,
   DtlsParameters,
+  IceCandidate,
 } from "mediasoup/types";
 import type { Socket } from "socket.io";
 import type { SharedBrowserProvider } from "@conclave/meeting-core/shared-browser";
@@ -103,7 +104,7 @@ export type WebRtcTransportRole = "producer" | "consumer";
 export interface CreateTransportResponse {
   id: string;
   iceParameters: object;
-  iceCandidates: object[];
+  iceCandidates: (IceCandidate & { ip: string })[];
   dtlsParameters: DtlsParameters;
 }
 

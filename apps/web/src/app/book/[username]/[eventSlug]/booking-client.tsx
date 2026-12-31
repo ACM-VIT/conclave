@@ -22,6 +22,7 @@ import type {
   BookingConfirmation,
   PublicSchedulingPage,
 } from "@/lib/scheduling";
+import BookingLoading from "./booking-loading";
 
 type Props = {
   username: string;
@@ -342,13 +343,7 @@ export default function BookingClient({ username, eventSlug }: Props) {
     }
   }, [email, eventSlug, name, note, selectedSlot, timeZone, username]);
 
-  if (status === "loading") {
-    return (
-      <main className="flex min-h-dvh items-center justify-center bg-[#0a0a0b] text-[#fafafa]">
-        <Loader2 className="h-5 w-5 animate-spin text-[#F95F4A]" />
-      </main>
-    );
-  }
+  if (status === "loading") return <BookingLoading />;
 
   if (!page) {
     return (

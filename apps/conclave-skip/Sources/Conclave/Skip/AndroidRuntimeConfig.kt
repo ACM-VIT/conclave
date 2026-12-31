@@ -3,9 +3,13 @@ package conclave.module
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Bundle
 import skip.foundation.ProcessInfo
 
 object AndroidRuntimeConfig {
+    @Volatile
+    private var installedSettings: Bundle? = null
+
     fun isDebuggable(): Boolean {
         val context = ProcessInfo.processInfo.androidContext
         return (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
@@ -47,9 +51,12 @@ object AndroidRuntimeConfig {
     }
 
     fun metadataValue(forKey: String): String? {
-        val applicationInfo = currentApplicationInfo() ?: return null
+        val settings = installedSettings
+            ?: currentApplicationInfo()?.metaData?.also { installedSettings = it }
+            ?: return null
 
-        val value = applicationInfo.metaData?.get(forKey)?.toString()?.trim()
+        @Suppress("DEPRECATION")
+        val value = settings.get(forKey)?.toString()?.trim()
         return value?.takeIf { it.isNotEmpty() && it != "null" }
     }
 

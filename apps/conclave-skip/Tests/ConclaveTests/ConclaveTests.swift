@@ -7514,45 +7514,6 @@ final class ConclaveTests: XCTestCase {
         )
     }
 
-    func testPipVideoRefreshPolicyRecoversWhenTrackTokenDisappearsInPip() throws {
-        XCTAssertTrue(PipVideoRefreshPolicy.shouldRequestDecoderRefresh(
-            requestKeyFrame: false,
-            targetChanged: false,
-            previousTrackToken: "remote:track-a",
-            currentTrackToken: nil,
-            isInPictureInPicture: true
-        ))
-    }
-
-    func testPipVideoRefreshPolicyDoesNotRefreshOutsidePip() throws {
-        XCTAssertFalse(PipVideoRefreshPolicy.shouldRequestDecoderRefresh(
-            requestKeyFrame: true,
-            targetChanged: true,
-            previousTrackToken: "remote:track-a",
-            currentTrackToken: nil,
-            isInPictureInPicture: false
-        ))
-    }
-
-    func testPipModeObservationReappliesConsumerPolicyOnlyOnTransitions() throws {
-        XCTAssertTrue(PipModeObservationPolicy.shouldReapplyRemoteConsumerPolicy(
-            wasInPictureInPicture: false,
-            isInPictureInPicture: true
-        ))
-        XCTAssertTrue(PipModeObservationPolicy.shouldReapplyRemoteConsumerPolicy(
-            wasInPictureInPicture: true,
-            isInPictureInPicture: false
-        ))
-        XCTAssertFalse(PipModeObservationPolicy.shouldReapplyRemoteConsumerPolicy(
-            wasInPictureInPicture: true,
-            isInPictureInPicture: true
-        ))
-        XCTAssertFalse(PipModeObservationPolicy.shouldReapplyRemoteConsumerPolicy(
-            wasInPictureInPicture: false,
-            isInPictureInPicture: false
-        ))
-    }
-
     @MainActor
     func testRemoteConsumerFallbackKeepsEveryRemoteUntilTheStageIsMeasuredThenUsesThePhoneCap() throws {
         var participants = [StageParticipantInput.make(userId: "local", isLocal: true, joinSerial: 1)]
@@ -7592,46 +7553,6 @@ final class ConclaveTests: XCTestCase {
         XCTAssertEqual(ids, StageOrderPolicy.visibleRemoteIds(measured.layout.slots, localUserId: "local"))
         XCTAssertEqual(measured.layout.overflowCount, 4)
         XCTAssertFalse(ids.contains("local"))
-    }
-
-    func testPipTargetSelectionPrefersPresentCandidateWithoutWaitingForVideoTrack() throws {
-        XCTAssertEqual(
-            PipTargetSelectionPolicy.targetId(
-                candidateId: "active-speaker",
-                isCandidatePresent: true,
-                previousTargetId: "previous-speaker",
-                isPreviousTargetPresent: true
-            ),
-            "active-speaker"
-        )
-    }
-
-    func testPipTargetSelectionWaitsForVideoTrackUnlessCameraIsOff() throws {
-        XCTAssertFalse(PipTargetSelectionPolicy.shouldSelectParticipant(isCameraOff: false, hasVideoTrack: false))
-        XCTAssertTrue(PipTargetSelectionPolicy.shouldSelectParticipant(isCameraOff: false, hasVideoTrack: true))
-        XCTAssertTrue(PipTargetSelectionPolicy.shouldSelectParticipant(isCameraOff: true, hasVideoTrack: false))
-    }
-
-    func testPipTargetSelectionFallsBackOnlyWhenCandidateIsAbsent() throws {
-        XCTAssertEqual(
-            PipTargetSelectionPolicy.targetId(
-                candidateId: "departed-speaker",
-                isCandidatePresent: false,
-                previousTargetId: "previous-speaker",
-                isPreviousTargetPresent: true
-            ),
-            "previous-speaker"
-        )
-
-        XCTAssertEqual(
-            PipTargetSelectionPolicy.targetId(
-                candidateId: "departed-speaker",
-                isCandidatePresent: false,
-                previousTargetId: "previous-speaker",
-                isPreviousTargetPresent: false
-            ),
-            "departed-speaker"
-        )
     }
 
     func testMeetingMediaErrorPresentationMatchesWebMeetErrors() throws {

@@ -176,15 +176,15 @@ describe("a click on a page that got ready", () => {
   });
 
   it("still has to give the meeting code", async () => {
-    const requestMeetingInviteCode = vi.fn(async () => "sesame");
-    const rig = await readyPage({ requestMeetingInviteCode });
+    const requestInviteCode = vi.fn(async () => "sesame");
+    const rig = await readyPage({ requestInviteCode });
     world.refusals.set("joinRoom", 1);
     world.refusalMessages.set("joinRoom", "Meeting invite code required");
 
     await clickJoin(rig);
     await joined(rig);
 
-    expect(requestMeetingInviteCode).toHaveBeenCalledTimes(1);
+    expect(requestInviteCode).toHaveBeenCalledExactlyOnceWith({ wasWrong: false });
     expect(joinsSentOn(rig.early)).toBe(2);
     expect(world.joinRequests).toEqual([{ prepare: true }]);
   });

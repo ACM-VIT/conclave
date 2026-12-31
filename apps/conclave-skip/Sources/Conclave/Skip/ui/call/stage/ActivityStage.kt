@@ -33,6 +33,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -58,7 +59,7 @@ private fun ActivityStageCardContent(kind: String, stage: StagePresenter, sessio
     val ext = LocalConclaveExtendedColors.current
     Surface(
         modifier = modifier.testTag("stage.activity.$kind").semantics { isTraversalGroup = true },
-        shape = RoundedCornerShape(DesignTokens.radiusTile.dp),
+        shape = if (PipController.inPipMode) RectangleShape else RoundedCornerShape(DesignTokens.radiusTile.dp),
         color = ext.tile,
     ) {
         if (activityStageKind(kind) == ActivityKind.game && session != null &&

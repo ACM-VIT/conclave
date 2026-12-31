@@ -28,6 +28,7 @@ import {
 import { getSocketContext, type ConnectionContext } from "../socket/context.js";
 import { emitChatHistorySnapshot } from "../socket/handlers/chatHistory.js";
 import { bindAdminListenersOncePerSocket } from "../socket/handlers/adminHandlers.js";
+import { tellRejected, tellWaitingWhoHosts } from "../waitingRoom.js";
 import { emitToHost, emitToHosts } from "./hostOnlyEvents.js";
 import { DECISION_RECORD_FULL, isSuperAdminClient } from "./moderation.js";
 import { Logger } from "../../utilities/loggers.js";
@@ -203,7 +204,6 @@ export const applyHostGrant = (
   options: { joining?: ConnectionContext } = {},
 ): Admin[] | null => {
   if (!room.mayGrantHost(grant.userKey, grant.basis, grant.guestProof)) return null;
-  const hadHost = room.hasActiveAdmin();
   const promoted = room.grantHost(grant.userKey, grant.basis, grant.guestProof, {
     primary: grant.primary || !room.hostUserKey || grant.basis === "owner" || room.ownerEmail === grant.userKey,
   });
@@ -215,6 +215,7 @@ export const applyHostGrant = (
       if (context) grantWebinarQaList(context.state, room, seat);
     }
   }
+  tellWaitingWhoHosts(room);
   if (promoted.length === 0) return promoted;
   room.stopCleanupTimer();
   for (const seat of promoted) {
@@ -224,14 +225,6 @@ export const applyHostGrant = (
       seat,
       seat.socket === options.joining?.socket ? options.joining : undefined,
     );
-  }
-  if (!hadHost) {
-    for (const pending of room.pendingClients.values()) {
-      pending.socket.emit("waitingRoomStatus", {
-        message: "A host is available to let you in.",
-        roomId: room.id,
-      });
-    }
   }
   return promoted;
 };
@@ -251,12 +244,6 @@ export const NO_HOST_LEFT_MESSAGE = "The meeting ended because no one who can ho
 
 type Peers = { emit: (event: string, payload: unknown) => unknown };
 
-const tellWaitingNoHost = (room: Room): void => {
-  for (const pending of room.pendingClients.values()) {
-    pending.socket.emit("waitingRoomStatus", { message: "No one to let you in.", roomId: room.id });
-  }
-};
-
 export const ensureHost = (
   io: SocketIOServer,
   state: SfuState,
@@ -268,7 +255,6 @@ export const ensureHost = (
   if (!room.hasActiveAdmin()) {
     const promoted = promoteNextAdmin(room);
     if (!promoted) {
-      tellWaitingNoHost(room);
       const needsHost = () => state.rooms.get(room.channelId) === room &&
         !room.isHandingOff && room.recordsItsCall && !room.hasActiveAdmin();
       const checkForHost = () => {
@@ -329,6 +315,7 @@ export const ensureHost = (
       room.startCleanupTimer(checkForHost);
     }
   }
+  tellWaitingWhoHosts(room);
   peers.emit("hostChanged", {
     roomId: room.id,
     hostUserId: room.getHostUserId(),
@@ -1095,11 +1082,11 @@ export const allowUserKeys = (
 };
 
 /** Turns away the guest behind `userKey`: every tab of that guest that waits. */
-export const rejectWaitingGuest = (room: Room, userKey: string): string[] => {
+export const rejectWaitingGuest = (room: Room, userKey: string, decidedBy?: string): string[] => {
   const requests = room.waitingRequestsOfGuest(userKey);
   for (const request of requests) {
     room.denyWaitingRequest(request.userKey);
-    request.socket.emit("joinRejected", { roomId: room.id });
+    tellRejected(room, request.socket, decidedBy);
   }
   publishLobby(room);
   return requests.map((request) => request.userKey);
@@ -1114,9 +1101,8 @@ export const answerSettledRequests = (
   settled: SettledWaitingRequest[],
 ): void => {
   for (const { request, admitted } of settled) {
-    request.socket.emit(admitted ? "joinApproved" : "joinRejected", {
-      roomId: room.id,
-    });
+    if (admitted) request.socket.emit("joinApproved", { roomId: room.id });
+    else tellRejected(room, request.socket);
   }
   publishLobby(room);
 };
@@ -1147,7 +1133,7 @@ export const admitAllPendingUsers = (
 
 export const rejectAllPendingUsers = (
   room: Room,
-  options: { sparing?: string } = {},
+  options: { sparing?: string; decidedBy?: string } = {},
 ): Array<{ userId: string; userKey: string }> => {
   const rejected: Array<{ userId: string; userKey: string }> = [];
   const pendingUsers = Array.from(room.pendingClients.values()).filter(
@@ -1158,7 +1144,7 @@ export const rejectAllPendingUsers = (
 
   for (const pending of pendingUsers) {
     room.denyWaitingRequest(pending.userKey);
-    pending.socket.emit("joinRejected", { roomId: room.id });
+    tellRejected(room, pending.socket, options.decidedBy);
     rejected.push({ userId: pending.userId, userKey: room.publicUserKey(pending.userKey) });
   }
   publishLobby(room);
@@ -1298,7 +1284,7 @@ export const blockUserKey = (
   for (const key of userKeys) {
     const pending = room.pendingClients.get(key);
     if (!pending) continue;
-    pending.socket.emit("joinRejected", { roomId: room.id });
+    tellRejected(room, pending.socket);
     rejectedPendingUserKeys.push(key);
   }
   room.blockUser(userKey);
@@ -1331,7 +1317,7 @@ export const removeBlockedGuest = (
     const request = room.pendingClients.get(userKey);
     if (!request) continue;
     room.turnAwayBlockedRequest(userKey);
-    request.socket.emit("joinRejected", { roomId: room.id });
+    tellRejected(room, request.socket);
   }
   publishLobby(room);
   removeSeats(room, seatsUnder(room, userKeys), "Blocked by host", options);

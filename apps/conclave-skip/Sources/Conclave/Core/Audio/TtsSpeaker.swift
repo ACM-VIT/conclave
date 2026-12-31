@@ -76,7 +76,11 @@ final class TtsSpeaker {
         replay(messageId: VoicePreviewPolicy.messageId, userId: "", displayName: "", text: sentence, voiceToken: "")
     }
 
-    static func standardVoiceOptions(languageTag: String = Locale.preferredLanguages.first ?? Locale.current.identifier) -> [VoiceOptionModel] {
+    nonisolated static func loadStandardVoiceOptions() async -> [VoiceOptionModel] {
+        standardVoiceOptions()
+    }
+
+    nonisolated static func standardVoiceOptions(languageTag: String = Locale.preferredLanguages.first ?? Locale.current.identifier) -> [VoiceOptionModel] {
         var voices: [VoiceOptionModel] = []
         for voice in AVSpeechSynthesisVoice.speechVoices() {
             voices.append(VoiceOptionModel(id: voice.identifier, name: voice.name, languageTag: voice.language))

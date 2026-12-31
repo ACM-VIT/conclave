@@ -152,6 +152,16 @@ struct SET3VideoConnectionTests {
         #expect(!LocalVideoMirrorPolicy.mirrorsSentStream)
     }
 
+    @Test func aCameraPreviewAndASentTrackShowTheSamePicture() {
+        for isFront in [true, false] {
+            for preference in [true, false] {
+                let systemShowsMirrored = isFront
+                let flips = LocalVideoMirrorPolicy.flipsSystemPreview(isFront: isFront, preference: preference)
+                #expect((systemShowsMirrored != flips) == LocalVideoMirrorPolicy.mirrors(isFront: isFront, preference: preference))
+            }
+        }
+    }
+
     @Test func theMirrorSwitchReachesTheStoreAndThePreviewHooks() {
         let defaults = Self.freshDefaults()
         let (presenter, core) = Self.make(.video, defaults: defaults)
@@ -281,6 +291,38 @@ struct SET3VideoConnectionTests {
         for _ in 0..<10 { await Task.yield() }
         #expect(model.pollCount == stopped)
         #expect(!model.isSubscribed)
+    }
+
+    @Test func aSlowStatsReadHoldsNothingAndIsDroppedOnceThePageCloses() async {
+        let model = ConnectionStatsModel()
+        var waiting: CheckedContinuation<ConnectionStatsCounters?, Never>?
+        model.source = { await withCheckedContinuation { waiting = $0 } }
+        model.subscribe()
+        for _ in 0..<1_000 where waiting == nil { await Task.yield() }
+        #expect(model.pollCount == 1)
+
+        model.unsubscribe()
+        waiting?.resume(returning: Self.counters(timestamp: 1000, bytesSent: 10_000))
+        for _ in 0..<100 { await Task.yield() }
+
+        #expect(model.values == ConnectionStatsValues.empty)
+        #expect(model.pollCount == 1)
+    }
+
+    @Test func aReadStillRunningWhenTheCallChangesIsDropped() async {
+        let model = ConnectionStatsModel()
+        var waiting: CheckedContinuation<ConnectionStatsCounters?, Never>?
+        model.source = { await withCheckedContinuation { waiting = $0 } }
+        model.subscribe()
+        for _ in 0..<1_000 where waiting == nil { await Task.yield() }
+
+        model.reset()
+        waiting?.resume(returning: Self.counters(timestamp: 1000, bytesSent: 10_000))
+        for _ in 0..<100 { await Task.yield() }
+
+        #expect(model.isSubscribed)
+        #expect(model.values == ConnectionStatsValues.empty)
+        model.unsubscribe()
     }
 
     @Test func statsFreezeWhileRecovering() async {

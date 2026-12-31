@@ -88,8 +88,11 @@ final class WebRTCClient {
         connectionQuality: ConnectionQuality,
         videoQuality: VideoQuality,
         receiveVideo: Bool,
+        pausesUnseen: Bool = false,
         dataSaver: Bool = false
     ) async {
+        testLastPausesUnseen = pausesUnseen
+        testLastReceiveVideo = receiveVideo
         testLastReceiveDataSaver = dataSaver
         testBandwidthPolicyCalls += 1
         testLastFocusedUserIds = focusedUserIds
@@ -145,9 +148,8 @@ final class WebRTCClient {
         testLocalAudioLive = false
         try? await testCallGate?("cleanup(notifyLocalState: \(notifyLocalState))")
     }
-    func checkVideoFreezes() async { }
-    func sampleConnectionQuality() -> ConnectionQuality { .unknown }
-    func sampleConnectionQualitySample() -> ConnectionQualitySample {
+    func checkVideoFreezes() async { testPictureChecks += 1 }
+    func sampleConnectionQualitySample() async -> ConnectionQualitySample {
         ConnectionQualitySample(
             publishQuality: .unknown,
             receiveQuality: .unknown,
@@ -331,7 +333,10 @@ final class WebRTCClient {
     func playTestTone() { }
 
     private(set) var testLastReceiveDataSaver = false
+    private(set) var testLastPausesUnseen = false
+    private(set) var testLastReceiveVideo = true
     private(set) var testBandwidthPolicyCalls = 0
+    private(set) var testPictureChecks = 0
     private(set) var testLastFocusedUserIds: Set<String> = []
     private(set) var testLastVisibleUserIds: Set<String> = []
 
@@ -340,6 +345,6 @@ final class WebRTCClient {
         LocalVideoMirrorPolicy.mirrors(isFront: currentCameraFacing == .front, preference: LocalVideoMirrorPreference.shared.isOn)
     }
     func cameraCaptureCapability() -> CameraCaptureCapability { CameraCaptureCapability.unknown }
-    func sampleConnectionStatsCounters() -> ConnectionStatsCounters? { testConnectionStats }
+    func sampleConnectionStatsCounters() async -> ConnectionStatsCounters? { testConnectionStats }
 }
 #endif

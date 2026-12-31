@@ -36,6 +36,14 @@ enum NativeRuntimeConfig {
     )
     private static let fakeCameraClipKey = "CONCLAVE_FAKE_CAMERA_CLIP"
     static let fakeCameraClipPath = debugLaunchValue(forKey: fakeCameraClipKey)
+    private static let fakeCameraStopsInBackgroundKey = "CONCLAVE_FAKE_CAMERA_STOPS_IN_BACKGROUND"
+    static let fakeCameraStopsInBackground = isDebugViewerProfileEnabled(
+        configuredValue: debugLaunchValue(forKey: fakeCameraStopsInBackgroundKey), debugEligible: true
+    )
+    private static let fakeSlowWindowStopKey = "CONCLAVE_FAKE_SLOW_WINDOW_STOP"
+    static let fakeSlowWindowStop = isDebugViewerProfileEnabled(
+        configuredValue: debugLaunchValue(forKey: fakeSlowWindowStopKey), debugEligible: true
+    )
     private static let ignoreSystemDataSaverKey = "CONCLAVE_IGNORE_SYSTEM_DATA_SAVER"
     static let ignoresSystemDataSaver = isDebugViewerProfileEnabled(
         configuredValue: debugLaunchValue(forKey: ignoreSystemDataSaverKey), debugEligible: true
@@ -72,7 +80,7 @@ enum NativeRuntimeConfig {
             CrashReportingPolicy.projectKeyKey, CrashReportingPolicy.hostKey, CrashReportingPolicy.debugOptInKey,
         ]
         #if DEBUG && os(iOS) && targetEnvironment(simulator) && !SKIP
-        return keys + [fakeCameraKey, fakeCameraClipKey, ignoreSystemDataSaverKey]
+        return keys + [fakeCameraKey, fakeCameraClipKey, fakeCameraStopsInBackgroundKey, fakeSlowWindowStopKey, ignoreSystemDataSaverKey]
         #else
         return keys
         #endif
@@ -120,16 +128,16 @@ enum NativeRuntimeConfig {
 
     static func bundledString(forKey key: String) -> String? {
         #if SKIP
-        if let value = AndroidRuntimeConfig.metadataValue(forKey: key),
-           let normalized = normalizedString(value) {
-            return normalized
+        guard let value = AndroidRuntimeConfig.metadataValue(forKey: key) else {
+            return nil
         }
-        #endif
-
+        return normalizedString(value)
+        #else
         guard let value = Bundle.main.object(forInfoDictionaryKey: key) as? String else {
             return nil
         }
         return normalizedString(value)
+        #endif
     }
 
     private static func normalizedString(_ value: String) -> String? {

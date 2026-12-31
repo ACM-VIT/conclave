@@ -36,6 +36,7 @@
     "./types": "./src/types.ts",
     "./video-encodings": "./src/video-encodings.ts",
     "./voice-assistant": "./src/voice-assistant.ts",
+    "./waiting-room": "./src/waiting-room.ts",
     "./webcam-top-layer-demand": "./src/webcam-top-layer-demand.ts"
   },
   "scripts": {

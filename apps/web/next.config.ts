@@ -9,6 +9,7 @@ import {
   SANDBOXED_ROUTE_HEADERS,
   SANDBOXED_ROUTE_SOURCES,
 } from "./src/lib/security-headers";
+import { FAVICON_URL } from "./src/lib/site-icons";
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const workspaceRoot = path.resolve(currentDir, "../..");
@@ -107,8 +108,8 @@ const nextConfig: NextConfig = {
     return [
       {
         source: "/favicon.ico",
-        destination: "/favicon.svg",
-        permanent: true,
+        destination: FAVICON_URL,
+        permanent: false,
       },
     ];
   },
@@ -173,14 +174,6 @@ const nextConfig: NextConfig = {
       {
         source:
           "/:asset(apple-touch-icon|favicon|klipy|logo|og|pow-by-klipy|roblox-logo).:extension(svg|png)",
-        headers: longLivedPublicCacheHeaders,
-      },
-      {
-        source: "/conclave-animation.lottie",
-        headers: longLivedPublicCacheHeaders,
-      },
-      {
-        source: "/conclave-lock.mp3",
         headers: longLivedPublicCacheHeaders,
       },
     ];

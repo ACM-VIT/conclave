@@ -27,6 +27,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import skip.foundation.URL
+import skip.foundation.UserDefaults
 
 @RunWith(RobolectricTestRunner::class)
 @Config(manifest = Config.NONE, sdk = [28])
@@ -255,8 +256,8 @@ class SafetyBridgeTests {
         assertTrue(what, condition())
     }
 
-    private inner class Notes {
-        val consent = AIConsentPresenter(defaults = IsolatedDefaults.make())
+    private inner class Notes(defaults: UserDefaults = IsolatedDefaults.make()) {
+        val consent = AIConsentPresenter(defaults = defaults)
         val state = TranscriptState()
         val sockets = mutableListOf<WorkerSocket>()
         val wire: Wire
@@ -481,12 +482,13 @@ class SafetyBridgeTests {
     }
 
     @Test fun aTapInTheNotesPanelEndsWithThePanelOrAfterTenSeconds() {
-        val earlier = Notes()
+        val defaults = IsolatedDefaults.make()
+        val earlier = Notes(defaults)
         earlier.wire.push("ai:changed", room())
         earlier.service.startTranscription()
         earlier.yes()
         for (ending in listOf("settings", "panel", "time")) {
-            val notes = Notes()
+            val notes = Notes(defaults)
             val worker = notes.sockets[0]
             notes.wire.push("ai:changed", room())
             worker.session("paused", startedAt = 1L)

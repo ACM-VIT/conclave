@@ -88,10 +88,12 @@ object CallNotificationBridge {
 
     private fun send(action: String, snapshot: CallPresenceSnapshot) {
         if (action == CallForegroundService.ACTION_START && !startGate.claim(snapshot.presenceSession)) return
+        val model = CallNotificationModel.from(snapshot)
+        if (action == CallForegroundService.ACTION_UPDATE && CallForegroundService.updateRunning(model, fixtureOnly)) return
         val ctx = context()
         val intent = Intent(ctx, CallForegroundService::class.java).apply {
             this.action = action
-            CallNotificationModel.from(snapshot).putInto(this)
+            model.putInto(this)
             putExtra(CallForegroundService.EXTRA_FIXTURE, fixtureOnly)
         }
         if (action == CallForegroundService.ACTION_START) {
@@ -109,6 +111,7 @@ object CallNotificationBridge {
 
     private fun stop() {
         startGate.reset()
+        CallForegroundService.stopIsOnItsWay()
         val ctx = context()
         val intent = Intent(ctx, CallForegroundService::class.java).apply {
             action = CallForegroundService.ACTION_STOP

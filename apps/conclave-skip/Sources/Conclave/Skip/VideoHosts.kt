@@ -101,7 +101,7 @@ internal class VideoHostRecords {
     }
 }
 
-private val videoHostMain = Handler(Looper.getMainLooper())
+internal val videoHostMain = Handler(Looper.getMainLooper())
 
 internal class VideoDetachWait(
     limitMillis: Long,
@@ -141,6 +141,7 @@ internal class SurfaceVideoHost(
     private val records = VideoHostRecords()
     private var released = false
     private var fit = false
+    private var expectedFrame = RendererFrameSize.zero
     var bufferSize = VideoBufferSize(0, 0)
         private set
     private var shownBufferSize: VideoBufferSize? = null
@@ -221,7 +222,12 @@ internal class SurfaceVideoHost(
 
     override fun attachIdentity(ledger: RendererIdentityLedger?, key: String) = records.attachIdentity(ledger, key)
     override fun releaseIdentity() = records.releaseIdentity()
-    override fun attachFrameSizes(store: RendererFrameSizeStore?, slotId: String) = records.attachFrameSizes(store, slotId)
+    override fun attachFrameSizes(store: RendererFrameSizeStore?, slotId: String) {
+        expectedFrame = store?.lastSize(slotId = slotId) ?: RendererFrameSize.zero
+        startAtExpectedSize()
+        records.attachFrameSizes(store, slotId)
+    }
+
     override fun detachFrameSizes() = records.detachFrameSizes()
 
     override fun surfaceCreated(holder: SurfaceHolder) = surfaceAvailable(holder.surface)
@@ -255,7 +261,13 @@ internal class SurfaceVideoHost(
         super.onSizeChanged(width, height, oldWidth, oldHeight)
         renderer.viewAspect = if (width > 0 && height > 0) width.toFloat() / height.toFloat() else 0f
         renderer.viewWidth = width
+        startAtExpectedSize()
         sizeBufferOnceSettled()
+    }
+
+    private fun startAtExpectedSize() {
+        if (surfaceLive || released || width <= 0 || height <= 0 || renderer.frameWidth > 0) return
+        if (expectedFrame.width > 0 && expectedFrame.height > 0) sizeBuffer(expectedFrame.width, expectedFrame.height)
     }
 
     private fun sizeBufferOnceSettled() {
@@ -267,8 +279,12 @@ internal class SurfaceVideoHost(
 
     private fun updateBufferSize() {
         if (bufferSizeSettling || shownBufferSize != bufferSize || width <= 0 || height <= 0) return
-        val size = VideoBufferSizePolicy.bufferSize(viewWidth = width, viewHeight = height, frameWidth = renderer.frameWidth,
-            frameHeight = renderer.frameHeight, fit = fit)
+        sizeBuffer(renderer.frameWidth, renderer.frameHeight)
+    }
+
+    private fun sizeBuffer(frameWidth: Int, frameHeight: Int) {
+        val size = VideoBufferSizePolicy.bufferSize(viewWidth = width, viewHeight = height, frameWidth = frameWidth,
+            frameHeight = frameHeight, fit = fit)
         if (size == bufferSize) return
         bufferSize = size
         if (size.width == width && size.height == height) holder.setSizeFromLayout() else holder.setFixedSize(size.width, size.height)

@@ -18,9 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { memo, useEffect, useEffectEvent, useId, useRef, useState } from "react";
-import { prefetchConclaveAnimation } from "../lib/conclaveAnimation";
-import { prefetchConclaveLock } from "../lib/conclaveSound";
-import type { Dispatch, SetStateAction } from "react";
+import type { Dispatch, MouseEvent, SetStateAction } from "react";
 import { UNNAMED_PARTICIPANT } from "@conclave/meeting-core/public-name";
 import { Avatar } from "@conclave/ui-tokens/web";
 import { signOut, useSession } from "@/lib/auth-client";
@@ -29,7 +27,6 @@ import { buildMeetingPath, buildMeetingUrl, type RoomDestination } from "@/lib/m
 import { resolveMeetingClientId } from "@/lib/sfu-client-id";
 import type { RoomInfo } from "@/lib/sfu-types";
 import type {
-  ConnectionState,
   JoinMode,
   MeetError,
   PrejoinMediaHandoff,
@@ -52,9 +49,26 @@ import {
 import type { EarlyConnections } from "../lib/early-connection";
 import { useJoinIntent } from "../hooks/useJoinIntent";
 import { markMeetingCreatedHere } from "../lib/new-meeting";
-import type { SetupNotice } from "../lib/setup-notice";
+import {
+  SLOW_JOIN_MS,
+  joinCardAnnouncement,
+  joinCardWords,
+  meetingOwnsMedia,
+  type EntryAction,
+  type JoinCardPhase,
+} from "../lib/join-card";
+import { ENDED_MESSAGE, type SetupNotice } from "../lib/setup-notice";
+import {
+  CARD_FIELD,
+  CARD_GHOST,
+  CARD_JOIN_INLINE,
+  CARD_PREVIEW,
+  CARD_PRIMARY,
+  CardHeading,
+  WideCard,
+} from "./CardFrame";
+import { AccountRow, GuestRows } from "./JoinCardWho";
 import RoomPresenceBadge from "./RoomPresenceBadge";
-import SiteFooter from "./SiteFooter";
 import BlockedMediaDialog from "./BlockedMediaDialog";
 import DeviceSelect from "./DeviceSelect";
 import { useInputDevices } from "../hooks/useInputDevices";
@@ -64,6 +78,8 @@ import {
   isCaptureBlocked,
   type BlockedDevice,
 } from "../lib/blocked-media";
+import { useMirrorMyVideo } from "../hooks/useMirrorMyVideo";
+import { isSelfViewMirrored } from "../lib/mirror-my-video";
 import { useClipboardCopy } from "../hooks/useClipboardCopy";
 import { useCodeField } from "../hooks/useCodeField";
 import { applyRejoinMedia, saveRejoinIntent, type RejoinMedia } from "../lib/rejoin-intent";
@@ -81,7 +97,7 @@ import {
   MEDIA_CAPTURE_PERMISSION_TIMEOUT_MS,
   MEDIA_CAPTURE_RECOVERY_TIMEOUT_MS,
 } from "../lib/media-capture-timeout";
-import { onCapturesReleased } from "../lib/media-captures";
+import { onCapturesReleased, onCapturesReturned } from "../lib/media-captures";
 import { captureOrDefault } from "../lib/picked-device";
 import { prewarmVideoEffectsAssetsDeferred } from "../lib/video-effects-lazy";
 import type { VideoEffectsBridgeState } from "./VideoEffectsBridge";
@@ -172,18 +188,31 @@ type PrejoinCaptureSlots = Partial<Record<PrejoinMediaKind, PrejoinCapture>>;
 const DEVICE_NAMES_WAIT_MS = 1000;
 const PREJOIN_MEDIA_KINDS: readonly PrejoinMediaKind[] = ["audio", "video"];
 
+export type MeetingMedia = {
+  stream: MediaStream | null;
+  effects: VideoEffectsBridgeState | null;
+  isMicOn: boolean;
+  isCameraOn: boolean;
+  toggleMic: () => void;
+  toggleCamera: () => void;
+  setAudioOnly: (enabled: boolean) => void;
+};
+
 interface JoinScreenProps {
   roomId: string;
   onRoomIdChange: (id: string) => void;
   onJoinRoom: (roomId: string) => void;
-  isLoading: boolean;
+  phase: JoinCardPhase;
+  meetingMedia: MeetingMedia;
+  onCancelEntry: () => void;
+  onDismissEntry: () => void;
+  onInviteCode: (inviteCode: string) => void;
   user?: {
     id?: string;
     email?: string | null;
     name?: string | null;
   };
   userEmail: string;
-  connectionState: ConnectionState;
   isAdmin: boolean;
   enableRoomRouting: boolean;
   forceJoinOnly: boolean;
@@ -207,20 +236,34 @@ interface JoinScreenProps {
   selectedVideoInputDeviceId?: string;
   onAudioInputDeviceChange?: (deviceId: string) => void;
   onVideoInputDeviceChange?: (deviceId: string) => void;
-  onEnterStart?: (action: "new" | "join") => void;
+  onEnterStart?: (action: EntryAction) => void;
   earlyConnections: EarlyConnections;
   joinMode: JoinMode;
 }
 
-const FIELD =
-  "w-full rounded-xl border border-white/10 bg-white/[0.03] px-4 h-12 short-screen:h-11 text-[15px] text-[#fafafa] placeholder:text-[#fafafa]/30 transition-[border-color,background-color] duration-150 focus:border-[#F95F4A]/60 focus:bg-white/[0.05] focus:outline-none disabled:opacity-50";
-const CTA_PRIMARY =
-  "inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl short-screen:h-11 bg-[#F95F4A] text-[15px] font-medium text-white transition-[filter] duration-150 hover:brightness-[1.05] disabled:bg-[#232327] disabled:text-[#fafafa]/40 disabled:cursor-not-allowed";
-const CTA_GHOST =
-  "inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl short-screen:h-11 border border-white/10 bg-white/[0.04] text-[15px] font-medium text-[#fafafa] transition-colors duration-150 hover:bg-white/[0.08] disabled:opacity-50";
-const CTA_JOIN_INLINE =
-  "inline-flex h-12 shrink-0 items-center justify-center rounded-xl px-5 short-screen:h-11 border border-white/10 bg-white/[0.06] text-[15px] font-medium text-[#fafafa] transition-colors duration-150 hover:bg-white/[0.1] disabled:cursor-not-allowed disabled:bg-white/[0.03] disabled:text-[#fafafa]/40";
+const QUIET_ACTION =
+  "shrink-0 text-[13px] font-medium leading-[27px] text-[#fafafa]/70 transition-colors hover:text-[#fafafa]";
+const ERROR_LABEL = "text-[#ff8a78]";
 const DEBUG_VIDEO_EFFECTS_STORAGE_KEY = "conclave:debug-video-effects";
+type MainButton = {
+  label: string;
+  isBusy?: boolean;
+  isOutline?: boolean;
+  isNew?: boolean;
+  isDisabled?: boolean;
+  onPress?: (event: MouseEvent) => void;
+  handlers?: ReturnType<ReturnType<typeof useJoinIntent>["handlersFor"]>;
+};
+
+const useSameCamera = (stream: MediaStream | null): MediaStream | null => {
+  const [held, setHeld] = useState(stream);
+  const camera = stream?.getVideoTracks()[0];
+  const isSame = held === stream || Boolean(camera && camera === held?.getVideoTracks()[0]);
+  if (isSame) return held;
+  setHeld(stream);
+  return stream;
+};
+
 const BLOCKED_DEVICE_ORDER: readonly BlockedDevice[] = ["camera", "microphone"];
 const BLOCKED_DEVICE_OF: Record<PrejoinMediaKind, BlockedDevice> = {
   audio: "microphone",
@@ -293,11 +336,14 @@ function JoinScreen({
   roomId,
   onRoomIdChange,
   onJoinRoom,
-  isLoading,
+  phase,
+  meetingMedia,
+  onCancelEntry,
+  onDismissEntry,
+  onInviteCode,
   isAdmin,
   user,
   userEmail,
-  connectionState,
   enableRoomRouting,
   forceJoinOnly,
   clientId,
@@ -331,27 +377,37 @@ function JoinScreen({
   const codeInputId = useId();
   const codeProblemId = useId();
   const noLinkReasonId = useId();
-
+  const inviteCodeInputId = useId();
+  const mainButtonRef = useRef<HTMLButtonElement>(null);
+  const [inviteCode, setInviteCode] = useState("");
+  const isEntering = meetingOwnsMedia(phase);
+  const isJoining = phase.kind === "joining";
+  const waitingFor = phase.kind === "waiting" ? phase.waitingFor : null;
+  const [isSlow, setIsSlow] = useState(false);
   useEffect(() => {
-    prefetchConclaveAnimation();
-    prefetchConclaveLock();
-  }, []);
+    if (!isJoining) return;
+    const timer = setTimeout(() => setIsSlow(true), SLOW_JOIN_MS);
+    return () => {
+      clearTimeout(timer);
+      setIsSlow(false);
+    };
+  }, [isJoining]);
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const processedPreviewTrackRef = useRef<MediaStreamTrack | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
-  const handedOffTrackIdsRef = useRef<Set<string>>(new Set());
   const captureSlotsRef = useRef<PrejoinCaptureSlots>({});
   const hadCarriedMediaRef = useRef(false);
-  const [localStream, setLocalStream] = useState<MediaStream | null>(null);
-  const [isCameraOn, setIsCameraOn] = useState(false);
-  // Join without sending or receiving video (for slow connections). Carried
-  // into the meeting through the prejoin media handoff.
+  const [ownStream, setOwnStream] = useState<MediaStream | null>(null);
+  const [isOwnCameraOn, setIsOwnCameraOn] = useState(false);
   const [isAudioOnly, setIsAudioOnly] = useState(false);
-  // Read by async camera paths, which must not start video once audio-only
-  // mode is on even if they began before it was turned on.
   const audioOnlyRef = useRef(false);
-  const [isMicOn, setIsMicOn] = useState(false);
+  const [isOwnMicOn, setIsOwnMicOn] = useState(false);
+  const liveStream = isEntering ? meetingMedia.stream : ownStream;
+  const localStream = useSameCamera(liveStream);
+  const isMicOn = isEntering ? meetingMedia.isMicOn : isOwnMicOn;
+  const isCameraOn = isEntering ? meetingMedia.isCameraOn : isOwnCameraOn;
+  const showsCamera = isCameraOn && Boolean(localStream?.getVideoTracks().length);
   const [isRequestingPermissions, setIsRequestingPermissions] = useState(false);
   const [permissionRequestError, setPermissionRequestError] = useState<
     string | null
@@ -386,8 +442,16 @@ function JoinScreen({
   const shouldDeferPreviewVideoEffectsPreload =
     useBandwidthHeavyPreloadDeferred();
   const shouldRunPreviewVideoEffects = activeVideoEffectsCount > 0;
-  const [videoEffectsBridgeState, setVideoEffectsBridgeState] =
+  const [ownEffects, setOwnEffects] =
     useState<VideoEffectsBridgeState>(VIDEO_EFFECTS_OFF_STATE);
+  const [handBacks, setHandBacks] = useState(0);
+  const [tookOverEffects, setTookOverEffects] = useState(false);
+  const meetingRunsEffects =
+    isEntering && (tookOverEffects || meetingMedia.effects?.processedTrackReady === true);
+  if (meetingRunsEffects !== tookOverEffects) setTookOverEffects(meetingRunsEffects);
+  const videoEffectsBridgeState = meetingRunsEffects
+    ? (meetingMedia.effects ?? VIDEO_EFFECTS_OFF_STATE)
+    : ownEffects;
   const processedPreviewStream = shouldRunPreviewVideoEffects
     ? videoEffectsBridgeState.effectiveStream
     : null;
@@ -401,6 +465,7 @@ function JoinScreen({
     ? videoEffectsBridgeState.debugStats
     : null;
   const previewStream = processedPreviewStream ?? localStream;
+  const mirrorLocalPreview = isSelfViewMirrored(useMirrorMyVideo(), localStream);
   const cameraPermissionState = useMediaPermissionState("camera");
   const microphonePermissionState = useMediaPermissionState("microphone");
   const [blockedRequests, setBlockedRequests] = useState<BlockedRequest[]>([]);
@@ -538,9 +603,9 @@ function JoinScreen({
     const nextTracks = [...preserved, ...accepted];
     const stream = nextTracks.length ? new MediaStream(nextTracks) : null;
     localStreamRef.current = stream;
-    setLocalStream(stream);
-    setIsMicOn(nextTracks.some((track) => track.kind === "audio"));
-    setIsCameraOn(nextTracks.some((track) => track.kind === "video"));
+    setOwnStream(stream);
+    setIsOwnMicOn(nextTracks.some((track) => track.kind === "audio"));
+    setIsOwnCameraOn(nextTracks.some((track) => track.kind === "video"));
     if (accepted.some((track) => track.kind === "video")) {
       prewarmLiveCameraEffects("prejoin-camera-live");
     }
@@ -552,6 +617,11 @@ function JoinScreen({
     replacePreviewTracks(PREJOIN_MEDIA_KINDS, []);
   });
   useEffect(() => onCapturesReleased(() => dropReleasedPreview()), []);
+  const takeBackPreview = useEffectEvent((tracks: MediaStreamTrack[]) => {
+    setHandBacks((count) => count + 1);
+    replacePreviewTracks(PREJOIN_MEDIA_KINDS, tracks);
+  });
+  useEffect(() => onCapturesReturned((tracks) => takeBackPreview(tracks)), []);
 
   const markUserMediaChoice = () => {
     cancelRejoinRestore();
@@ -573,6 +643,11 @@ function JoinScreen({
   });
 
   const requestMicrophoneAndCamera = async () => {
+    if (isEntering) {
+      if (!isMicOn) meetingMedia.toggleMic();
+      if (!isCameraOn && !audioOnlyRef.current) meetingMedia.toggleCamera();
+      return;
+    }
     markUserMediaChoice();
     const wantsVideo = !audioOnlyRef.current;
     const request = beginCapture("permissions", wantsVideo ? PREJOIN_MEDIA_KINDS : ["audio"]);
@@ -716,26 +791,12 @@ function JoinScreen({
       blockedRetryRef.current = null;
       PREJOIN_MEDIA_KINDS.forEach((kind) => stopBorrowed(captureSlotsRef.current[kind]));
       captureSlotsRef.current = {};
-      const handedOffTrackIds = handedOffTrackIdsRef.current;
       logJoinMedia("unmount_stop_local_stream", {
         localStream: getJoinStreamDebugSnapshot(localStreamRef.current),
-        handedOffTrackIds: Array.from(handedOffTrackIds),
       });
-      localStreamRef.current?.getTracks().forEach((track) => {
-        if (handedOffTrackIds.has(track.id)) return;
-        track.stop();
-      });
+      localStreamRef.current?.getTracks().forEach((track) => track.stop());
     };
   }, []);
-
-  useEffect(() => {
-    if (connectionState !== "error") return;
-    const tracks = localStreamRef.current?.getTracks() ?? [];
-    const endedKinds = PREJOIN_MEDIA_KINDS.filter((kind) =>
-      tracks.some((track) => track.kind === kind && track.readyState !== "live"),
-    );
-    if (endedKinds.length > 0) replacePreviewTracks(endedKinds, []);
-  }, [connectionState]);
 
   const livePreviewTracks = () =>
     (localStreamRef.current?.getTracks() ?? []).filter(
@@ -752,7 +813,10 @@ function JoinScreen({
   const commitPrejoinMedia = (skipMutedMicWarmup: boolean) => {
     if (!onPrejoinMediaCommit) return;
     const tracks = livePreviewTracks();
-    handedOffTrackIdsRef.current = new Set(tracks.map((track) => track.id));
+    localStreamRef.current = null;
+    setOwnStream(null);
+    setIsOwnMicOn(false);
+    setIsOwnCameraOn(false);
     const stream = tracks.length > 0 ? new MediaStream(tracks) : null;
     const media = previewMedia(tracks);
     logJoinMedia("commit_prejoin_media", {
@@ -765,6 +829,7 @@ function JoinScreen({
   const setPreviewAudioOnly = (enabled: boolean) => {
     audioOnlyRef.current = enabled;
     setIsAudioOnly(enabled);
+    if (isEntering) meetingMedia.setAudioOnly(enabled);
     if (!enabled) return;
     cancelCaptures((_, kind) => kind === "video");
     replacePreviewTracks(["video"], []);
@@ -815,7 +880,7 @@ function JoinScreen({
 
   const revealDevices = async (kind: PrejoinMediaKind) => {
     if (captureSlotsRef.current[kind]) return;
-    if (livePreviewTracks().some((track) => track.kind === kind)) return refreshDevices();
+    if (kind === "audio" ? isMicOn : isCameraOn) return refreshDevices();
     const request = beginCapture("names", [kind]);
     try {
       request.borrow(await getUserMediaWithTimeout(
@@ -835,6 +900,11 @@ function JoinScreen({
   };
 
   const togglePreviewDevice = (kind: PrejoinMediaKind, enabled: boolean) => {
+    if (isEntering) {
+      if (kind === "audio") meetingMedia.toggleMic();
+      else meetingMedia.toggleCamera();
+      return;
+    }
     markUserMediaChoice();
     if (enabled) return capturePreviewDevice(kind, "choice");
     cancelCaptures((_, candidate) => candidate === kind);
@@ -891,7 +961,7 @@ function JoinScreen({
     joinCode: codeField.lookup,
     isCodeSettled: codeField.settled,
     isKnown: hasIdentity && (isSignedInUser || !isRoutedRoom),
-    isBusy: Boolean(pending) || isLoading,
+    isBusy: Boolean(pending) || isEntering,
   });
 
   const cancelRejoinRestore = useRejoinMediaRestore(initialMedia, (media, signal) => {
@@ -952,7 +1022,7 @@ function JoinScreen({
     setPending({ mode: "join", destination });
   };
 
-  const canRetryBlockedDevices = !pending && !isLoading;
+  const canRetryBlockedDevices = !pending && !isEntering;
   const retryBlockedDevices = async (
     devices: readonly BlockedDevice[] = blockedDevices,
   ) => {
@@ -1103,7 +1173,7 @@ function JoinScreen({
   const joinCode = codeResolution.code;
   const canJoin = joinCode.length > 0;
   const nameReady = hasIdentity || liveDisplayName.length > 0;
-  const canSubmit = canJoin && nameReady && !isLoading;
+  const canSubmit = canJoin && nameReady && !isEntering;
 
   const { lookup: presenceTarget, settledLookup } = codeField;
   useEffect(() => {
@@ -1127,14 +1197,14 @@ function JoinScreen({
 
   useEffect(() => {
     void refreshDevices();
-  }, [cameraPermissionState, microphonePermissionState, localStream, refreshDevices]);
+  }, [cameraPermissionState, microphonePermissionState, liveStream, refreshDevices]);
 
   useEffect(() => {
-    for (const track of localStream?.getTracks() ?? []) {
+    for (const track of liveStream?.getTracks() ?? []) {
       const { deviceId } = track.getSettings();
       if (deviceId) setLastLiveIds((ids) => ({ ...ids, [track.kind]: deviceId }));
     }
-  }, [localStream]);
+  }, [liveStream]);
 
   const pickDevice = (kind: PrejoinMediaKind, deviceId: string) => {
     const pending = captureSlotsRef.current[kind];
@@ -1142,6 +1212,7 @@ function JoinScreen({
     const isOn = kind === "audio" ? isMicOn : isCameraOn;
     markUserMediaChoice();
     recordPick(kind, deviceId);
+    if (isEntering) return;
     if (isOn || isTurningOn) void capturePreviewDevice(kind, "choice", deviceId);
   };
 
@@ -1158,384 +1229,494 @@ function JoinScreen({
     joinIntent.nameTyped();
   };
 
-  const joinButton = (
+  const showsWhoToWaitFor = !isSignedInUser;
+  const words = joinCardWords(phase, { isRoutedRoom, isSlow, showsWhoToWaitFor });
+  const announcement = joinCardAnnouncement(phase, { isSlow, showsWhoToWaitFor });
+  const asksInviteCode = phase.kind === "inviteCode";
+  const isNotFound = phase.kind === "notFound";
+  const showsRoomLink = !asksInviteCode && !isNotFound;
+  const isCodeLocked = isEntering || (isRoutedRoom && !isNotFound);
+  const sendInviteCode = () => {
+    const code = inviteCode.trim();
+    if (code) onInviteCode(code);
+    else document.getElementById(inviteCodeInputId)?.focus();
+  };
+  const cancelEntry = (event: MouseEvent) => {
+    if (event.detail < 2) onCancelEntry();
+  };
+  const startMeetingInstead = () => {
+    if (isEntering) onCancelEntry();
+    startMeeting();
+  };
+  const changeCode = (code: string) => {
+    if (!isRoutedRoom && phase.kind !== "ready") onDismissEntry();
+    codeField.change(code);
+  };
+
+  const shownPhaseRef = useRef(phase.kind);
+  useEffect(() => {
+    if (shownPhaseRef.current === phase.kind) return;
+    shownPhaseRef.current = phase.kind;
+    if (phase.kind === "inviteCode") {
+      document.getElementById(inviteCodeInputId)?.focus();
+      return;
+    }
+    if (phase.kind === "notFound") {
+      const field = document.getElementById(codeInputId);
+      field?.focus();
+      if (field instanceof HTMLInputElement) field.select();
+      return;
+    }
+    const focused = document.activeElement;
+    if (!focused || focused === document.body) mainButtonRef.current?.focus({ preventScroll: true });
+  }, [codeInputId, inviteCodeInputId, phase.kind]);
+
+  const busyLabel =
+    phase.kind === "joining" && phase.action === "new" ? "Starting…" : "Joining…";
+  const joinHandlers = joinIntent.handlersFor("join");
+  const mainButton = ((): MainButton => {
+    switch (phase.kind) {
+      case "joining":
+        return {
+          label: isSlow && !isRoutedRoom ? `Still ${busyLabel.toLowerCase()}` : busyLabel,
+          isBusy: true,
+        };
+      case "waiting":
+        return { label: "Cancel", isOutline: true, onPress: cancelEntry };
+      case "declined":
+        return { label: "Ask again", isDisabled: !canSubmit, onPress: joinMeeting };
+      case "failed":
+        return {
+          label: "Try again",
+          isDisabled: phase.action === "join" && !canSubmit,
+          onPress: phase.action === "new" ? startMeeting : joinMeeting,
+        };
+      case "inviteCode":
+      case "notFound":
+      case "ready":
+        if (!isRoutedRoom) {
+          return {
+            label: "New meeting",
+            isNew: true,
+            isDisabled: !nameReady,
+            onPress: startMeetingInstead,
+            handlers: joinIntent.handlersFor("new"),
+          };
+        }
+        return asksInviteCode
+          ? { label: "Join", onPress: sendInviteCode }
+          : { label: "Join", isDisabled: !canSubmit, onPress: joinMeeting, handlers: joinHandlers };
+    }
+  })();
+  const entryButton = (
     <button
-      onClick={joinMeeting}
-      {...joinIntent.handlersFor("join")}
-      disabled={!canSubmit}
-      className={isRoutedRoom ? CTA_PRIMARY : CTA_JOIN_INLINE}
+      ref={mainButtonRef}
+      type="button"
+      onClick={mainButton.onPress}
+      {...mainButton.handlers}
+      disabled={mainButton.isDisabled}
+      aria-disabled={mainButton.isBusy || undefined}
+      className={`${mainButton.isOutline ? CARD_GHOST : CARD_PRIMARY} aria-disabled:cursor-default aria-disabled:hover:brightness-100`}
     >
-      Join
+      {mainButton.isBusy ? (
+        <Loader2 size={18} aria-hidden="true" className="motion-safe:animate-spin" />
+      ) : mainButton.isNew ? (
+        <Plus size={18} aria-hidden="true" />
+      ) : null}
+      {mainButton.label}
     </button>
   );
+  const codeLabelOnHome = !isRoutedRoom && phase.kind !== "joining" ? words.detail : null;
+  const codeLabel = asksInviteCode
+    ? phase.wasWrong
+      ? "That code isn't right"
+      : "Invite code"
+    : (codeLabelOnHome ?? (isRoutedRoom ? "Room" : "Join with a code"));
+  const isCodeLabelError =
+    (asksInviteCode && phase.wasWrong) ||
+    (codeLabelOnHome !== null && (isNotFound || phase.kind === "failed"));
 
   return (
     <div className="relative min-h-screen w-full bg-[#0a0a0b] text-[#fafafa] [&_:is(a,button,input,select,textarea)]:scroll-mt-[calc(env(safe-area-inset-top,0px)+5rem)]">
-      <main className="flex min-h-dvh w-full flex-col items-stretch px-0 pt-[calc(env(safe-area-inset-top,0px)+5rem)] sm:items-center sm:justify-center sm:px-4 sm:pb-10 short-screen:pb-3">
-        <div className="flex w-full flex-1 flex-col overflow-hidden bg-[#0e0e10] sm:block sm:flex-none sm:max-w-5xl sm:rounded-2xl sm:border sm:border-white/10 md:grid md:grid-cols-2 lg:grid-cols-[4fr_3fr] short-screen:grid short-screen:grid-cols-2">
-          <div className="relative flex min-h-[calc(76px+9.25rem)] flex-1 flex-col bg-[#121214] sm:aspect-video sm:h-auto sm:flex-none md:aspect-auto short-screen:aspect-auto short-screen:min-h-[calc(76px+9.25rem)]">
-                <video
-                  ref={videoRef}
-                  autoPlay
-                  muted
-                  playsInline
-                  className={`absolute inset-0 h-full w-full -scale-x-100 object-cover ${isCameraOn ? "" : "hidden"}`}
-                />
-                <div className="pointer-events-none relative z-10 flex min-h-0 flex-1 flex-col gap-2 p-3 pb-4">
-                  <div className="@container flex h-8 shrink-0 items-start justify-between gap-2">
-                    {shouldShowPermissionCta ? (
-                      <button
-                        type="button"
-                        onClick={requestMicrophoneAndCamera}
-                        disabled={isRequestingPermissions}
-                        className="pointer-events-auto inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-[#F95F4A] px-3 text-[12.5px] font-medium text-white transition-[background-color,opacity] duration-150 hover:bg-[#e8553f] disabled:cursor-wait disabled:opacity-75"
-                      >
-                        {isRequestingPermissions ? (
-                          <Loader2 size={14} className="shrink-0 animate-spin" />
-                        ) : (
-                          <Video size={14} className="shrink-0" />
-                        )}
-                        <span className="whitespace-nowrap">Allow microphone and camera</span>
-                      </button>
-                    ) : null}
-                    <div className="inline-flex h-8 min-w-0 items-center overflow-hidden rounded-full bg-black/55 px-3 text-[12.5px] font-medium backdrop-blur-sm">
-                      <span className={`truncate ${tightAudioChip ? "[@container(width<380px)]:sr-only" : ""}`}>
-                        {previewName}
-                      </span>
-                      {isAudioOnly ? (
-                        <span
-                          className={`ml-1.5 inline-flex shrink-0 items-center gap-1 border-l border-white/20 pl-1.5 text-white/85 ${
-                            tightAudioChip
-                              ? "[@container(width<380px)]:ml-0 [@container(width<380px)]:border-l-0 [@container(width<380px)]:pl-0"
-                              : ""
-                          }`}
-                        >
-                          <Headphones size={13} aria-hidden="true" className="shrink-0" />
-                          <span className={tightAudioChip ? "[@container(width<380px)]:sr-only" : undefined}>
-                            Audio only
-                          </span>
-                        </span>
-                      ) : null}
-                    </div>
-                  </div>
-                  <div className="relative min-h-[calc(76px+1.75rem)] flex-1">
-                    <div className="absolute inset-0 flex flex-col items-center justify-center">
-                      {setupNotice ? (
-                        <div
-                          role="status"
-                          className="pointer-events-auto flex max-h-full min-h-0 w-full items-start gap-2 overflow-y-auto rounded-xl border border-white/10 bg-[#18181b] px-3.5 py-3 text-left text-[13px] leading-snug text-[#fafafa]"
-                        >
-                          <Info
-                            size={16}
-                            className="mt-0.5 shrink-0 text-[#F95F4A]"
-                            aria-hidden="true"
-                          />
-                          <p className="min-w-0 flex-1 [overflow-wrap:anywhere]">{setupNotice.message}</p>
-                          {onDismissSetupNotice ? (
-                            <button
-                              type="button"
-                              onClick={onDismissSetupNotice}
-                              aria-label="Dismiss notice"
-                              className="-mr-1 -mt-1 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[#fafafa]/55 transition-colors hover:bg-white/[0.08] hover:text-[#fafafa]"
-                            >
-                              <X size={14} aria-hidden="true" />
-                            </button>
-                          ) : null}
-                        </div>
-                      ) : !isCameraOn ? (
-                        <div className="flex flex-col items-center gap-2">
-                          <Avatar id={user?.id || previewName} name={previewName} size={76} />
-                          <span className="max-w-full truncate text-[13.5px] leading-5 text-[#fafafa]/45">
-                            {previewHint ?? "Camera is off"}
-                          </span>
-                        </div>
-                      ) : previewHint ? (
-                        <div className="max-w-full truncate rounded-full bg-black/65 px-3 py-1.5 text-center text-[12.5px] font-medium text-white/80 backdrop-blur-sm">
-                          {previewHint}
-                        </div>
-                      ) : null}
-                    </div>
-                  </div>
-                  <div className="pointer-events-auto flex shrink-0 items-center justify-center gap-2.5">
-                    <button
-                      onClick={toggleMic}
-                      aria-label={isMicOn ? "Turn off microphone" : "Turn on microphone"}
-                      className={`inline-flex h-11 w-11 items-center justify-center rounded-full text-white transition-colors duration-150 ${
-                        isMicOn ? "bg-[#232327] hover:bg-[#2e2e33]" : "bg-[#ea4335] hover:brightness-105"
-                      }`}
-                    >
-                      {isMicOn ? <Mic size={18} /> : <MicOff size={18} />}
-                    </button>
-                    <button
-                      onClick={toggleCamera}
-                      disabled={isAudioOnly}
-                      aria-label={
-                        isAudioOnly
-                          ? "Camera is off in audio-only mode"
-                          : isCameraOn
-                            ? "Turn off camera"
-                            : "Turn on camera"
-                      }
-                      title={isAudioOnly ? "Camera is off in audio-only mode" : undefined}
-                      className={`inline-flex h-11 w-11 items-center justify-center rounded-full text-white transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-45 ${
-                        isCameraOn ? "bg-[#232327] hover:bg-[#2e2e33]" : "bg-[#ea4335] hover:brightness-105"
-                      }`}
-                    >
-                      {isCameraOn ? <Video size={18} /> : <VideoOff size={18} />}
-                    </button>
-                    <button
-                      type="button"
-                      data-testid="prejoin-backgrounds-effects"
-                      onClick={openEffectsPanel}
-                      onFocus={() => prewarmLiveCameraEffects("prejoin-effects-button")}
-                      onPointerEnter={() =>
-                        prewarmLiveCameraEffects("prejoin-effects-button")
-                      }
-                      onTouchStart={() =>
-                        prewarmLiveCameraEffects("prejoin-effects-button")
-                      }
-                      disabled={isCameraPermissionBlocked}
-                      aria-label={
-                        isCameraPermissionBlocked
-                          ? "Backgrounds and effects: Permission needed"
-                          : "Backgrounds and effects"
-                      }
-                      title={
-                        isCameraPermissionBlocked
-                          ? "Permission needed"
-                          : "Backgrounds and effects"
-                      }
-                      className={`inline-flex h-11 w-11 items-center justify-center rounded-full text-white transition-colors duration-150 hover:bg-[#2e2e33] disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-[#232327] ${
-                        activeVideoEffectsCount > 0
-                          ? "bg-[#F95F4A] hover:bg-[#ff6d5a]"
-                          : "bg-[#232327]"
-                      }`}
-                    >
-                      <ScanFace size={18} />
-                    </button>
-                    <button
-                      type="button"
-                      data-testid="prejoin-audio-only"
-                      onClick={toggleAudioOnly}
-                      aria-pressed={isAudioOnly}
-                      aria-label="Audio only: join without video"
-                      title="Audio only: join without video"
-                      className={`inline-flex h-11 w-11 items-center justify-center rounded-full text-white transition-colors duration-150 ${
-                        isAudioOnly
-                          ? "bg-[#F95F4A] hover:bg-[#ff6d5a]"
-                          : "bg-[#232327] hover:bg-[#2e2e33]"
-                      }`}
-                    >
-                      <Headphones size={18} />
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-          <div className="flex min-h-0 shrink-0 flex-col gap-3 p-5 pb-3 sm:gap-6 sm:p-8 sm:pb-[calc(2rem+env(safe-area-inset-bottom,0px))] short-screen:gap-2.5 short-screen:p-5 short-screen:pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))]">
-            <div className="space-y-1.5">
-              <h1
-                className="text-[22px] leading-tight text-[#fafafa]"
-                style={{ fontFamily: "'PolySans Bulky Wide', sans-serif" }}
-              >
-                {isRoutedRoom ? "Ready to join?" : "Start or join a meeting"}
-              </h1>
-              {isRoutedRoom ? (
-                <p className="text-[13.5px] text-[#fafafa]/55">
-                  Check your camera and mic before you join.
-                </p>
-              ) : null}
-            </div>
-              {isSignedInUser ? (
-                <div className="flex h-12 items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.03] pl-4 pr-1.5 short-screen:h-11">
-                  <div className="min-w-0">
-                    <p className="truncate text-[13.5px] font-medium leading-5">{previewName}</p>
-                    {accountDetail ? (
-                      <p className="truncate text-[12px] leading-4 text-[#fafafa]/50">{accountDetail}</p>
-                    ) : null}
-                  </div>
+      <p role="status" className="sr-only">
+        {announcement}
+      </p>
+      <WideCard
+        agreeBy={isRoutedRoom ? "joining" : "starting or joining"}
+        left={
+          <div className={CARD_PREVIEW}>
+            <video
+              ref={videoRef}
+              autoPlay
+              muted
+              playsInline
+              className={`absolute inset-0 h-full w-full object-cover ${showsCamera ? "" : "hidden"} ${mirrorLocalPreview ? "scale-x-[-1]" : ""}`}
+            />
+            <div className="pointer-events-none relative z-10 flex min-h-0 flex-1 flex-col gap-2 p-3 pb-4">
+              <div className="@container flex h-8 shrink-0 items-start justify-between gap-2">
+                {shouldShowPermissionCta ? (
                   <button
-                    onClick={handleSignOut}
-                    disabled={isSigningOut}
-                    className="h-8 shrink-0 rounded-lg px-2.5 text-[13px] text-[#fafafa]/55 transition-colors hover:bg-white/[0.06] hover:text-[#fafafa] disabled:opacity-50"
+                    type="button"
+                    onClick={requestMicrophoneAndCamera}
+                    disabled={isRequestingPermissions}
+                    className="pointer-events-auto inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-[#F95F4A] px-3 text-[12.5px] font-medium text-white transition-[background-color,opacity] duration-150 hover:bg-[#e8553f] disabled:cursor-wait disabled:opacity-75"
                   >
-                    {isSigningOut ? "…" : "Sign out"}
+                    {isRequestingPermissions ? (
+                      <Loader2 size={14} className="shrink-0 animate-spin" />
+                    ) : (
+                      <Video size={14} className="shrink-0" />
+                    )}
+                    <span className="whitespace-nowrap">Allow microphone and camera</span>
                   </button>
-                </div>
-              ) : (
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor={nameInputId}
-                    className="block text-[11.5px] font-semibold text-[#fafafa]/40"
-                  >
-                    Your name
-                  </label>
-                  <input
-                    id={nameInputId}
-                    type="text"
-                    value={nameInputValue}
-                    onChange={(e) => handleNameInputChange(e.target.value)}
-                    placeholder="Enter your name"
-                    className={FIELD}
-                  />
-                  <div className="flex items-center gap-3 py-1">
-                    <div className="h-px flex-1 bg-white/10" />
-                    <span className="text-[12px] text-[#fafafa]/40">or</span>
-                    <div className="h-px flex-1 bg-white/10" />
-                  </div>
-                  <a href={getSignInHref()} className={CTA_GHOST}>
-                    Sign in
-                  </a>
-                </div>
-              )}
-
-              <div className="space-y-2">
-                <DeviceSelect
-                  icon={isCameraOn ? Video : VideoOff}
-                  label="Camera"
-                  emptyLabel="No camera"
-                  isOn={isCameraOn}
-                  devices={cameras}
-                  deviceId={selectedVideoInputDeviceId ?? lastLiveIds.video}
-                  onSelect={(deviceId) => pickDevice("video", deviceId)}
-                  onReveal={() => revealDevices("video")}
-                />
-                <DeviceSelect
-                  icon={isMicOn ? Mic : MicOff}
-                  label="Microphone"
-                  emptyLabel="No mic"
-                  isOn={isMicOn}
-                  devices={microphones}
-                  deviceId={selectedAudioInputDeviceId ?? lastLiveIds.audio}
-                  onSelect={(deviceId) => pickDevice("audio", deviceId)}
-                  onReveal={() => revealDevices("audio")}
-                />
-              </div>
-
-              {!isRoutedRoom && (
-                <button
-                  onClick={startMeeting}
-                  {...joinIntent.handlersFor("new")}
-                  disabled={isLoading || !nameReady}
-                  className={CTA_PRIMARY}
-                >
-                  <Plus size={18} />
-                  New meeting
-                </button>
-              )}
-
-              <div className="space-y-1.5">
-                <div className="flex min-h-[16px] items-center gap-2">
-                  <label
-                    htmlFor={codeInputId}
-                    className="shrink-0 whitespace-nowrap text-[11.5px] font-semibold text-[#fafafa]/40"
-                  >
-                    {isRoutedRoom ? "Room" : "Join with a code"}
-                  </label>
-                  {inviteLink === null ? (
-                    <span id={noLinkReasonId} className="ml-auto shrink-0 text-[11.5px] leading-none text-[#fafafa]/55">
-                      No shareable link
+                ) : null}
+                <div className="inline-flex h-8 min-w-0 items-center overflow-hidden rounded-full bg-black/55 px-3 text-[12.5px] font-medium backdrop-blur-sm">
+                  <span className={`truncate ${tightAudioChip ? "[@container(width<380px)]:sr-only" : ""}`}>
+                    {previewName}
+                  </span>
+                  {isAudioOnly ? (
+                    <span
+                      className={`ml-1.5 inline-flex shrink-0 items-center gap-1 border-l border-white/20 pl-1.5 text-white/85 ${
+                        tightAudioChip
+                          ? "[@container(width<380px)]:ml-0 [@container(width<380px)]:border-l-0 [@container(width<380px)]:pl-0"
+                          : ""
+                      }`}
+                    >
+                      <Headphones size={13} aria-hidden="true" className="shrink-0" />
+                      <span className={tightAudioChip ? "[@container(width<380px)]:sr-only" : undefined}>
+                        Audio only
+                      </span>
                     </span>
                   ) : null}
-                  {matchedRoom ? (
-                    <RoomPresenceBadge
-                      className={inviteLink === null ? "min-w-0" : "ml-auto"}
-                      count={matchedRoom.userCount}
-                    />
-                  ) : null}
                 </div>
-                <div className="flex gap-2">
-                  <div className="relative min-w-0 flex-1">
-                    <input
-                      id={codeInputId}
-                      type="text"
-                      value={codeField.text}
-                      ref={shapeTypedCodeEdits}
-                      onChange={(e) => codeField.change(e.target.value)}
-                      onBlur={codeField.settle}
-                      onPaste={(e) => {
-                        if (isRoutedRoom) return;
-                        pasteIntoCode(e, e.currentTarget, e.clipboardData.getData("text"));
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key !== "Enter" || e.nativeEvent.isComposing || !canSubmit) return;
-                        const input = e.currentTarget;
-                        if (codeField.onThisPage && input.value !== joinCode) {
-                          applyFieldEdit(input, { start: 0, end: input.value.length, text: joinCode });
-                        }
-                        joinMeeting();
-                      }}
-                      placeholder="Enter a code or link"
-                      readOnly={isRoutedRoom}
-                      aria-invalid={codeResolution.tooLong || undefined}
-                      aria-describedby={
-                        codeResolution.tooLong ? codeProblemId : inviteLink === null ? noLinkReasonId : undefined
-                      }
-                      className={`${FIELD} ${codeResolution.tooLong ? "pr-32" : "pr-12"}`}
-                    />
-                    {codeResolution.tooLong ? (
-                      <span
-                        id={codeProblemId}
-                        className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 rounded-md bg-[#141416] px-1.5 text-[12px] text-[#fafafa]/55"
-                      >
-                        Code too long
-                      </span>
-                    ) : null}
-                    {inviteLink && linkCopy.status === "failed" ? (
-                      <span
+              </div>
+              <div className="relative min-h-[calc(76px+1.75rem)] flex-1">
+                <div className="absolute inset-0 flex flex-col items-center justify-center">
+                  {setupNotice && setupNotice.kind !== "rejected" ? (
+                    <div
+                      role="status"
+                      className="pointer-events-auto flex max-h-full min-h-0 w-full items-start gap-2 overflow-y-auto rounded-xl border border-white/10 bg-[#18181b] px-3.5 py-3 text-left text-[13px] leading-snug text-[#fafafa]"
+                    >
+                      <Info
+                        size={16}
+                        className="mt-0.5 shrink-0 text-[#F95F4A]"
                         aria-hidden="true"
-                        className="pointer-events-none absolute right-12 top-1/2 -translate-y-1/2 rounded-md bg-[#141416] px-1.5 text-[12px] text-[#fafafa]/55"
-                      >
-                        Couldn&apos;t copy
+                      />
+                      <p className="min-w-0 flex-1 [overflow-wrap:anywhere]">{setupNotice.message ?? ENDED_MESSAGE}</p>
+                      {onDismissSetupNotice ? (
+                        <button
+                          type="button"
+                          onClick={onDismissSetupNotice}
+                          aria-label="Dismiss notice"
+                          className="-mr-1 -mt-1 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[#fafafa]/55 transition-colors hover:bg-white/[0.08] hover:text-[#fafafa]"
+                        >
+                          <X size={14} aria-hidden="true" />
+                        </button>
+                      ) : null}
+                    </div>
+                  ) : !showsCamera ? (
+                    <div className="flex flex-col items-center gap-2">
+                      <Avatar id={user?.id || previewName} name={previewName} size={76} />
+                      <span className="max-w-full truncate text-[13.5px] leading-5 text-[#fafafa]/45">
+                        {previewHint ?? "Camera is off"}
                       </span>
-                    ) : null}
-                    {inviteLink ? (
-                      <button
-                        type="button"
-                        onClick={() => void linkCopy.copy()}
-                        aria-label="Copy joining link"
-                        title="Copy joining link"
-                        className="absolute right-1.5 top-1/2 inline-flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-[#fafafa]/45 transition-colors duration-150 hover:bg-white/[0.06] hover:text-[#fafafa]/80"
-                      >
-                        {linkCopy.status === "copied" ? (
-                          <Check size={16} aria-hidden="true" className="text-[#fafafa]/80" />
-                        ) : (
-                          <Link2 size={16} aria-hidden="true" />
-                        )}
-                      </button>
-                    ) : inviteLink === null ? (
-                      <button
-                        type="button"
-                        disabled
-                        aria-label="Copy joining link"
-                        aria-describedby={noLinkReasonId}
-                        className="absolute right-1.5 top-1/2 inline-flex h-9 w-9 -translate-y-1/2 cursor-not-allowed items-center justify-center rounded-lg text-[#fafafa]/25"
-                      >
-                        <Link2Off size={16} aria-hidden="true" />
-                      </button>
-                    ) : null}
-                    <span aria-live="polite" className="sr-only">
-                      {linkCopy.status === "copied"
-                        ? "Link copied"
-                        : linkCopy.status === "failed"
-                          ? "Couldn't copy link"
-                          : ""}
-                    </span>
-                  </div>
-                  {isRoutedRoom ? null : joinButton}
+                    </div>
+                  ) : previewHint ? (
+                    <div className="max-w-full truncate rounded-full bg-black/65 px-3 py-1.5 text-center text-[12.5px] font-medium text-white/80 backdrop-blur-sm">
+                      {previewHint}
+                    </div>
+                  ) : null}
                 </div>
               </div>
-              {isRoutedRoom ? joinButton : null}
+              <div className="pointer-events-auto flex shrink-0 items-center justify-center gap-2.5">
+                <button
+                  onClick={toggleMic}
+                  aria-label={isMicOn ? "Turn off microphone" : "Turn on microphone"}
+                  className={`inline-flex h-11 w-11 items-center justify-center rounded-full text-white transition-colors duration-150 ${
+                    isMicOn ? "bg-[#232327] hover:bg-[#2e2e33]" : "bg-[#ea4335] hover:brightness-105"
+                  }`}
+                >
+                  {isMicOn ? <Mic size={18} /> : <MicOff size={18} />}
+                </button>
+                <button
+                  onClick={toggleCamera}
+                  disabled={isAudioOnly}
+                  aria-label={
+                    isAudioOnly
+                      ? "Camera is off in audio-only mode"
+                      : isCameraOn
+                        ? "Turn off camera"
+                        : "Turn on camera"
+                  }
+                  title={isAudioOnly ? "Camera is off in audio-only mode" : undefined}
+                  className={`inline-flex h-11 w-11 items-center justify-center rounded-full text-white transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-45 ${
+                    isCameraOn ? "bg-[#232327] hover:bg-[#2e2e33]" : "bg-[#ea4335] hover:brightness-105"
+                  }`}
+                >
+                  {isCameraOn ? <Video size={18} /> : <VideoOff size={18} />}
+                </button>
+                <button
+                  type="button"
+                  data-testid="prejoin-backgrounds-effects"
+                  onClick={openEffectsPanel}
+                  onFocus={() => prewarmLiveCameraEffects("prejoin-effects-button")}
+                  onPointerEnter={() =>
+                    prewarmLiveCameraEffects("prejoin-effects-button")
+                  }
+                  onTouchStart={() =>
+                    prewarmLiveCameraEffects("prejoin-effects-button")
+                  }
+                  disabled={isCameraPermissionBlocked}
+                  aria-label={
+                    isCameraPermissionBlocked
+                      ? "Backgrounds and effects: Permission needed"
+                      : "Backgrounds and effects"
+                  }
+                  title={
+                    isCameraPermissionBlocked
+                      ? "Permission needed"
+                      : "Backgrounds and effects"
+                  }
+                  className={`inline-flex h-11 w-11 items-center justify-center rounded-full text-white transition-colors duration-150 hover:bg-[#2e2e33] disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-[#232327] ${
+                    activeVideoEffectsCount > 0
+                      ? "bg-[#F95F4A] hover:bg-[#ff6d5a]"
+                      : "bg-[#232327]"
+                  }`}
+                >
+                  <ScanFace size={18} />
+                </button>
+                <button
+                  type="button"
+                  data-testid="prejoin-audio-only"
+                  onClick={toggleAudioOnly}
+                  aria-pressed={isAudioOnly}
+                  aria-label="Audio only: join without video"
+                  title="Audio only: join without video"
+                  className={`inline-flex h-11 w-11 items-center justify-center rounded-full text-white transition-colors duration-150 ${
+                    isAudioOnly
+                      ? "bg-[#F95F4A] hover:bg-[#ff6d5a]"
+                      : "bg-[#232327] hover:bg-[#2e2e33]"
+                  }`}
+                >
+                  <Headphones size={18} />
+                </button>
+              </div>
+            </div>
+          </div>
+        }
+      >
+        <CardHeading
+          title={words.title}
+          detail={isRoutedRoom ? words.detail : null}
+          action={
+            (isJoining && isSlow) || asksInviteCode ? (
+              <button type="button" onClick={cancelEntry} className={QUIET_ACTION}>
+                Cancel
+              </button>
+            ) : null
+          }
+        />
+        {isSignedInUser ? (
+          <AccountRow name={previewName} detail={accountDetail}>
+            {waitingFor ? null : (
+              <button
+                onClick={handleSignOut}
+                disabled={isSigningOut || isEntering}
+                className="h-8 shrink-0 rounded-lg px-2.5 text-[13px] text-[#fafafa]/55 transition-colors hover:bg-white/[0.06] hover:text-[#fafafa] disabled:opacity-50"
+              >
+                {isSigningOut ? "…" : "Sign out"}
+              </button>
+            )}
+          </AccountRow>
+        ) : (
+          <GuestRows
+            nameInputId={nameInputId}
+            name={nameInputValue}
+            onNameChange={handleNameInputChange}
+            isLocked={isEntering}
+            waitingFor={waitingFor}
+            signIn={
+              <a href={getSignInHref()} className={CARD_GHOST}>
+                Sign in
+              </a>
+            }
+          />
+        )}
+
+        <div className="space-y-2">
+          <DeviceSelect
+            icon={isCameraOn ? Video : VideoOff}
+            label="Camera"
+            emptyLabel="No camera"
+            isOn={isCameraOn}
+            devices={cameras}
+            deviceId={selectedVideoInputDeviceId ?? lastLiveIds.video}
+            onSelect={(deviceId) => pickDevice("video", deviceId)}
+            onReveal={() => revealDevices("video")}
+          />
+          <DeviceSelect
+            icon={isMicOn ? Mic : MicOff}
+            label="Microphone"
+            emptyLabel="No mic"
+            isOn={isMicOn}
+            devices={microphones}
+            deviceId={selectedAudioInputDeviceId ?? lastLiveIds.audio}
+            onSelect={(deviceId) => pickDevice("audio", deviceId)}
+            onReveal={() => revealDevices("audio")}
+          />
+        </div>
+
+        {isRoutedRoom ? null : entryButton}
+
+        <div className="space-y-1.5">
+          <div className="flex min-h-[16px] items-center gap-2">
+            <label
+              htmlFor={asksInviteCode ? inviteCodeInputId : codeInputId}
+              className={`min-w-0 truncate whitespace-nowrap text-[11.5px] font-semibold ${isCodeLabelError ? ERROR_LABEL : "text-[#fafafa]/40"}`}
+            >
+              {codeLabel}
+            </label>
+            {isRoutedRoom && isNotFound ? (
+              <button
+                type="button"
+                onClick={startMeeting}
+                disabled={!nameReady}
+                className="ml-auto shrink-0 text-[11.5px] font-semibold leading-none text-[#fafafa]/80 underline decoration-[#fafafa]/30 underline-offset-2 transition-colors hover:text-[#fafafa] disabled:opacity-50"
+              >
+                Start a new meeting
+              </button>
+            ) : null}
+            {showsRoomLink && inviteLink === null ? (
+              <span id={noLinkReasonId} className="ml-auto shrink-0 text-[11.5px] leading-none text-[#fafafa]/55">
+                No shareable link
+              </span>
+            ) : null}
+            {showsRoomLink && matchedRoom ? (
+              <RoomPresenceBadge
+                className={inviteLink === null ? "min-w-0" : "ml-auto"}
+                count={matchedRoom.userCount}
+              />
+            ) : null}
+          </div>
+          <div className="flex gap-2">
+            <div className="relative min-w-0 flex-1">
+              {asksInviteCode ? (
+                <input
+                  key="invite"
+                  id={inviteCodeInputId}
+                  type="text"
+                  value={inviteCode}
+                  onChange={(event) => setInviteCode(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" && !event.nativeEvent.isComposing) sendInviteCode();
+                  }}
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  autoComplete="off"
+                  spellCheck={false}
+                  aria-invalid={phase.wasWrong || undefined}
+                  className={`${CARD_FIELD} !border-[#F95F4A]/60`}
+                />
+              ) : (
+                <input
+                  id={codeInputId}
+                  type="text"
+                  value={codeField.text}
+                  ref={shapeTypedCodeEdits}
+                  onChange={(e) => changeCode(e.target.value)}
+                  onBlur={codeField.settle}
+                  onPaste={(e) => {
+                    if (isCodeLocked) return;
+                    pasteIntoCode(e, e.currentTarget, e.clipboardData.getData("text"));
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key !== "Enter" || e.nativeEvent.isComposing || !canSubmit) return;
+                    const input = e.currentTarget;
+                    if (codeField.onThisPage && input.value !== joinCode) {
+                      applyFieldEdit(input, { start: 0, end: input.value.length, text: joinCode });
+                    }
+                    joinMeeting();
+                  }}
+                  placeholder="Enter a code or link"
+                  readOnly={isCodeLocked}
+                  aria-label={codeLabelOnHome === null ? undefined : "Join with a code"}
+                  aria-invalid={codeResolution.tooLong || isNotFound || undefined}
+                  aria-describedby={
+                    codeResolution.tooLong ? codeProblemId : inviteLink === null ? noLinkReasonId : undefined
+                  }
+                  className={`${CARD_FIELD} ${codeResolution.tooLong ? "pr-32" : "pr-12"} ${isNotFound ? (isRoutedRoom ? "!border-[#F95F4A]/60" : "!border-[#F95F4A]") : ""}`}
+                />
+              )}
+              {codeResolution.tooLong && !asksInviteCode ? (
+                <span
+                  id={codeProblemId}
+                  className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 rounded-md bg-[#141416] px-1.5 text-[12px] text-[#fafafa]/55"
+                >
+                  Code too long
+                </span>
+              ) : null}
+              {showsRoomLink && inviteLink && linkCopy.status === "failed" ? (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute right-12 top-1/2 -translate-y-1/2 rounded-md bg-[#141416] px-1.5 text-[12px] text-[#fafafa]/55"
+                >
+                  Couldn&apos;t copy
+                </span>
+              ) : null}
+              {!showsRoomLink ? null : inviteLink ? (
+                <button
+                  type="button"
+                  onClick={() => void linkCopy.copy()}
+                  aria-label="Copy joining link"
+                  title="Copy joining link"
+                  className="absolute right-1.5 top-1/2 inline-flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-[#fafafa]/45 transition-colors duration-150 hover:bg-white/[0.06] hover:text-[#fafafa]/80"
+                >
+                  {linkCopy.status === "copied" ? (
+                    <Check size={16} aria-hidden="true" className="text-[#fafafa]/80" />
+                  ) : (
+                    <Link2 size={16} aria-hidden="true" />
+                  )}
+                </button>
+              ) : inviteLink === null ? (
+                <button
+                  type="button"
+                  disabled
+                  aria-label="Copy joining link"
+                  aria-describedby={noLinkReasonId}
+                  className="absolute right-1.5 top-1/2 inline-flex h-9 w-9 -translate-y-1/2 cursor-not-allowed items-center justify-center rounded-lg text-[#fafafa]/25"
+                >
+                  <Link2Off size={16} aria-hidden="true" />
+                </button>
+              ) : null}
+              <span aria-live="polite" className="sr-only">
+                {linkCopy.status === "copied"
+                  ? "Link copied"
+                  : linkCopy.status === "failed"
+                    ? "Couldn't copy link"
+                    : ""}
+              </span>
+            </div>
+            {isRoutedRoom ? null : (
+              <button
+                type="button"
+                onClick={asksInviteCode ? sendInviteCode : joinMeeting}
+                {...joinHandlers}
+                disabled={asksInviteCode ? false : !canSubmit}
+                className={CARD_JOIN_INLINE}
+              >
+                Join
+              </button>
+            )}
           </div>
         </div>
-        <SiteFooter agreeBy={isRoutedRoom ? "joining" : "starting or joining"} className="bg-[#0e0e10] pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] sm:mt-4 sm:bg-transparent sm:pb-0 short-screen:mt-2" />
-      </main>
-      {shouldRunPreviewVideoEffects ? (
+        {isRoutedRoom ? entryButton : null}
+      </WideCard>
+      {shouldRunPreviewVideoEffects && !meetingRunsEffects ? (
         <VideoEffectsBridge
+          key={handBacks}
           sourceStream={localStream}
           effects={videoEffects}
           processedVideoTrackRef={processedPreviewTrackRef}
-          onStateChange={setVideoEffectsBridgeState}
+          onStateChange={setOwnEffects}
         />
       ) : null}
       {blockedDevices.length > 0 ? (
@@ -1552,6 +1733,7 @@ function JoinScreen({
           effects={videoEffects}
           onEffectsChange={onVideoEffectsChange}
           localStream={previewStream}
+          mirrorLocalPreview={mirrorLocalPreview}
           isCameraOff={!isCameraOn}
           status={videoEffectsStatus}
           error={videoEffectsError}

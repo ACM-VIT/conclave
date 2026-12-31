@@ -1,14 +1,68 @@
 #if os(iOS) && !SKIP
 import AVFoundation
+import UIKit
+
+struct CameraInventory: @unchecked Sendable {
+    let devices: [AVCaptureDevice]
+    let systemPreferredId: String
+
+    static func read() -> CameraInventory {
+        CameraInventory(
+            devices: AVCaptureDevice.DiscoverySession(
+                deviceTypes: [.builtInWideAngleCamera, .builtInDualCamera, .builtInTrueDepthCamera, .external, .continuityCamera],
+                mediaType: .video,
+                position: .unspecified
+            ).devices,
+            systemPreferredId: AVCaptureDevice.systemPreferredCamera?.uniqueID ?? ""
+        )
+    }
+}
 
 enum CameraDeviceLookup {
+    private static let inventory: SystemReading<CameraInventory> = {
+        let reading = SystemReading(label: "com.acmvit.conclave.camera-inventory") { CameraInventory.read() }
+        for name in [AVCaptureDevice.wasConnectedNotification, AVCaptureDevice.wasDisconnectedNotification,
+                     UIApplication.didBecomeActiveNotification] {
+            _ = NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { _ in
+                reading.reload { Task { @MainActor in CameraDeviceLookup.onReload?() } }
+            }
+        }
+        return reading
+    }()
+    private static let authorization = SystemReading(label: "com.acmvit.conclave.camera-authorization") {
+        AVCaptureDevice.authorizationStatus(for: .video)
+    }
 
-    static func discoveryDevices() -> [AVCaptureDevice] {
-        AVCaptureDevice.DiscoverySession(
-            deviceTypes: [.builtInWideAngleCamera, .builtInDualCamera, .builtInTrueDepthCamera, .external, .continuityCamera],
-            mediaType: .video,
-            position: .unspecified
-        ).devices
+    @MainActor static var onReload: (@MainActor () -> Void)?
+
+    static var authorizationStatus: AVAuthorizationStatus? { authorization.latest }
+    static var hasCamera: Bool? { inventory.latest.map { !$0.devices.isEmpty } }
+    static var isRead: Bool { inventory.latest != nil && authorization.latest != nil }
+
+    static func afterFirstRead(_ body: @escaping @MainActor @Sendable () -> Void) {
+        inventory.afterFirstRead {
+            authorization.afterFirstRead { Task { @MainActor in body() } }
+        }
+    }
+
+    static func waitForFirstRead() async {
+        if isRead { return }
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            afterFirstRead { continuation.resume() }
+        }
+    }
+
+    static func prepare() {
+        inventory.reload()
+        authorization.reload()
+    }
+
+    static func requestAccess() async -> Bool {
+        let granted = await AVCaptureDevice.requestAccess(for: .video)
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            authorization.reload { continuation.resume() }
+        }
+        return granted
     }
 
     static func candidate(_ device: AVCaptureDevice) -> CameraCandidate {
@@ -33,20 +87,24 @@ enum CameraDeviceLookup {
         }
     }
 
-    static var systemPreferredId: String {
-        AVCaptureDevice.systemPreferredCamera?.uniqueID ?? ""
+    static func device(position: AVCaptureDevice.Position) -> AVCaptureDevice? {
+        device(position: position, in: inventory.value)
     }
 
-    static func device(position: AVCaptureDevice.Position) -> AVCaptureDevice? {
-        let devices = discoveryDevices()
-        let chosen = CameraDeviceSelectionPolicy.select(devices.map { candidate($0) }, wanted: candidatePosition(position),
-                                                        systemPreferredId: systemPreferredId)
+    static func knownDevice(position: AVCaptureDevice.Position) -> AVCaptureDevice? {
+        inventory.latest.flatMap { device(position: position, in: $0) }
+    }
+
+    private static func device(position: AVCaptureDevice.Position, in current: CameraInventory) -> AVCaptureDevice? {
+        let chosen = CameraDeviceSelectionPolicy.select(current.devices.map { candidate($0) }, wanted: candidatePosition(position),
+                                                        systemPreferredId: current.systemPreferredId)
         guard let chosen else { return nil }
-        return devices.first { $0.uniqueID == chosen.id }
+        return current.devices.first { $0.uniqueID == chosen.id }
     }
 
     static func canSwitch() -> Bool {
-        CameraDeviceSelectionPolicy.canSwitch(discoveryDevices().map { candidate($0) }, systemPreferredId: systemPreferredId)
+        guard let current = inventory.latest else { return false }
+        return CameraDeviceSelectionPolicy.canSwitch(current.devices.map { candidate($0) }, systemPreferredId: current.systemPreferredId)
     }
 }
 #endif

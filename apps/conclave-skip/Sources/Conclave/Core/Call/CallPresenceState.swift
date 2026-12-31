@@ -32,12 +32,15 @@ struct PipTargetFrame: Equatable {
     let bottom: Double
     let videoWidth: Int
     let videoHeight: Int
+    var isGroup: Bool = false
 
     var hasBounds: Bool { right > left && bottom > top }
 
     var hasVideoSize: Bool { videoWidth > 0 && videoHeight > 0 }
 
     var isShare: Bool { slotId.hasPrefix("share:") }
+
+    var showsWholePicture: Bool { isShare || slotId == StageSlot.activityId }
 }
 
 enum CameraContinuityPolicy {
@@ -71,6 +74,7 @@ struct CallPresenceSnapshot: Equatable {
     let joinedAtMillis: Double
     let isMuted: Bool
     let isCameraOn: Bool
+    let isAudioOnly: Bool
     let isPresenting: Bool
     let isAttendee: Bool
     let surface: CallSystemSurfaceKind
@@ -95,6 +99,7 @@ struct CallPresenceSnapshot: Equatable {
         joinedAtMillis: 0,
         isMuted: true,
         isCameraOn: false,
+        isAudioOnly: false,
         isPresenting: false,
         isAttendee: false,
         surface: .none,
@@ -115,7 +120,7 @@ struct CallPresenceSnapshot: Equatable {
         CallPresenceSnapshot(
             revision: value, presenceSession: presenceSession, callSession: callSession, phase: phase,
             title: title, roomId: roomId, joinedAtMillis: joinedAtMillis,
-            isMuted: isMuted, isCameraOn: isCameraOn, isPresenting: isPresenting, isAttendee: isAttendee,
+            isMuted: isMuted, isCameraOn: isCameraOn, isAudioOnly: isAudioOnly, isPresenting: isPresenting, isAttendee: isAttendee,
             surface: surface, surfaceStatus: surfaceStatus, interruption: interruption,
             pip: pip, isInPictureInPicture: isInPictureInPicture, pipTarget: pipTarget,
             keepsScreenAwake: keepsScreenAwake, proximityArmed: proximityArmed,
@@ -125,7 +130,7 @@ struct CallPresenceSnapshot: Equatable {
 }
 
 enum SystemCallCommandKind: String, CaseIterable, Equatable {
-    case mute, unmute, leave, hold, resume, returnToCall
+    case mute, unmute, cameraOn, cameraOff, leave, hold, resume, returnToCall
 }
 
 enum SystemCallSource: String, CaseIterable, Equatable {
@@ -154,6 +159,7 @@ struct CallPresenceInputs: Equatable {
     let isWebinarAttendee: Bool
     let isMuted: Bool
     let isCameraOff: Bool
+    let isAudioOnly: Bool
     let isScreenSharing: Bool
     let joinedAtMillis: Double
 
@@ -171,6 +177,7 @@ struct CallPresenceInputs: Equatable {
         isWebinarAttendee: Bool = false,
         isMuted: Bool = true,
         isCameraOff: Bool = true,
+        isAudioOnly: Bool = false,
         isScreenSharing: Bool = false,
         joinedAtMillis: Double = 0,
         isMicrophonePending: Bool = false,
@@ -186,6 +193,7 @@ struct CallPresenceInputs: Equatable {
             isWebinarAttendee: isWebinarAttendee,
             isMuted: isMuted,
             isCameraOff: isCameraOff,
+            isAudioOnly: isAudioOnly,
             isScreenSharing: isScreenSharing,
             joinedAtMillis: joinedAtMillis,
             isMicrophonePending: isMicrophonePending,
@@ -247,6 +255,13 @@ enum SystemCallCommandPolicy {
 
             if isMicrophonePending { return .duplicate }
             return .dispatched
+        case .cameraOn:
+            if snapshot.isCameraOn { return .alreadyInEffect }
+            if snapshot.isAttendee || (phase != .live && phase != .recovering) { return .unavailable }
+            return .dispatched
+        case .cameraOff:
+            if !snapshot.isCameraOn { return .alreadyInEffect }
+            return CallPresencePhasePolicy.isCallInProgress(phase) ? .dispatched : .unavailable
         case .leave:
             if phase == .idle || phase == .ending { return .alreadyInEffect }
             return .dispatched

@@ -564,7 +564,10 @@ final class WebRTCClient: NSObject, ObservableObject {
     private var runtimeIceServersJSON: String?
     private var configurationGeneration = 0
 
-    var isConfigured: Bool { device != nil }
+    private static let deviceLoadQueue = DispatchQueue(label: "conclave.webrtc.device-load", qos: .userInitiated)
+    private var deviceLoadTask: Task<Void, Never>?
+
+    var isConfigured: Bool { device != nil || deviceLoadTask != nil }
 
     func hasBrokenTransport() -> Bool {
         transportConnectionStates.values.contains { state in
@@ -584,6 +587,7 @@ final class WebRTCClient: NSObject, ObservableObject {
 
     struct ConsumerInfo {
         let consumer: Consumer
+        let operationQueue: DispatchQueue
         let producerId: String
         let userId: String
         let kind: String
@@ -618,6 +622,7 @@ final class WebRTCClient: NSObject, ObservableObject {
     private var remoteVideoReceiveEnabled = true
 
     private var remoteReceiveDataSaver = false
+    private var pausesUnseenWebcams = false
     private struct PlannedConsumerResetCandidate {
         let predecessor: ConsumerGenerationIdentity
         let producerId: String
@@ -1462,7 +1467,7 @@ final class WebRTCClient: NSObject, ObservableObject {
         }
 
         if closeConsumer {
-            info.consumer.close()
+            closeReceiveConsumer(info.consumer, on: info.operationQueue)
             if notifyServer {
                 socketManager?.closeConsumer(consumerId: consumerId)
             }
@@ -1734,6 +1739,7 @@ final class WebRTCClient: NSObject, ObservableObject {
                 connectionQuality: connectionQuality,
                 videoQuality: videoQuality,
                 receiveVideo: self.remoteVideoReceiveEnabled,
+                pausesUnseen: self.pausesUnseenWebcams,
                 dataSaver: self.remoteReceiveDataSaver
             )
         }
@@ -1745,6 +1751,7 @@ final class WebRTCClient: NSObject, ObservableObject {
         connectionQuality: ConnectionQuality,
         videoQuality: VideoQuality,
         receiveVideo: Bool = true,
+        pausesUnseen: Bool = false,
         dataSaver: Bool = false
     ) async {
         remoteConsumerPreferenceRetryTask?.cancel()
@@ -1753,6 +1760,7 @@ final class WebRTCClient: NSObject, ObservableObject {
         let policyRevision = remoteConsumerPreferencePolicyRevision
         remoteVideoReceiveEnabled = receiveVideo
         remoteReceiveDataSaver = dataSaver
+        pausesUnseenWebcams = pausesUnseen
 
         wakePlannedConsumerResetCoordinator()
         guard let socketManager else { return }
@@ -2011,7 +2019,7 @@ final class WebRTCClient: NSObject, ObservableObject {
             )
         }
 
-        if !isVisible && (isPoor || isReducedReceive) {
+        if !isVisible && (isPoor || isReducedReceive || pausesUnseenWebcams) {
             return RemoteConsumerPreference(
                 spatialLayer: 0,
                 temporalLayer: WebcamTemporalLayerPolicy.receiveTemporalLayer,
@@ -2105,13 +2113,17 @@ final class WebRTCClient: NSObject, ObservableObject {
 
     private var audioStartTask: Task<Void, Error>?
 
-    private var testTonePlayer: AVAudioPlayer?
+    private let speakerTestTone = SpeakerTestTone()
 
     private var sendTransportOperationQueue: DispatchQueue?
 
     private var receiveTransportOperationQueue: DispatchQueue?
 
     private let receiveTransportConnectGate = ReceiveTransportConnectGate()
+    private let transportStatsQueue = DispatchQueue(label: "conclave.webrtc.transport-stats", qos: .utility)
+    private let audioLevels = LatestReading<[String: Double]>(empty: [:])
+    private var microphoneLevel = 0.0
+    private var isReadingMicrophoneLevel = false
 
     nonisolated let transportConnectOutcomes = TransportConnectOutcomes()
 
@@ -2164,13 +2176,7 @@ final class WebRTCClient: NSObject, ObservableObject {
         let videoGoogleStartBitrate: Int
     }
 
-    var audioSession = AVAudioSession.sharedInstance()
-
-    private var selectedAudioInputId: String?
-    private var selectedAudioOutputId: String?
-
-    var routeOwnerOverride: AudioRouteOwner?
-    var routeOwner: AudioRouteOwner { routeOwnerOverride ?? AudioRouteOwner.shared }
+    private var callAudio: CallAudioSession { CallAudioSession.shared }
     private var routeOwnerAttached = false
     private var localAudioTrackSequence = 0
     private var localVideoTrackSequence = 0
@@ -2179,10 +2185,9 @@ final class WebRTCClient: NSObject, ObservableObject {
     weak var socketManager: SocketIOManager?
 
     func configure(socketManager: SocketIOManager, rtpCapabilities: RtpCapabilities, iceServersJSON: String?) {
-
-        CallAudioSession.shared.prepareWebRTCManualAudio()
         ensureRouteOwnerAttached()
         configurationGeneration += 1
+        audioLevels.clear()
         plannedConsumerResetCoordinatorTask?.cancel()
         plannedConsumerResetCandidates.removeAll()
         activeConsumerResetRoomId = nil
@@ -2196,14 +2201,37 @@ final class WebRTCClient: NSObject, ObservableObject {
         self.runtimeIceServersJSON = (trimmedIceServers?.isEmpty == false) ? trimmedIceServers : nil
 
         self.device = nil
-        let device = Device(pcFactory: Self.factory)
-        do {
-            let capabilities = try encodeJSONString(rtpCapabilities)
-            try device.load(with: capabilities)
-            self.device = device
-        } catch {
-            debugLog("[WebRTC] Failed to load device capabilities: \(error)")
+        startDeviceLoad(rtpCapabilities)
+    }
+
+    private func startDeviceLoad(_ rtpCapabilities: RtpCapabilities) {
+        let generation = configurationGeneration
+        let loadingDevice = Device(pcFactory: Self.factory)
+        deviceLoadTask = Task { [weak self] in
+            guard let self else { return }
+            var loaded = false
+            do {
+                let capabilities = try encodeJSONString(rtpCapabilities)
+                let handle = ReceiveTransportOperationHandle(device: loadingDevice)
+                try await performTransportOperation(on: Self.deviceLoadQueue) {
+                    try handle.device?.load(with: capabilities)
+                }
+                loaded = true
+            } catch {
+                debugLog("[WebRTC] Failed to load device capabilities: \(error)")
+            }
+            guard generation == configurationGeneration else { return }
+            device = loaded ? loadingDevice : nil
+            deviceLoadTask = nil
         }
+    }
+
+    private func loadedDevice() async throws -> Device {
+        let generation = configurationGeneration
+        await deviceLoadTask?.value
+        guard generation == configurationGeneration else { throw WebRTCError.staleConfiguration }
+        guard let device else { throw WebRTCError.notConfigured }
+        return device
     }
 
     func createTransports() async throws {
@@ -2217,10 +2245,8 @@ final class WebRTCClient: NSObject, ObservableObject {
     }
 
     private func createSendTransportIfNeeded() async throws {
-        guard let socket = socketManager,
-              let device = device else {
-            throw WebRTCError.notConfigured
-        }
+        let device = try await loadedDevice()
+        guard let socket = socketManager else { throw WebRTCError.notConfigured }
         if let sendTransport,
            sendTransport.closed == false,
            sendTransportId != nil {
@@ -2256,10 +2282,8 @@ final class WebRTCClient: NSObject, ObservableObject {
     }
 
     private func createReceiveTransportIfNeeded() async throws {
-        guard let socket = socketManager,
-              let device = device else {
-            throw WebRTCError.notConfigured
-        }
+        let device = try await loadedDevice()
+        guard let socket = socketManager else { throw WebRTCError.notConfigured }
         if let receiveTransport,
            receiveTransport.closed == false,
            receiveTransportId != nil {
@@ -2298,25 +2322,54 @@ final class WebRTCClient: NSObject, ObservableObject {
         _ request: ConsumerCreationRequest,
         transportId: String
     ) async throws -> ConsumerCreationResult {
-        let result: Result<ConsumerCreationResult, Error> = await withCheckedContinuation { continuation in
-            request.queue.async {
-                continuation.resume(returning: Result { try request.consume() })
-            }
+        let result: Result<ConsumerCreationResult, Error>
+        do {
+            result = .success(try await performTransportOperation(on: request.queue) { try request.consume() })
+        } catch {
+            result = .failure(error)
         }
         let outcome = transportConnectOutcomes.take(transportId: transportId)
         let created = try result.get()
         let connectFailed = outcome == .rejected || outcome == .timedOut
-        let isCurrent = receiveTransport === request.transport && !request.transport.closed
+        let isCurrent = isCurrentReceiveTransport(request.transport)
         guard isCurrent, !connectFailed else {
-            let handle = ReceiveTransportOperationHandle(consumer: created.consumer)
-            request.queue.async {
-                handle.consumer?.close()
-            }
+            closeReceiveConsumer(created.consumer, on: request.queue)
             guard isCurrent else { throw WebRTCError.staleConfiguration }
             abandonReceiveTransport(request.transport)
             throw WebRTCError.connectionFailed("SFU did not accept the receive transport connection")
         }
         return created
+    }
+
+    private func consumeOnConnectedReceiveTransport(
+        _ request: ConsumerCreationRequest
+    ) async throws -> ConsumerCreationResult {
+        guard isCurrentReceiveTransport(request.transport) else { throw WebRTCError.staleConfiguration }
+        let created = try await performTransportOperation(on: request.queue) { try request.consume() }
+        guard isCurrentReceiveTransport(request.transport) else {
+            closeReceiveConsumer(created.consumer, on: request.queue)
+            throw WebRTCError.staleConfiguration
+        }
+        return created
+    }
+
+    private func isCurrentReceiveTransport(_ transport: ReceiveTransport) -> Bool {
+        receiveTransport === transport && !transport.closed
+    }
+
+    private func resumeReceiveConsumer(_ consumer: Consumer, on queue: DispatchQueue) {
+        let handle = ReceiveTransportOperationHandle(consumer: consumer)
+        queue.async {
+            guard let consumer = handle.consumer, !consumer.closed else { return }
+            consumer.resume()
+        }
+    }
+
+    private func closeReceiveConsumer(_ consumer: Consumer, on queue: DispatchQueue) {
+        let handle = ReceiveTransportOperationHandle(consumer: consumer)
+        queue.async {
+            handle.consumer?.close()
+        }
     }
 
     private func closeReceiveTransport(_ transport: ReceiveTransport?, on queue: DispatchQueue?, device: Device?) {
@@ -2393,17 +2446,23 @@ final class WebRTCClient: NSObject, ObservableObject {
                 guard generation == configurationGeneration, self.sendTransport === transport else { return false }
                 let iceParameters = try encodeJSONString(response.iceParameters)
                 let handle = SendTransportOperationHandle(transport: transport)
-                try await performSendTransportOperation(on: queue) {
+                try await performTransportOperation(on: queue) {
                     try handle.transport?.restartICE(with: iceParameters)
                 }
                 guard generation == configurationGeneration, self.sendTransport === transport else { return false }
             case "consumer":
-                guard let transport = receiveTransport, let transportId = receiveTransportId else { return false }
+                guard let transport = receiveTransport,
+                      let transportId = receiveTransportId,
+                      let queue = receiveTransportOperationQueue else { return false }
                 let response = try await socket.restartIce(transport: transportKind, transportId: transportId)
                 let iceParameters = try encodeJSONString(response.iceParameters)
                 await receiveTransportConnectGate.waitUntilIdle(transportId: transportId)
-                guard self.receiveTransport === transport, !transport.closed else { return false }
-                try transport.restartICE(with: iceParameters)
+                guard isCurrentReceiveTransport(transport) else { return false }
+                let handle = ReceiveTransportOperationHandle(transport: transport)
+                try await performTransportOperation(on: queue) {
+                    try handle.transport?.restartICE(with: iceParameters)
+                }
+                guard isCurrentReceiveTransport(transport) else { return false }
             default:
                 return false
             }
@@ -2483,7 +2542,9 @@ final class WebRTCClient: NSObject, ObservableObject {
             debugLog("[WebRTC] Microphone start cancelled by a mute before producing")
             return
         }
-        try configureCallAudioSession()
+        try await callAudio.configure()
+        guard generation == configurationGeneration else { throw WebRTCError.staleConfiguration }
+        guard localAudioMuteIntentGeneration == muteIntentGeneration else { return }
 
         let microphone = createMicrophoneAudioTrack()
         let producer = try await createMicrophoneProducer(on: sendTransport, track: microphone.track)
@@ -2614,6 +2675,7 @@ final class WebRTCClient: NSObject, ObservableObject {
                 throw WebRTCError.permissionDenied
             }
         } else {
+            let audioSession = AVAudioSession.sharedInstance()
             switch audioSession.recordPermission {
             case .granted:
                 return
@@ -2773,9 +2835,10 @@ final class WebRTCClient: NSObject, ObservableObject {
     }
 
     private func ensureCameraPermission() async throws {
+        await CameraDeviceLookup.waitForFirstRead()
         let status = cameraAuthorizationStatus
         if status == .notDetermined {
-            let granted = await AVCaptureDevice.requestAccess(for: .video)
+            let granted = await CameraDeviceLookup.requestAccess()
             if !granted {
                 throw WebRTCError.permissionDenied
             }
@@ -2800,11 +2863,11 @@ final class WebRTCClient: NSObject, ObservableObject {
         }
     }
 
-    private var cameraAuthorizationStatus: AVAuthorizationStatus {
+    private var cameraAuthorizationStatus: AVAuthorizationStatus? {
         #if DEBUG && targetEnvironment(simulator)
         if NativeRuntimeConfig.usesFakeCamera { return .authorized }
         #endif
-        return AVCaptureDevice.authorizationStatus(for: .video)
+        return CameraDeviceLookup.authorizationStatus
     }
 
     func startCameraCapture() throws {
@@ -2833,9 +2896,13 @@ final class WebRTCClient: NSObject, ObservableObject {
 
         let session = capturer.captureSession
         if !session.isRunning && session.isMultitaskingCameraAccessSupported && !session.isMultitaskingCameraAccessEnabled {
+            session.beginConfiguration()
             session.isMultitaskingCameraAccessEnabled = true
+            session.commitConfiguration()
         }
         isMultitaskingCameraAccessEnabled = session.isMultitaskingCameraAccessEnabled
+        CallDiagnostics.shared.record(code: CameraBackgroundAccess.code(isSupported: session.isMultitaskingCameraAccessSupported,
+                                                                        isEnabled: isMultitaskingCameraAccessEnabled))
         capturer.startCapture(with: camera, format: format, fps: captureFps)
         activeCameraCaptureProfile = profile
         let dimensions = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
@@ -2844,6 +2911,27 @@ final class WebRTCClient: NSObject, ObservableObject {
             requestedWidth: Int(profile.width), requestedHeight: Int(profile.height)
         ))
         adaptCameraOutput()
+    }
+
+    func setLocalVideoHeldByInterruption(_ held: Bool) async {
+        guard let producer = videoProducer, !producer.closed, localVideoEnabled else { return }
+        if held {
+            pauseSendProducer(producer)
+        } else {
+            resumeSendProducer(producer)
+        }
+        try? await socketManager?.toggleCamera(producerId: producer.id, paused: held)
+    }
+
+    func restartCameraCaptureIfStopped() {
+        guard localVideoEnabled, videoCapturer != nil else { return }
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            guard let self, self.localVideoEnabled, !self.isCameraCaptureRunning,
+                  !LocalPreviewController.shared.isCallCameraPaused else { return }
+            CallDiagnostics.shared.record(code: "capture.restart.forced")
+            try? self.startCameraCapture()
+        }
     }
 
     private var isCameraCaptureRunning: Bool {
@@ -3178,7 +3266,7 @@ final class WebRTCClient: NSObject, ObservableObject {
         )
         let result: ScreenProducerCreationResult
         do {
-            result = try await performSendTransportOperation(on: queue) {
+            result = try await performTransportOperation(on: queue) {
                 let producer = try request.transport.createProducer(
                     for: request.track,
                     encodings: request.encodings,
@@ -3225,7 +3313,7 @@ final class WebRTCClient: NSObject, ObservableObject {
         )
         let result: MediaProducerCreationResult
         do {
-            result = try await performSendTransportOperation(on: queue) {
+            result = try await performTransportOperation(on: queue) {
                 let producer = try request.transport.createProducer(
                     for: request.track,
                     encodings: request.encodings,
@@ -3262,7 +3350,7 @@ final class WebRTCClient: NSObject, ObservableObject {
     }
 
     @discardableResult
-    private func performSendTransportOperation<T: Sendable>(
+    private func performTransportOperation<T: Sendable>(
         on queue: DispatchQueue,
         _ operation: @escaping @Sendable () throws -> T
     ) async throws -> T {
@@ -3325,7 +3413,7 @@ final class WebRTCClient: NSObject, ObservableObject {
     }
 
     func getCameraDevice(position: AVCaptureDevice.Position) -> AVCaptureDevice? {
-        CameraDeviceLookup.device(position: position)
+        CameraDeviceLookup.knownDevice(position: position)
     }
 
     func selectFormat(for device: AVCaptureDevice, targetWidth: Int32, targetHeight: Int32) throws -> AVCaptureDevice.Format {
@@ -3506,13 +3594,15 @@ final class WebRTCClient: NSObject, ObservableObject {
                     try await self.consumeOnUnconnectedReceiveTransport(request, transportId: receiveTransportId)
                 },
                 connectedOperation: {
-                    guard self.receiveTransport === request.transport, !request.transport.closed else {
-                        throw WebRTCError.staleConfiguration
-                    }
-                    return try request.consume()
+                    try await self.consumeOnConnectedReceiveTransport(request)
                 }
             )
             consumer = created.consumer
+            guard configurationGeneration == consumeConfigurationGeneration,
+                  remoteProducerClosureGenerations[producerId, default: 0] == producerClosureGeneration else {
+                closeReceiveConsumer(consumer, on: receiveQueue)
+                throw WebRTCError.staleConfiguration
+            }
         } catch {
             let rollbackAcknowledged = await rollbackServerConsumerGenerationAndConfirm(
                 consumerId: response.id,
@@ -3571,6 +3661,7 @@ final class WebRTCClient: NSObject, ObservableObject {
         )
         consumers[response.id] = ConsumerInfo(
             consumer: consumer,
+            operationQueue: receiveQueue,
             producerId: response.producerId,
             userId: producerUserId,
             kind: response.kind,
@@ -3613,7 +3704,7 @@ final class WebRTCClient: NSObject, ObservableObject {
                   remoteProducerClosureGenerations[producerId, default: 0] == producerClosureGeneration else {
                 throw WebRTCError.staleConfiguration
             }
-            consumer.resume()
+            resumeReceiveConsumer(consumer, on: receiveQueue)
             try await socket.resumeConsumer(
                 consumerId: response.id,
                 requestKeyFrame: response.kind == "video",
@@ -3918,7 +4009,10 @@ final class WebRTCClient: NSObject, ObservableObject {
                 guard generation == configurationGeneration else { throw WebRTCError.staleConfiguration }
                 guard localAudioMuteIntentGeneration == muteIntentGeneration,
                       audioProducer === producer, !producer.closed else { return }
-                try configureCallAudioSession()
+                try await callAudio.configure()
+                guard generation == configurationGeneration else { throw WebRTCError.staleConfiguration }
+                guard localAudioMuteIntentGeneration == muteIntentGeneration,
+                      audioProducer === producer, !producer.closed else { return }
                 resumeSendProducer(producer)
             }
             try await socket.toggleMute(producerId: producer.id, paused: !enabled)
@@ -3945,12 +4039,8 @@ final class WebRTCClient: NSObject, ObservableObject {
             localAudioIntentEnabled = previous
             if previous {
                 resumeSendProducer(producer)
-                do {
-                    try configureCallAudioSession()
-                    scheduleLocalAudioCaptureReassertion()
-                } catch {
-                    debugLog("[WebRTC] Failed to restore audio session after toggle failure: \(error)")
-                }
+                callAudio.refresh()
+                scheduleLocalAudioCaptureReassertion()
             } else {
                 pauseSendProducer(producer)
             }
@@ -3981,7 +4071,10 @@ final class WebRTCClient: NSObject, ObservableObject {
 
         let generation = configurationGeneration
         let muteIntentGeneration = localAudioMuteIntentGeneration
-        try configureCallAudioSession()
+        try await callAudio.configure()
+        guard generation == configurationGeneration else { throw WebRTCError.staleConfiguration }
+        guard localAudioMuteIntentGeneration == muteIntentGeneration,
+              audioProducer === producer, !producer.closed else { return }
         resumeSendProducer(producer)
         rtcLocalAudioTrack?.isEnabled = true
         try await socket.toggleMute(producerId: producer.id, paused: false)
@@ -4925,7 +5018,11 @@ final class WebRTCClient: NSObject, ObservableObject {
         }
 
         do {
-            try configureCallAudioSession()
+            try await callAudio.configure()
+            guard generation == configurationGeneration,
+                  localAudioEnabled,
+                  self.sendTransport === sendTransport,
+                  audioProducer === oldProducer else { return }
             let oldTrack = rtcLocalAudioTrack
 
             let microphone = createMicrophoneAudioTrack()
@@ -4969,7 +5066,7 @@ final class WebRTCClient: NSObject, ObservableObject {
             if muted {
                 await markMicrophoneProducerMuted(nextProducer.id, reason: "bandwidth refresh")
             } else {
-                scheduleLocalAudioCaptureReassertion(forceCaptureRestart: true)
+                scheduleLocalAudioCaptureReassertion()
                 await markMicrophoneProducerUnmuted(nextProducer.id, reason: "bandwidth refresh")
             }
             debugLog("[WebRTC] Refreshed microphone producer for \(connectionQuality.rawValue) bandwidth")
@@ -5179,30 +5276,39 @@ final class WebRTCClient: NSObject, ObservableObject {
     }
 
     func sampleAudioLevels(localUserId: String? = nil) -> [String: Double] {
+        audioLevels.refresh { [weak self] in await self?.readAudioLevels(localUserId: localUserId) ?? [:] }
+        return audioLevels.value
+    }
+
+    private func readAudioLevels(localUserId: String?) async -> [String: Double] {
         var levels: [String: Double] = [:]
-        for (_, info) in consumers where info.kind == "audio" {
-            let statsJson = info.consumer.stats
-            if let level = Self.parseInboundAudioLevel(statsJson) {
-                levels[info.userId] = max(levels[info.userId] ?? 0, level)
+        for info in consumers.values where info.kind == "audio" && !receiveTransportConnectGate.isBusy {
+            let handle = ReceiveTransportOperationHandle(consumer: info.consumer)
+            let level = try? await performTransportOperation(on: info.operationQueue) {
+                handle.consumer.flatMap { $0.closed ? nil : $0.stats }.flatMap { Self.parseInboundAudioLevel($0) }
             }
+            if let level { levels[info.userId] = max(levels[info.userId] ?? 0, level) }
         }
         let normalizedLocalUserId = localUserId?.trimmingCharacters(in: .whitespacesAndNewlines)
         if let normalizedLocalUserId,
            !normalizedLocalUserId.isEmpty,
            localAudioEnabled,
            rtcLocalAudioTrack?.isEnabled == true,
-           let audioProducer,
-           let level = Self.parseAudioLevel(audioProducer.stats) {
-            levels[normalizedLocalUserId] = max(levels[normalizedLocalUserId] ?? 0, level)
+           let audioProducer {
+            let handle = SendTransportOperationHandle(producer: audioProducer)
+            let level = try? await performTransportOperation(on: transportStatsQueue) {
+                handle.producer.flatMap { $0.closed ? nil : $0.stats }.flatMap { Self.parseAudioLevel($0) }
+            }
+            if let level { levels[normalizedLocalUserId] = max(levels[normalizedLocalUserId] ?? 0, level) }
         }
         return levels
     }
 
-    private static func parseInboundAudioLevel(_ statsJson: String) -> Double? {
+    nonisolated private static func parseInboundAudioLevel(_ statsJson: String) -> Double? {
         parseAudioLevel(statsJson, requiredType: "inbound-rtp")
     }
 
-    private static func parseAudioLevel(_ statsJson: String, requiredType: String? = nil) -> Double? {
+    nonisolated private static func parseAudioLevel(_ statsJson: String, requiredType: String? = nil) -> Double? {
         guard let data = statsJson.data(using: .utf8),
               let array = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
             return nil
@@ -5227,7 +5333,7 @@ final class WebRTCClient: NSObject, ObservableObject {
     private var videoFreezeStats: [String: RemoteVideoHealthTracker] = [:]
     private var videoFreezeKeyFrameTasks: [ConsumerGenerationIdentity: Task<Void, Never>] = [:]
 
-    private static func statsNumber(_ obj: [String: Any], _ key: String) -> Double? {
+    nonisolated private static func statsNumber(_ obj: [String: Any], _ key: String) -> Double? {
         if let d = obj[key] as? Double { return d }
         if let i = obj[key] as? Int { return Double(i) }
         if let n = obj[key] as? NSNumber { return n.doubleValue }
@@ -5302,18 +5408,52 @@ final class WebRTCClient: NSObject, ObservableObject {
     private var previousReceiveConnectionLossSample: (packetsLost: Double, packetsReceived: Double)?
     private var previousReceiveMediaCounterSample: MediaCounterSample?
 
-    func sampleConnectionQuality() -> ConnectionQuality {
-        sampleConnectionQualitySample().overallQuality
+    private struct TransportStatsReading: Sendable {
+        var send: String?
+        var receive: String?
     }
 
-    func sampleConnectionQualitySample() -> ConnectionQualitySample {
+    private func readTransportStats() async -> TransportStatsReading {
+        let generation = configurationGeneration
+        var reading = TransportStatsReading()
+        if let sendTransport, !sendTransport.closed {
+            let handle = SendTransportOperationHandle(transport: sendTransport)
+            reading.send = try? await performTransportOperation(on: transportStatsQueue) {
+                handle.transport.flatMap { $0.closed ? nil : $0.stats }
+            }
+        }
+        if generation == configurationGeneration,
+           let receiveTransport, !receiveTransport.closed, !receiveTransportConnectGate.isBusy,
+           let queue = receiveTransportOperationQueue {
+            let handle = ReceiveTransportOperationHandle(transport: receiveTransport)
+            reading.receive = try? await performTransportOperation(on: queue) {
+                handle.transport.flatMap { $0.closed ? nil : $0.stats }
+            }
+        }
+        return generation == configurationGeneration ? reading : TransportStatsReading()
+    }
+
+    func sampleConnectionQualitySample() async -> ConnectionQualitySample {
+        let generation = configurationGeneration
+        let reading = await readTransportStats()
+        let parsed = try? await performTransportOperation(on: transportStatsQueue) {
+            (send: reading.send.flatMap { Self.parseConnectionStats($0) },
+             receive: reading.receive.flatMap { Self.parseConnectionStats($0) })
+        }
+        guard generation == configurationGeneration else {
+            return ConnectionQualitySample(
+                publishQuality: .unknown,
+                receiveQuality: .unknown,
+                overallQuality: .unknown,
+                screenSharePublishQuality: .unknown
+            )
+        }
         var publish = DirectionConnectionStats()
         var receive = DirectionConnectionStats()
         var hasPublishStats = false
         var hasReceiveStats = false
 
-        if let sendTransport, !sendTransport.closed,
-           let sample = Self.parseConnectionStats(sendTransport.stats) {
+        if let sample = parsed?.send {
             hasPublishStats = true
             publish.mergeRtt(sample.rttMs)
             publish.mergeJitter(
@@ -5333,8 +5473,7 @@ final class WebRTCClient: NSObject, ObservableObject {
             previousPublishConnectionLossSample = nil
         }
 
-        if let receiveTransport, !receiveTransport.closed, !receiveTransportConnectGate.isBusy,
-           let sample = Self.parseConnectionStats(receiveTransport.stats) {
+        if let sample = parsed?.receive {
             hasReceiveStats = true
             receive.mergeRtt(sample.rttMs)
             receive.mergeJitter(
@@ -5441,7 +5580,7 @@ final class WebRTCClient: NSObject, ObservableObject {
         )
     }
 
-    private static func parseConnectionStats(_ statsJson: String) -> ConnectionStatsSample? {
+    nonisolated private static func parseConnectionStats(_ statsJson: String) -> ConnectionStatsSample? {
         guard let data = statsJson.data(using: .utf8),
               let array = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
             return nil
@@ -5565,7 +5704,7 @@ final class WebRTCClient: NSObject, ObservableObject {
         )
     }
 
-    private static func normalizeFractionLost(_ value: Double?) -> Double? {
+    nonisolated private static func normalizeFractionLost(_ value: Double?) -> Double? {
         guard let value, value >= 0 else {
             return nil
         }
@@ -5602,16 +5741,16 @@ final class WebRTCClient: NSObject, ObservableObject {
         }
     }
 
-    private static func statsMediaKind(_ obj: [String: Any]) -> String? {
+    nonisolated private static func statsMediaKind(_ obj: [String: Any]) -> String? {
         ((obj["kind"] as? String) ?? (obj["mediaType"] as? String))?.lowercased()
     }
 
-    private static func isMediaRtpStats(_ obj: [String: Any]) -> Bool {
+    nonisolated private static func isMediaRtpStats(_ obj: [String: Any]) -> Bool {
         let kind = statsMediaKind(obj)
         return kind == "audio" || kind == "video"
     }
 
-    private static func addNullable(_ current: Double?, _ next: Double?) -> Double? {
+    nonisolated private static func addNullable(_ current: Double?, _ next: Double?) -> Double? {
         guard let next else {
             return current
         }
@@ -5621,7 +5760,7 @@ final class WebRTCClient: NSObject, ObservableObject {
         return current + next
     }
 
-    private static func minPositiveNullable(_ current: Double?, _ next: Double?) -> Double? {
+    nonisolated private static func minPositiveNullable(_ current: Double?, _ next: Double?) -> Double? {
         guard let next, next > 0 else {
             return current
         }
@@ -5648,7 +5787,7 @@ final class WebRTCClient: NSObject, ObservableObject {
         return (deltaBytes * 8_000) / elapsedMs
     }
 
-    private static func parseInboundVideoDecode(_ statsJson: String) -> (frames: Double, bytes: Double?)? {
+    nonisolated private static func parseInboundVideoDecode(_ statsJson: String) -> (frames: Double, bytes: Double?)? {
         guard let data = statsJson.data(using: .utf8),
               let array = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
             return nil
@@ -5668,11 +5807,16 @@ final class WebRTCClient: NSObject, ObservableObject {
     func checkVideoFreezes() async {
         var active = Set<String>()
         var keyFrameRequests: [ConsumerGenerationIdentity] = []
-        let nowMs = Double(Self.monotonicMilliseconds())
-        for (consumerId, info) in consumers {
-            if info.kind != "video" || !info.lifecycleRole.acceptsPeriodicControls { continue }
-            active.insert(consumerId)
-            let sample = Self.parseInboundVideoDecode(info.consumer.stats)
+        let watched = consumers.filter { $0.value.kind == "video" && $0.value.lifecycleRole.acceptsPeriodicControls }
+        active.formUnion(watched.keys)
+        for (consumerId, watchedInfo) in watched where !receiveTransportConnectGate.isBusy {
+            let handle = ReceiveTransportOperationHandle(consumer: watchedInfo.consumer)
+            let sample: (frames: Double, bytes: Double?)? = try? await performTransportOperation(on: watchedInfo.operationQueue) {
+                handle.consumer.flatMap { $0.closed ? nil : Self.parseInboundVideoDecode($0.stats) }
+            }
+            guard let info = consumers[consumerId], info.generation == watchedInfo.generation,
+                  info.lifecycleRole.acceptsPeriodicControls else { continue }
+            let nowMs = Double(Self.monotonicMilliseconds())
             var tracker = videoFreezeStats[consumerId] ?? RemoteVideoHealthTracker()
             let decision = tracker.sample(
                 framesDecoded: sample?.frames,
@@ -5723,6 +5867,7 @@ final class WebRTCClient: NSObject, ObservableObject {
         preserveCallAudioRouting: Bool = false
     ) async {
         configurationGeneration += 1
+        audioLevels.clear()
         let consumerResetTask = plannedConsumerResetCoordinatorTask
         consumerResetTask?.cancel()
         await consumerResetTask?.value
@@ -5761,8 +5906,8 @@ final class WebRTCClient: NSObject, ObservableObject {
         lastAppliedLocalBandwidthSignature = nil
         resetScreenFrameLimiter()
 
-        for (_, info) in consumers {
-            info.consumer.close()
+        for info in consumers.values {
+            closeReceiveConsumer(info.consumer, on: info.operationQueue)
         }
         for identity in Array(firstDecodedVideoFrameSignals.keys) {
             cancelFirstDecodedVideoFrameObservation(identity: identity)
@@ -5809,10 +5954,11 @@ final class WebRTCClient: NSObject, ObservableObject {
         receiveTransportOperationQueue = nil
         transportConnectionStates.removeAll()
         device = nil
+        deviceLoadTask = nil
         runtimeIceServersJSON = nil
 
         if !preserveCallAudioRouting {
-            try? audioSession.setActive(false)
+            callAudio.deactivate()
         }
 
         debugLog("[WebRTC] Cleanup complete")
@@ -5829,7 +5975,7 @@ final class WebRTCClient: NSObject, ObservableObject {
         let session = AVCaptureSession()
         session.sessionPreset = .medium
 
-        guard let device = CameraDeviceLookup.device(position: .front) else {
+        guard let device = CameraDeviceLookup.knownDevice(position: .front) else {
             return
         }
 
@@ -6042,34 +6188,14 @@ extension WebRTCClient {
 
     func activateCallAudioSession() {
         ensureRouteOwnerAttached()
-        do {
-            try configureCallAudioSession()
-            scheduleLocalAudioCaptureReassertion()
-        } catch {
-            debugLog("[WebRTC] activate call audio session failed: \(error)")
-        }
-        publishRouteState()
+        callAudio.refresh()
+        scheduleLocalAudioCaptureReassertion()
     }
 
     func recoverCallAudioSessionAfterRouteChange() {
-        do {
-            try configureCallAudioSession()
-            scheduleLocalAudioCaptureReassertion(forceCaptureRestart: true)
-        } catch {
-            debugLog("[WebRTC] recover call audio route failed: \(error)")
-        }
-    }
-
-    func currentCallAudioSessionOptions() -> AVAudioSession.CategoryOptions {
-        callAudioSessionOptions()
-    }
-
-    private func configureCallAudioSession(applyRoutes: Bool = true) throws {
-        try CallAudioSession.configureCallCategory(on: audioSession, options: callAudioSessionOptions())
-        try CallAudioSession.shared.activateIfAllowed(site: .webRTCConfigure)
-        if applyRoutes {
-            try applySelectedAudioRoutes()
-        }
+        scheduleLocalAudioCaptureReassertion()
+        restartLocalAudioCaptureAfterRouteChange()
+        notifyCallAudioRouteChanged()
     }
 
     private func reassertLocalAudioCaptureState() {
@@ -6083,12 +6209,9 @@ extension WebRTCClient {
         resumeSendProducer(audioProducer)
     }
 
-    private func scheduleLocalAudioCaptureReassertion(forceCaptureRestart: Bool = false) {
+    private func scheduleLocalAudioCaptureReassertion() {
         audioCaptureReassertionTask?.cancel()
         reassertLocalAudioCaptureState()
-        if forceCaptureRestart {
-            restartLocalAudioCaptureAfterRouteChange()
-        }
         audioCaptureReassertionTask = Task { @MainActor [weak self] in
             for delay in [250_000_000, 1_000_000_000, 2_500_000_000, 5_000_000_000] as [UInt64] {
                 try? await Task.sleep(nanoseconds: delay)
@@ -6096,11 +6219,7 @@ extension WebRTCClient {
                       !Task.isCancelled,
                       self.localAudioEnabled,
                       self.localAudioIntentEnabled else { return }
-                do {
-                    try self.configureCallAudioSession(applyRoutes: false)
-                } catch {
-                    debugLog("[WebRTC] delayed audio session reassert failed: \(error)")
-                }
+                self.callAudio.refresh()
                 self.reassertLocalAudioCaptureState()
             }
         }
@@ -6158,7 +6277,7 @@ extension WebRTCClient {
         var pendingProducer: Producer?
         var pendingTrack: RTCAudioTrack?
         do {
-            try configureCallAudioSession()
+            try await callAudio.configure()
             guard generation == configurationGeneration,
                   localAudioEnabled,
                   localAudioIntentEnabled,
@@ -6252,347 +6371,47 @@ extension WebRTCClient {
         closeSendProducer(producer)
     }
 
-    private func callAudioSessionOptions() -> AVAudioSession.CategoryOptions {
-        CallAudioSession.voiceCallCategoryOptions(defaultToSpeaker: shouldDefaultCallAudioToSpeaker())
-    }
-
-    private func shouldDefaultCallAudioToSpeaker() -> Bool {
-        CallAudioRoutePolicy.shouldDefaultToSpeaker(
-            selectedOutputId: selectedAudioOutputId,
-            hasExternalOutputRoute: hasExternalCallOutputRoute()
-        )
-    }
-
-    private func hasExternalCallOutputRoute() -> Bool {
-        let externalOutputPorts: Set<AVAudioSession.Port> = [
-            .bluetoothHFP,
-            .bluetoothA2DP,
-            .headphones,
-            .usbAudio,
-            .carAudio
-        ]
-        return audioSession.currentRoute.outputs.contains { externalOutputPorts.contains($0.portType) }
-    }
-
-    private func appendAudioDevice(_ device: AudioDevice, to devices: inout [AudioDevice], seenIds: inout Set<String>) {
-        guard seenIds.insert(device.id).inserted else { return }
-        devices.append(device)
-    }
-
     func availableAudioInputs() -> [AudioDevice] {
-        let inputs = audioSession.availableInputs ?? []
-        return inputs.map { AudioDevice(id: $0.uid, label: $0.portName) }
+        callAudio.reading.availableInputs.map { AudioDevice(id: $0.id, label: $0.name) }
     }
 
     func availableAudioOutputs() -> [AudioDevice] {
-        var devices: [AudioDevice] = [
-            AudioDevice(id: "speaker", label: "Speaker"),
-            AudioDevice(id: "receiver", label: "Earpiece")
-        ]
-        var seenIds = Set(devices.map(\.id))
-        for input in audioSession.availableInputs ?? [] {
-            switch input.portType {
-            case .bluetoothHFP, .headsetMic, .usbAudio, .carAudio:
-                appendAudioDevice(AudioDevice(id: input.uid, label: input.portName), to: &devices, seenIds: &seenIds)
-            default:
-                break
-            }
-        }
-        for output in audioSession.currentRoute.outputs {
-            switch output.portType {
-            case .bluetoothHFP, .bluetoothA2DP:
-                appendAudioDevice(AudioDevice(id: output.uid, label: output.portName), to: &devices, seenIds: &seenIds)
-            case .headphones, .usbAudio, .carAudio:
-                appendAudioDevice(AudioDevice(id: output.uid, label: output.portName), to: &devices, seenIds: &seenIds)
-            default:
-                break
-            }
-        }
-        return devices
+        CallAudioPlanner.availableOutputs(in: callAudio.reading)
     }
 
     func currentAudioInputId() -> String? {
-        if let selectedAudioInputId,
-           availableAudioInputs().contains(where: { $0.id == selectedAudioInputId }) {
-            return selectedAudioInputId
-        }
-        return audioSession.preferredInput?.uid ?? audioSession.currentRoute.inputs.first?.uid
+        callAudio.choices.inputId ?? callAudio.reading.preferredInputId ?? callAudio.reading.route.inputs.first?.id
     }
 
     func currentAudioOutputId() -> String? {
-        if let selectedAudioOutputId,
-           availableAudioOutputs().contains(where: { $0.id == selectedAudioOutputId }) {
-            return selectedAudioOutputId
-        }
-        guard let output = audioSession.currentRoute.outputs.first else { return "receiver" }
-        switch output.portType {
-        case .builtInSpeaker: return "speaker"
-        case .builtInReceiver: return "receiver"
-        default: return output.uid
-        }
+        if let chosen = callAudio.choices.outputId { return chosen }
+        let current = CallAudioPlanner.outputId(of: callAudio.reading.route)
+        return current.isEmpty ? CallAudioPlanner.receiverId : current
     }
 
     func selectAudioInput(_ deviceId: String) {
         ensureRouteOwnerAttached()
-        routeOwner.requestInput(id: deviceId)
+        AudioRouteOwner.shared.requestInput(id: deviceId)
     }
 
     func selectAudioOutput(_ deviceId: String) {
         ensureRouteOwnerAttached()
-        routeOwner.requestRoute(id: deviceId)
+        AudioRouteOwner.shared.requestRoute(id: deviceId)
     }
 
-    func ensureRouteOwnerAttached() {
+    private func ensureRouteOwnerAttached() {
         guard !routeOwnerAttached else { return }
         routeOwnerAttached = true
-        routeOwner.backend = AudioRouteBackend(
-            applyOutput: { [weak self] id in
-                self?.applyOwnerOutputTarget(id) ?? false
-            },
-            adoptOutput: { [weak self] id in
-                self?.adoptOwnerOutputTarget(id)
-            },
-            applyInput: { [weak self] id in
-                self?.applyOwnerInputTarget(id) ?? false
-            },
-            requestBluetoothAccess: {},
-            refresh: { [weak self] in
-                self?.publishRouteState()
-            }
-        )
-        CallAudioSession.shared.routeStateProvider = { [weak self] in
-            self?.routePlatformState()
-        }
-        CallAudioSession.shared.routeApplier = { [weak self] in
-            guard let self else { return }
-            do {
-                try self.applySelectedAudioRoutes()
-            } catch {
-                debugLog("[WebRTC] apply call audio route failed: \(error)")
-            }
-        }
-    }
-
-    private func applyOwnerOutputTarget(_ deviceId: String) -> Bool {
-        let trimmed = deviceId.trimmingCharacters(in: .whitespacesAndNewlines)
-        scheduleRouteRequestTimeoutCheck()
-        do {
-            selectedAudioOutputId = trimmed.isEmpty ? nil : trimmed
-            try configureCallAudioSession()
-            reassertAudioAfterRouteSelection()
-            publishRouteState()
-            return true
-        } catch {
-            debugLog("[WebRTC] selectAudioOutput failed: \(error)")
-            publishRouteState()
-            return false
-        }
-    }
-
-    private func adoptOwnerOutputTarget(_ deviceId: String) {
-        let trimmed = deviceId.trimmingCharacters(in: .whitespacesAndNewlines)
-        selectedAudioOutputId = trimmed.isEmpty ? nil : trimmed
-    }
-
-    private func applyOwnerInputTarget(_ deviceId: String) -> Bool {
-        let trimmed = deviceId.trimmingCharacters(in: .whitespacesAndNewlines)
-        do {
-            if trimmed.isEmpty {
-                selectedAudioInputId = nil
-                try applySelectedAudioRoutes()
-                reassertAudioAfterRouteSelection()
-                publishRouteState()
-                return true
-            }
-            guard let input = (audioSession.availableInputs ?? []).first(where: { $0.uid == trimmed }) else { return false }
-            selectedAudioInputId = input.uid
-            try applySelectedAudioRoutes()
-            reassertAudioAfterRouteSelection()
-            publishRouteState()
-            return true
-        } catch {
-            debugLog("[WebRTC] setPreferredInput failed: \(error)")
-            return false
-        }
-    }
-
-    func publishRouteState() {
-        routeOwner.publish(routePlatformState())
-    }
-
-    private func scheduleRouteRequestTimeoutCheck() {
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 3_100_000_000)
-            self?.routeOwner.checkPendingTimeout()
-        }
-    }
-
-    func routePlatformState() -> AudioRoutePlatformState {
-        let isPhone = UIDevice.current.userInterfaceIdiom == .phone
-        var options: [AudioRouteOption] = []
-        if isPhone {
-            options.append(AudioRouteOption(id: "receiver", kind: .receiver, name: ConclaveStrings.text("iPhone"), isConnecting: false))
-        }
-        options.append(AudioRouteOption(id: "speaker", kind: .speaker, name: ConclaveStrings.text("Speaker"), isConnecting: false))
-
-        let ports = audioSession.currentRoute.outputs + (audioSession.availableInputs ?? [])
-        for port in ports {
-            let kind = Self.routeKind(for: port.portType)
-            guard kind != .speaker, kind != .receiver else { continue }
-            if port.portType == .builtInMic { continue }
-            if kind == .unknown && !audioSession.currentRoute.outputs.contains(where: { $0.uid == port.uid }) { continue }
-
-            let isDuplicate = options.contains { option in
-                option.id == port.uid ||
-                    (option.kind == kind && (option.name == port.portName || kind == .wired || kind == .usb))
-            }
-            if isDuplicate { continue }
-            options.append(AudioRouteOption(id: port.uid, kind: kind, name: port.portName, isConnecting: false))
-        }
-        var currentId = CallAudioSession.routeId(for: audioSession.currentRoute)
-        if !currentId.isEmpty, !options.contains(where: { $0.id == currentId }),
-           let output = audioSession.currentRoute.outputs.first,
-           let sameDevice = options.first(where: { $0.kind == Self.routeKind(for: output.portType) && $0.name == output.portName }) {
-            currentId = sameDevice.id
-        }
-        let externalCurrent = options.first { $0.id == currentId && $0.kind.isExternal }
-        let firstExternal = options.first { $0.kind.isExternal }
-        let defaultId = externalCurrent?.id ?? firstExternal?.id ?? "speaker"
-        let inputs = (audioSession.availableInputs ?? []).map { port in
-            AudioRouteOption(id: port.uid, kind: Self.inputKind(for: port.portType), name: port.portName, isConnecting: false)
-        }
-        return AudioRoutePlatformState(
-            options: options,
-            currentId: currentId,
-            defaultId: defaultId,
-            inputs: inputs,
-            currentInputId: audioSession.currentRoute.inputs.first?.uid ?? "",
-            canToggleSpeaker: isPhone,
-            canChooseInput: inputs.count > 1,
-            canShowMicModes: true,
-            bluetoothAccess: .notNeeded
-        )
-    }
-
-    static func routeKind(for port: AVAudioSession.Port) -> AudioRouteKind {
-        switch port {
-        case .builtInSpeaker:
-            return .speaker
-        case .builtInReceiver:
-            return .receiver
-        case .bluetoothHFP, .bluetoothA2DP:
-            return .bluetooth
-        case .bluetoothLE:
-            return .hearingAid
-        case .headphones, .headsetMic:
-            return .wired
-        case .usbAudio:
-            return .usb
-        default:
-            return .unknown
-        }
-    }
-
-    static func inputKind(for port: AVAudioSession.Port) -> AudioRouteKind {
-        port == .builtInMic ? .receiver : routeKind(for: port)
-    }
-
-    private func reassertAudioAfterRouteSelection() {
-        guard localAudioEnabled, localAudioIntentEnabled else { return }
-        reassertLocalAudioCaptureState()
-        scheduleLocalAudioCaptureReassertion(forceCaptureRestart: true)
-        notifyCallAudioRouteChanged()
+        callAudio.attachRouteChoices()
     }
 
     private func notifyCallAudioRouteChanged() {
-        guard localAudioEnabled,
-              onCallAudioRouteChanged != nil,
-              callAudioRouteNotificationTask == nil else { return }
+        guard onCallAudioRouteChanged != nil, callAudioRouteNotificationTask == nil else { return }
         callAudioRouteNotificationTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 50_000_000)
             guard let self, !Task.isCancelled else { return }
             self.callAudioRouteNotificationTask = nil
             self.onCallAudioRouteChanged?()
-        }
-    }
-
-    private func matchingCallInput(forOutputId outputId: String) -> AVAudioSessionPortDescription? {
-        let inputs = audioSession.availableInputs ?? []
-        if let sameId = inputs.first(where: { $0.uid == outputId }) {
-            return sameId
-        }
-        guard let output = audioSession.currentRoute.outputs.first(where: { $0.uid == outputId }) else { return nil }
-        return inputs.first { $0.portType == .bluetoothHFP && $0.portName == output.portName }
-    }
-
-    private func preferredCallInput(for outputId: String?) -> AVAudioSessionPortDescription? {
-        let inputs = audioSession.availableInputs ?? []
-        if let outputId,
-           let matchingInput = matchingCallInput(forOutputId: outputId) {
-            return matchingInput
-        }
-        if outputId != nil {
-            return inputs.first(where: { $0.portType == .builtInMic }) ?? inputs.first
-        }
-
-        let externalCallInputs: [AVAudioSession.Port] = [
-            .bluetoothHFP,
-            .headsetMic,
-            .usbAudio,
-            .carAudio
-        ]
-        for portType in externalCallInputs {
-            if let input = inputs.first(where: { $0.portType == portType }) {
-                return input
-            }
-        }
-
-        return inputs.first(where: { $0.portType == .builtInMic })
-    }
-
-    private func applySelectedAudioRoutes() throws {
-        normalizeSelectedAudioRoutes()
-
-        routeOwner.noteOwnRouteRequest(targetId: selectedAudioOutputId ?? "")
-
-        if let selectedAudioInputId {
-            if let input = (audioSession.availableInputs ?? []).first(where: { $0.uid == selectedAudioInputId }) {
-                try audioSession.setPreferredInput(input)
-            } else {
-                self.selectedAudioInputId = nil
-                try audioSession.setPreferredInput(preferredCallInput(for: selectedAudioOutputId))
-            }
-        } else {
-            try audioSession.setPreferredInput(preferredCallInput(for: selectedAudioOutputId))
-        }
-
-        switch selectedAudioOutputId {
-        case nil:
-            try audioSession.overrideOutputAudioPort(.none)
-        case .some("speaker"):
-            try audioSession.overrideOutputAudioPort(.speaker)
-        case .some("receiver"):
-            try audioSession.overrideOutputAudioPort(.none)
-        case .some(let outputId):
-            try audioSession.overrideOutputAudioPort(.none)
-            if let input = matchingCallInput(forOutputId: outputId) {
-                try audioSession.setPreferredInput(input)
-            }
-        }
-    }
-
-    private func normalizeSelectedAudioRoutes() {
-        let inputs = audioSession.availableInputs ?? []
-        if let selectedAudioInputId,
-           !inputs.contains(where: { $0.uid == selectedAudioInputId }) {
-            self.selectedAudioInputId = nil
-        }
-
-        if let selectedAudioOutputId,
-           selectedAudioOutputId != "speaker",
-           selectedAudioOutputId != "receiver",
-           !availableAudioOutputs().contains(where: { $0.id == selectedAudioOutputId }) {
-            self.selectedAudioOutputId = nil
         }
     }
 
@@ -6618,15 +6437,22 @@ extension WebRTCClient {
         return CameraCaptureCapability(maxHeight: Int(maxHeight), maxFrameRate: Int(maxFrameRate))
     }
 
-    func sampleConnectionStatsCounters() -> ConnectionStatsCounters? {
-        var send: [[String: Any]] = []
-        var receive: [[String: Any]] = []
-        if let sendTransport, !sendTransport.closed {
-            send = Self.statsObjects(sendTransport.stats)
+    func sampleConnectionStatsCounters() async -> ConnectionStatsCounters? {
+        let generation = configurationGeneration
+        let reading = await readTransportStats()
+        let counters = try? await performTransportOperation(on: transportStatsQueue) {
+            Self.connectionStatsCounters(
+                send: reading.send.map { Self.statsObjects($0) } ?? [],
+                receive: reading.receive.map { Self.statsObjects($0) } ?? []
+            )
         }
-        if let receiveTransport, !receiveTransport.closed, !receiveTransportConnectGate.isBusy {
-            receive = Self.statsObjects(receiveTransport.stats)
-        }
+        return generation == configurationGeneration ? counters : nil
+    }
+
+    nonisolated private static func connectionStatsCounters(
+        send: [[String: Any]],
+        receive: [[String: Any]]
+    ) -> ConnectionStatsCounters? {
         if send.isEmpty && receive.isEmpty { return nil }
 
         var pairRtt: Double?
@@ -6692,7 +6518,7 @@ extension WebRTCClient {
         )
     }
 
-    private static func statsObjects(_ statsJson: String) -> [[String: Any]] {
+    nonisolated private static func statsObjects(_ statsJson: String) -> [[String: Any]] {
         guard let data = statsJson.data(using: .utf8),
               let array = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
             return []
@@ -6700,7 +6526,7 @@ extension WebRTCClient {
         return array
     }
 
-    private static func isNominatedPair(_ obj: [String: Any]) -> Bool {
+    nonisolated private static func isNominatedPair(_ obj: [String: Any]) -> Bool {
         (obj["nominated"] as? Bool) == true || (obj["state"] as? String) == "succeeded"
     }
 
@@ -6713,7 +6539,7 @@ extension WebRTCClient {
         let microphone = createMicrophoneAudioTrack(noiseSuppression: enabled)
         let handle = AudioTrackReplacementHandle(producer: producer, track: microphone.track)
         do {
-            try await performSendTransportOperation(on: queue) {
+            try await performTransportOperation(on: queue) {
                 try handle.producer.replaceTrack(handle.track)
             }
         } catch {
@@ -6736,21 +6562,34 @@ extension WebRTCClient {
     }
 
     func sampleLocalMicrophoneLevel() -> Double {
-        guard localAudioEnabled, rtcLocalAudioTrack?.isEnabled == true, let audioProducer else { return 0 }
-        return Self.parseAudioLevel(audioProducer.stats) ?? 0
+        guard localAudioEnabled, rtcLocalAudioTrack?.isEnabled == true, let audioProducer else {
+            microphoneLevel = 0
+            return 0
+        }
+        readMicrophoneLevel(of: audioProducer)
+        return microphoneLevel
     }
 
-    func playTestTone() {
-        testTonePlayer?.stop()
-        guard let player = try? AVAudioPlayer(data: Self.testToneWAVData()) else { return }
-        player.volume = NativeRuntimeConfig.playbackVolume(1.0)
-        player.prepareToPlay()
-        if player.play() {
-            testTonePlayer = player
+    private func readMicrophoneLevel(of producer: Producer) {
+        guard !isReadingMicrophoneLevel else { return }
+        isReadingMicrophoneLevel = true
+        let handle = SendTransportOperationHandle(producer: producer)
+        Task {
+            let level = try? await performTransportOperation(on: transportStatsQueue) {
+                handle.producer.flatMap { $0.closed ? nil : $0.stats }.flatMap { Self.parseAudioLevel($0) }
+            }
+            isReadingMicrophoneLevel = false
+            if audioProducer === producer { microphoneLevel = level ?? 0 }
         }
     }
 
-    private static func testToneWAVData() -> Data {
+    func playTestTone() {
+        callAudio.lane.submit { [speakerTestTone] in
+            speakerTestTone.play(Self.testToneWAVData())
+        }
+    }
+
+    nonisolated private static func testToneWAVData() -> Data {
         let count = TestTonePolicy.sampleCount
         let rate = UInt32(TestTonePolicy.sampleRate)
         var pcm = Data(capacity: count * 2)

@@ -4,6 +4,7 @@ import "./globals.css";
 import ConclaveUpdatePill from "./components/ConclaveUpdatePill";
 import TelemetryProvider from "./components/TelemetryProvider";
 import { getConclaveClientVersion } from "./lib/site-version.server";
+import { APPLE_TOUCH_ICON_URL, FAVICON_URL } from "@/lib/site-icons";
 import { getPublicSiteUrl } from "@/lib/site-url";
 
 const siteUrl = getPublicSiteUrl();
@@ -20,9 +21,9 @@ export const metadata: Metadata = {
     canonical: "/",
   },
   icons: {
-    icon: [{ url: "/favicon.svg", type: "image/svg+xml" }],
-    apple: [{ url: "/apple-touch-icon.svg", type: "image/svg+xml" }],
-    shortcut: [{ url: "/favicon.svg", type: "image/svg+xml" }],
+    icon: [{ url: FAVICON_URL, type: "image/svg+xml" }],
+    apple: [{ url: APPLE_TOUCH_ICON_URL, type: "image/svg+xml" }],
+    shortcut: [{ url: FAVICON_URL, type: "image/svg+xml" }],
   },
   openGraph: {
     title: "ACM-VIT | c0nclav3",

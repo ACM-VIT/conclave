@@ -16,10 +16,9 @@ struct BrowserPageSurfaceView: UIViewRepresentable {
     func updateUIView(_ container: UIView, context: Context) {
         let host = page.surface as? BrowserPageHost ?? BrowserPageHost(page: page)
         page.surface = host
-        if host.superview !== container {
-            host.frame = container.bounds
-            host.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-            container.addSubview(host)
+        host.home = container
+        if !host.isFloating && host.superview !== container {
+            host.fill(container)
         }
         host.show(model, isTyping: isTyping, label: label)
     }
@@ -33,6 +32,8 @@ final class BrowserPageHost: UIView, BrowserPageSurface {
     private var key = ""
     private lazy var editMenu = UIEditMenuInteraction(delegate: nil)
     private let heldFeedback = UIImpactFeedbackGenerator(style: .medium)
+    weak var home: UIView?
+    private(set) var isFloating = false
 
     init(page: BrowserPagePresenter) {
         self.page = page
@@ -77,6 +78,23 @@ final class BrowserPageHost: UIView, BrowserPageSurface {
                 _ = page.isTyping ? field.becomeFirstResponder() : field.resignFirstResponder()
             }
         }
+    }
+
+    func fill(_ container: UIView) {
+        frame = container.bounds
+        autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        container.addSubview(self)
+    }
+
+    func float(in container: UIView) {
+        isFloating = true
+        if superview !== container { fill(container) }
+    }
+
+    func returnHome() {
+        if !isFloating { return }
+        isFloating = false
+        if let home { fill(home) } else { removeFromSuperview() }
     }
 
     func close() {

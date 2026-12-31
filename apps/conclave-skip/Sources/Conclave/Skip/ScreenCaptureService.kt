@@ -18,12 +18,17 @@ class ScreenCaptureService : Service() {
         const val ACTION_START = "conclave.app.action.START_SCREEN_CAPTURE"
         const val ACTION_STOP = "conclave.app.action.STOP_SCREEN_CAPTURE"
         internal const val EXTRA_GRANT = "conclave.app.extra.SCREEN_CAPTURE_GRANT"
+
+        @Volatile
+        internal var isRunning = false
+            private set
     }
 
     private var foregroundedGrant: Int? = null
 
     override fun onCreate() {
         super.onCreate()
+        isRunning = true
         ScreenShareNotification.ensureChannel(this, ContextResourceResolver(this))
     }
 
@@ -78,6 +83,7 @@ class ScreenCaptureService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        isRunning = false
 
         foregroundedGrant?.let { ScreenCaptureManager.onHostStopped(ScreenShareServiceHost.captureService, it) }
     }

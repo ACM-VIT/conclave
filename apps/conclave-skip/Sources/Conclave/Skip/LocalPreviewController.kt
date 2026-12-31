@@ -34,8 +34,6 @@ internal class LocalPreviewController internal constructor() {
     internal var scopedStopCount: Int = 0
         private set
 
-    internal var mirrorsSelfView: Boolean = true
-        private set
     private var scopedReopenedLatch = false
 
     internal var machine: LocalPreviewMachine = LocalPreviewMachine.initial
@@ -61,7 +59,7 @@ internal class LocalPreviewController internal constructor() {
     internal var lastFrame: Bitmap? = null
         private set
 
-    internal var isMirrored: Boolean = true
+    internal var isFrontCamera: Boolean = true
         private set
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -176,13 +174,6 @@ internal class LocalPreviewController internal constructor() {
         publish()
     }
 
-    fun setMirrorPreference(on: Boolean) {
-        if (on == mirrorsSelfView) return
-        mirrorsSelfView = on
-        previewView?.scaleX = surfaceScaleX()
-        publish()
-    }
-
     fun handOffToCall() {
         isScopedPreviewActive = false
         scopedReopenedLatch = false
@@ -211,8 +202,12 @@ internal class LocalPreviewController internal constructor() {
 
     fun attach(view: PreviewView) {
         previewView = view
-        view.scaleX = surfaceScaleX()
+        applyMirrorChoice(view)
         boundPreview?.setSurfaceProvider(view.surfaceProvider)
+    }
+
+    fun applyMirrorChoice(view: PreviewView) {
+        view.scaleX = surfaceScaleX()
     }
 
     fun detach(view: PreviewView) {
@@ -234,7 +229,7 @@ internal class LocalPreviewController internal constructor() {
     }
 
     private fun surfaceScaleX(): Float =
-        if (LocalVideoMirrorPolicy.mirrors(isFront = isMirrored, preference = mirrorsSelfView)) -1f else 1f
+        if (LocalVideoMirrorPolicy.flipsSystemPreview(isFront = isFrontCamera, preference = LocalVideoMirrorPreference.shared.isOn)) -1f else 1f
 
     private fun restartCapture() {
         endCapture()
@@ -267,14 +262,15 @@ internal class LocalPreviewController internal constructor() {
                     return@addListener
                 }
                 unbindCurrent()
-                val preview = Preview.Builder().build()
+                val preview = PreviewCameraOpens.shared.buildPreview()
                 previewView?.let { preview.setSurfaceProvider(it.surfaceProvider) }
                 val camera = provider.bindToLifecycle(activity, selection.selector, preview)
+                PreviewCameraOpens.shared.bound(camera)
                 boundProvider = provider
                 boundPreview = preview
                 CameraPreviewController.markBound(provider, preview)
-                isMirrored = selection.mirrored
-                previewView?.scaleX = surfaceScaleX()
+                isFrontCamera = selection.facing == "front"
+                previewView?.let { applyMirrorChoice(it) }
                 val resolved = LocalCameraFacing.resolvedPreviewFacing(rawValue = selection.facing)
                 val facingChanged = LocalCameraPublication.publishes(current = facing, reported = resolved)
                 facing = resolved
@@ -311,8 +307,8 @@ internal class LocalPreviewController internal constructor() {
     }
 
     private fun handleRelease(released: Preview?) {
-        if (releasingOwnPreview || released == null) return
-        if (released !== boundPreview) return
+        if (releasingOwnPreview || released !== boundPreview) return
+        if (!LocalPreviewPolicy.mayCapture(machine)) return
         isScopedPreviewActive = false
         scopedReopenedLatch = false
         captureLastFrame()

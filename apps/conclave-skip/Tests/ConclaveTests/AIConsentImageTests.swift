@@ -194,6 +194,10 @@ struct AIConsentImageTests {
     @Test func aPhotoForOnePersonGoesToThatPersonOnly() async throws {
         let rig = try Rig()
         rig.show(["avery-1": "Avery"])
+        rig.viewModel.socketManager.testSendChatResponse = ChatMessage(
+            userId: "me", displayName: "Me", content: "look",
+            image: ChatImageAttachment(id: "a1", url: "http://127.0.0.1:9/chat-images/a1", fileName: "photo.jpg", mimeType: "image/jpeg", size: 14),
+            isDirect: true, dmTargetUserId: "avery-1")
         _ = try await rig.agreeToUpload("@avery look")
         rig.show(["avery-1": "Avery Lee", "avery-2": "Avery"])
         #expect(await settle { rig.sent.count == 1 })

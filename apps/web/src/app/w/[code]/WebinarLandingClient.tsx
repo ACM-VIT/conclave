@@ -1,12 +1,19 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { ArrowRight, CalendarPlus, Check, Copy } from "lucide-react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { cutName } from "@conclave/meeting-core/public-name";
 import { useSession } from "@/lib/auth-client";
 import { buildWebinarPath } from "@/lib/meeting-links";
 import { webOrigin } from "@/lib/meeting-origin";
+import { CARD_FIELD, CARD_GHOST, CARD_PRIMARY } from "../../components/CardFrame";
 import TermsLine from "../../components/TermsLine";
+import WebinarCard, {
+  WebinarActions,
+  WebinarCardLoading,
+  WebinarPage,
+} from "../../components/WebinarCard";
+import { useClipboardCopy } from "../../hooks/useClipboardCopy";
+import { askForRecording, webinarByline, webinarCountdown } from "../../lib/webinar-words";
 import MeetsClientPage from "../../meets-client-page";
 
 const GUEST_USER_STORAGE_KEY = "conclave:guest-user";
@@ -73,44 +80,6 @@ type Props = {
   initialWebinar: PublicScheduledWebinar | null;
 };
 
-const pad = (n: number): string => String(n).padStart(2, "0");
-
-const formatCountdown = (ms: number): { primary: string; suffix: string } => {
-  if (ms <= 0) return { primary: "Starting", suffix: "now" };
-  const totalSeconds = Math.floor(ms / 1000);
-  const days = Math.floor(totalSeconds / 86_400);
-  const hours = Math.floor((totalSeconds % 86_400) / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = totalSeconds % 60;
-  if (days > 0) {
-    return {
-      primary: `${days}`,
-      suffix: days === 1 ? "day to go" : "days to go",
-    };
-  }
-  if (hours > 0) {
-    return {
-      primary: `${hours}:${pad(minutes)}:${pad(seconds)}`,
-      suffix: "until we start",
-    };
-  }
-  return {
-    primary: `${minutes}:${pad(seconds)}`,
-    suffix: "until we start",
-  };
-};
-
-const formatStartString = (timestamp: number): string => {
-  const d = new Date(timestamp);
-  return d.toLocaleString(undefined, {
-    weekday: "long",
-    month: "long",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
-};
-
 const buildGoogleCalendarUrl = (webinar: PublicScheduledWebinar, shareUrl: string): string => {
   const startIso = new Date(webinar.scheduledStartAt)
     .toISOString()
@@ -130,17 +99,7 @@ const buildGoogleCalendarUrl = (webinar: PublicScheduledWebinar, shareUrl: strin
   return `https://calendar.google.com/calendar/render?${params.toString()}`;
 };
 
-const PageShell = ({ children }: { children: React.ReactNode }) => (
-  <main className="flex min-h-dvh items-center justify-center bg-[#0a0a0b] px-4 py-10 text-[#fafafa]">
-    <div className="w-full max-w-lg">{children}</div>
-  </main>
-);
-
-const StatusCard = ({ children }: { children: React.ReactNode }) => (
-  <section className="rounded-2xl border border-white/10 bg-[#0e0e10] p-6 sm:p-8 text-center">
-    {children}
-  </section>
-);
+const neverChanges = () => () => {};
 
 export default function WebinarLandingClient({
   webinarLinkCode,
@@ -151,7 +110,7 @@ export default function WebinarLandingClient({
     initialWebinar,
   );
   const [now, setNow] = useState(() => Date.now());
-  const [copied, setCopied] = useState(false);
+  const knowsLocalTime = useSyncExternalStore(neverChanges, () => true, () => false);
   const { data: authSession, isPending: isAuthSessionPending } = useSession();
   const [storedGuestName, setStoredGuestName] = useState<string | null>(null);
   const [isGuestNameReady, setIsGuestNameReady] = useState(false);
@@ -226,29 +185,32 @@ export default function WebinarLandingClient({
     }
   }, [authSession?.user, isAuthSessionPending, isGuestNameReady, isOpen, storedGuestName]);
 
+  const sharePath =
+    webinar && buildWebinarPath({ slug: webinar.linkSlug, clientId });
+  const shareOrigin = webinar && webOrigin(webinar.webinarLink);
+  const shareUrl = sharePath && shareOrigin ? `${shareOrigin}${sharePath}` : null;
+  const linkCopy = useClipboardCopy(shareUrl ?? "");
+  const details = useMemo(
+    () =>
+      webinar && {
+        title: webinar.title,
+        hostName: webinar.hostName,
+        startsAt: webinar.scheduledStartAt,
+      },
+    [webinar],
+  );
+  const byline = details && knowsLocalTime ? webinarByline(details) : "";
+
   if (isOpen) {
     if (!isAttendeeReady && (!isGuestNameReady || isAuthSessionPending)) {
-      return null;
+      return <WebinarCardLoading />;
     }
     if (!isAttendeeReady && needsAttendeeName) {
       return (
-        <PageShell>
-          <StatusCard>
-            <p className="text-[11.5px] font-semibold uppercase tracking-[0.07em] text-[#fafafa]/40">
-              Live webinar
-            </p>
-            <h1
-              className="mt-3 text-[22px] leading-tight text-[#fafafa]"
-              style={{ fontFamily: "'PolySans Bulky Wide', sans-serif" }}
-            >
-              {webinar?.title ?? "Join the audience"}
-            </h1>
-            <p className="mt-2 text-[13.5px] leading-snug text-[#fafafa]/55">
-              Add your name so the host knows who&apos;s asking when you join
-              the Q&amp;A.
-            </p>
+        <WebinarPage>
+          <WebinarCard title={webinar?.title ?? "Join the webinar"} byline={byline}>
             <form
-              className="mt-7 flex flex-col gap-2.5"
+              className="mt-8 flex flex-col gap-2.5"
               onSubmit={(event) => {
                 event.preventDefault();
                 handleSubmitAttendeeName();
@@ -263,23 +225,23 @@ export default function WebinarLandingClient({
                   )
                 }
                 placeholder="Your name"
+                aria-label="Your name"
                 autoFocus
                 data-testid="webinar-attendee-name"
-                className="h-12 w-full rounded-xl border border-white/10 bg-white/[0.04] px-4 text-[15px] text-[#fafafa] outline-none placeholder:text-[#fafafa]/35 focus:border-[#F95F4A]/50"
+                className={CARD_FIELD}
               />
               <button
                 type="submit"
                 disabled={!nameDraft.trim()}
                 data-testid="webinar-attendee-name-submit"
-                className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#F95F4A] text-[15px] font-medium text-white transition-[filter] duration-150 enabled:hover:brightness-[1.05] disabled:opacity-40"
+                className={CARD_PRIMARY}
               >
-                Start watching
-                <ArrowRight className="h-4 w-4" />
+                Join
               </button>
               <TermsLine action="joining" />
             </form>
-          </StatusCard>
-        </PageShell>
+          </WebinarCard>
+        </WebinarPage>
       );
     }
     return (
@@ -291,7 +253,7 @@ export default function WebinarLandingClient({
         joinMode="webinar_attendee"
         autoJoinOnMount={true}
         hideJoinUI={true}
-        webinarTitle={webinar?.title}
+        webinar={details}
       />
     );
   }
@@ -299,114 +261,75 @@ export default function WebinarLandingClient({
   if (!webinar) return null;
 
   if (webinar.status === "ended" || webinar.status === "cancelled") {
-    const ended = webinar.status === "ended";
+    const hasEnded = webinar.status === "ended";
     return (
-      <PageShell>
-        <StatusCard>
-          <p className="text-[11.5px] font-semibold uppercase tracking-[0.07em] text-[#fafafa]/40">
-            {ended ? "Webinar ended" : "Webinar cancelled"}
-          </p>
-          <h1
-            className="mt-3 text-[22px] leading-tight text-[#fafafa]"
-            style={{ fontFamily: "'PolySans Bulky Wide', sans-serif" }}
-          >
-            {webinar.title}
-          </h1>
-          <p className="mt-2 text-[13.5px] leading-snug text-[#fafafa]/55">
-            {ended
-              ? "Reach out to the organizer for a replay or about future sessions."
-              : "The organizer cancelled this session. Reach out to them for an update."}
-          </p>
-        </StatusCard>
-      </PageShell>
+      <WebinarPage>
+        <WebinarCard
+          title={webinar.title}
+          byline={byline}
+          headline={hasEnded ? "Ended" : "Cancelled"}
+          note={
+            hasEnded
+              ? askForRecording(webinar.hostName)
+              : `Ask ${webinar.hostName || "the host"} for an update.`
+          }
+        >
+          <WebinarActions>
+            <a href="/" className={CARD_GHOST}>
+              Home
+            </a>
+          </WebinarActions>
+        </WebinarCard>
+      </WebinarPage>
     );
   }
 
-  const msToStart = webinar.scheduledStartAt - now;
-  const earlyEntryWindowMs = (webinar.earlyEntryMinutes ?? 0) * 60 * 1000;
-  const msToLobby = webinar.scheduledStartAt - earlyEntryWindowMs - now;
-  const countdown = formatCountdown(msToStart);
-  const sharePath = buildWebinarPath({ slug: webinar.linkSlug, clientId });
-  const shareOrigin = webOrigin(webinar.webinarLink);
-  const shareUrl = sharePath && shareOrigin ? `${shareOrigin}${sharePath}` : null;
-
-  const handleCopy = (): void => {
-    if (!shareUrl || typeof navigator === "undefined" || !navigator.clipboard) return;
-    void navigator.clipboard.writeText(shareUrl).then(() => {
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
-    });
-  };
-
   return (
-    <PageShell>
-      <StatusCard>
-        <p className="text-[11.5px] font-semibold uppercase tracking-[0.07em] text-[#fafafa]/40">
-          You&apos;re a little early
-        </p>
-        <h1
-          className="mt-3 text-[22px] leading-tight text-[#fafafa]"
-          style={{ fontFamily: "'PolySans Bulky Wide', sans-serif" }}
-        >
-          {webinar.title}
-        </h1>
-        <p className="mt-2 text-[13.5px] text-[#fafafa]/55">
-          Hosted by{" "}
-          <span className="text-[#fafafa]">
-            {webinar.hostName || "the organizer"}
-          </span>
-          {" · "}
-          {formatStartString(webinar.scheduledStartAt)}
-        </p>
-
-        <div className="mt-8">
-          <p
-            className="text-[44px] leading-none tabular-nums text-[#fafafa] sm:text-[52px]"
-            style={{ fontFamily: "'PolySans Bulky Wide', sans-serif" }}
-          >
-            {countdown.primary}
-          </p>
-          <p className="mt-2 text-[13.5px] text-[#fafafa]/55">{countdown.suffix}</p>
-          {webinar.earlyEntryMinutes > 0 && msToLobby > 0 ? (
-            <p className="mt-2 text-[12.5px] text-[#fafafa]/45">
-              The lobby opens {webinar.earlyEntryMinutes} minutes before we start.
-            </p>
-          ) : null}
-        </div>
-
+    <WebinarPage>
+      <WebinarCard
+        title={webinar.title}
+        byline={byline}
+        headline={knowsLocalTime ? webinarCountdown(webinar.scheduledStartAt - now) : ""}
+        isCountdown
+        note="until it starts"
+      >
         {webinar.description ? (
-          <p className="mt-8 text-left text-[13.5px] leading-relaxed text-[#fafafa]/55 whitespace-pre-line">
+          <p className="mt-8 whitespace-pre-line text-left text-[13.5px] leading-relaxed text-[#fafafa]/55 [overflow-wrap:anywhere]">
             {webinar.description}
           </p>
         ) : null}
-
-        <div className="mt-8 flex flex-col gap-2.5">
+        <WebinarActions>
           {shareUrl ? (
             <a
               href={buildGoogleCalendarUrl(webinar, shareUrl)}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#F95F4A] text-[15px] font-medium text-white transition-[filter] duration-150 hover:brightness-[1.05]"
+              className={CARD_PRIMARY}
             >
-              <CalendarPlus className="h-4 w-4" />
               Add to calendar
             </a>
           ) : null}
           <button
             type="button"
-            onClick={handleCopy}
+            onClick={() => void linkCopy.copy()}
             disabled={!shareUrl}
-            className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] text-[15px] font-medium text-[#fafafa] transition-colors duration-150 enabled:hover:bg-white/[0.08] disabled:opacity-40"
+            className={CARD_GHOST}
           >
-            {copied ? (
-              <Check className="h-4 w-4 text-[#F95F4A]" />
-            ) : (
-              <Copy className="h-4 w-4" />
-            )}
-            {copied ? "Link copied" : "Copy the link"}
+            {linkCopy.status === "copied"
+              ? "Link copied"
+              : linkCopy.status === "failed"
+                ? "Couldn't copy"
+                : "Copy link"}
           </button>
-        </div>
-      </StatusCard>
-    </PageShell>
+        </WebinarActions>
+        <p role="status" className="sr-only">
+          {linkCopy.status === "copied"
+            ? "Link copied"
+            : linkCopy.status === "failed"
+              ? "Couldn't copy link"
+              : ""}
+        </p>
+      </WebinarCard>
+    </WebinarPage>
   );
 }

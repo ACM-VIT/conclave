@@ -953,7 +953,7 @@ struct SendChatResponse: Codable {
     let message: ChatMessageNotification?
 }
 
-struct ProducerInfo: Codable {
+struct ProducerInfo: Codable, Equatable {
     let producerId: String
     let producerUserId: String
     let kind: String
@@ -2359,11 +2359,30 @@ struct IceCandidate: Codable {
     let foundation: String
     let priority: UInt32
     let ip: String
-    let address: String?
+    let address: String
     let `protocol`: String
     let port: UInt16
     let type: String
     let tcpType: String?
+
+    enum CodingKeys: String, CodingKey {
+        case foundation, priority, ip, address, `protocol`, port, type, tcpType
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        foundation = try container.decode(String.self, forKey: .foundation)
+        priority = try container.decode(UInt32.self, forKey: .priority)
+        let sentIp = try container.decodeIfPresent(String.self, forKey: .ip)
+        let sentAddress = try container.decodeIfPresent(String.self, forKey: .address)
+        let host = try sentAddress ?? sentIp ?? container.decode(String.self, forKey: .address)
+        ip = sentIp ?? host
+        address = host
+        `protocol` = try container.decode(String.self, forKey: .protocol)
+        port = try container.decode(UInt16.self, forKey: .port)
+        type = try container.decode(String.self, forKey: .type)
+        tcpType = try container.decodeIfPresent(String.self, forKey: .tcpType)
+    }
 }
 
 struct DtlsParameters: Codable {
