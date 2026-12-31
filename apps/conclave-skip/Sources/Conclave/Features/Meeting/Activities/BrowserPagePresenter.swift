@@ -149,6 +149,7 @@ final class BrowserPagePresenter {
 
     func reset() {
         inputs = BrowserPageInputs.none
+        isFloating = false
         startOver()
         settle()
     }

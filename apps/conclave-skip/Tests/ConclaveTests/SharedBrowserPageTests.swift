@@ -275,6 +275,19 @@ struct SharedBrowserPageTests {
         rig.clock.finish()
     }
 
+    @Test func aPageThatFloatedInTheLastCallIsNotWatchedUnseenInTheNext() async {
+        let rig = Rig()
+        rig.page.apply(inputs())
+        rig.page.setFloating(true)
+        rig.page.setOnScreen(false)
+        #expect(await rig.clock.pass(SharedBrowserTimeouts.keepWatchingMillis))
+        rig.page.reset()
+        let watches = rig.watches()
+        rig.page.apply(inputs())
+        #expect(rig.watches() == watches)
+        rig.clock.finish()
+    }
+
     @Test func aPageThatReloadsUnseenIsGivenUpOnlyWhenSomebodyWaitsForIt() async {
         let rig = Rig()
         rig.page.apply(inputs())
