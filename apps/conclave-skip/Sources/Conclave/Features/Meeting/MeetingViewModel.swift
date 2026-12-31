@@ -7118,7 +7118,7 @@ final class MeetingViewModel {
                 if syncTick >= syncInterval {
                     syncTick = 0
                     await self.reassertLocalAudioPublishingIfNeeded(context: pollContext)
-                    await self.reassertLocalVideoPublishingIfNeeded(context: pollContext)
+                    if !self.isVideoHeldByCameraPause { await self.reassertLocalVideoPublishingIfNeeded(context: pollContext) }
                     await self.syncProducers(context: pollContext)
                 }
             }
@@ -7251,6 +7251,14 @@ final class MeetingViewModel {
         state.isMuted = true
         syncCallPresenceState()
         reportMediaFailure(error, kind: .microphone)
+    }
+
+    private var isVideoHeldByCameraPause: Bool {
+        #if os(iOS) && !SKIP
+        return state.isLocalCameraPaused
+        #else
+        return false
+        #endif
     }
 
     private func reassertLocalVideoPublishingIfNeeded(context: SocketEventContext? = nil) async {
@@ -11794,8 +11802,8 @@ final class MeetingViewModel {
 
     private func applyRemoteConsumerBandwidthPolicy() async {
         guard state.connectionState == .joined else { return }
-        let stashed = isPipStashed
         let isReturning = isPipReturning
+        let stashed = isPipStashed && !isReturning
         await webRTCClient.applyRemoteConsumerBandwidthPolicy(
             focusedUserIds: stashed ? Set<String>() : remoteFocusedConsumerUserIds(),
             visibleUserIds: stashed ? Set<String>() : remoteVisibleConsumerUserIds(),
