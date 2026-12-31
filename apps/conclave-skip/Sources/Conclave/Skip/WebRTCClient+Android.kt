@@ -5499,7 +5499,9 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         lastAppliedAudioRouteSignature = result.signature
         val isStart = isCallAudioModeActive && !isCallAudioStartReported
         if (isStart) isCallAudioStartReported = true
-        if (isNewReading || isStart || pendingRouteChangeReason != null) reportPendingRouteChange()
+        if (isNewReading || isRouteChanged || isRouteAnnouncementPending || isStart || pendingRouteChangeReason != null) {
+            reportPendingRouteChange()
+        }
         if (isStart) routeOwner.callAudioDidStart()
         if (isRouteChanged && !isStart) restartLocalAudioTrack("audio route change")
         if (isRouteAnnouncementPending || (isRouteChanged && !isStart)) {

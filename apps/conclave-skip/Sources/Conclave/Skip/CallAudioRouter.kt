@@ -249,15 +249,20 @@ internal class CallAudioRouter(
         if (CallRouteDevices.isSame(fallback, target)) return true
         if (!CallRouteDevices.isSame(reading.current, fallback)) {
             AudioRouteOwnerBridge.noteSetCommunicationDevice()
-            if (!send(fallback)) manager.clearCommunicationDevice()
+            if (!send(fallback)) send(null)
         }
         return true
     }
 
     private fun send(target: AudioDeviceInfo?): Boolean {
-        if (target != null) return manager.setCommunicationDevice(target)
-        manager.clearCommunicationDevice()
-        return true
+        return try {
+            if (target != null) return manager.setCommunicationDevice(target)
+            manager.clearCommunicationDevice()
+            true
+        } catch (error: Throwable) {
+            debugLog("[WebRTC] Failed to set communication device: ${error}")
+            false
+        }
     }
 
     private fun landed(ask: Ask, now: Long) {
