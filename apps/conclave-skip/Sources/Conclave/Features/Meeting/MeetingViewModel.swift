@@ -10290,6 +10290,9 @@ final class MeetingViewModel {
             state.isResumingFromBackground = false
             return
         }
+        #if SKIP
+        webRTCClient.retryPausedCamera()
+        #endif
         guard refresh == .full else {
             if refresh == .light {
                 runLightForegroundRefresh()
