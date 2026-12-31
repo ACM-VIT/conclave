@@ -5307,11 +5307,7 @@ final class WebRTCClient: NSObject, ObservableObject {
     private var previousReceiveConnectionLossSample: (packetsLost: Double, packetsReceived: Double)?
     private var previousReceiveMediaCounterSample: MediaCounterSample?
 
-    func sampleConnectionQuality() -> ConnectionQuality {
-        sampleConnectionQualitySample().overallQuality
-    }
-
-    func sampleConnectionQualitySample() -> ConnectionQualitySample {
+    func sampleConnectionQualitySample() async -> ConnectionQualitySample {
         var publish = DirectionConnectionStats()
         var receive = DirectionConnectionStats()
         var hasPublishStats = false
@@ -6296,7 +6292,7 @@ extension WebRTCClient {
         return CameraCaptureCapability(maxHeight: Int(maxHeight), maxFrameRate: Int(maxFrameRate))
     }
 
-    func sampleConnectionStatsCounters() -> ConnectionStatsCounters? {
+    func sampleConnectionStatsCounters() async -> ConnectionStatsCounters? {
         var send: [[String: Any]] = []
         var receive: [[String: Any]] = []
         if let sendTransport, !sendTransport.closed {

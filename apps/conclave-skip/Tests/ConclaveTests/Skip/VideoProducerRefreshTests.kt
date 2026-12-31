@@ -166,6 +166,7 @@ class VideoProducerRefreshTests {
         val app = org.robolectric.RuntimeEnvironment.getApplication()
         skip.foundation.ProcessInfo.launch(app)
         val media = unsafe.allocateInstance(WebRTCClient::class.java) as WebRTCClient
+        useQuietCallAudio(media)
         val lane = SendTransportLane("TestVideoLane")
         val old = (unsafe.allocateInstance(FakeProducer::class.java) as FakeProducer).also { it.fakeId = "$kind-1" }
         val transport = unsafe.allocateInstance(RecordingSendTransport::class.java) as RecordingSendTransport

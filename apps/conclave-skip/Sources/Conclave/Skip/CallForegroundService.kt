@@ -8,9 +8,15 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import androidx.core.app.NotificationManagerCompat
+import java.util.concurrent.Executor
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 internal enum class CallServiceForegroundCommand { START_FOREGROUND, NOTIFY_ONLY }
 
@@ -52,12 +58,41 @@ class CallForegroundService : Service() {
         const val EXTRA_FIXTURE = "conclave.systemFixture"
 
         @Volatile
-        var isRunning: Boolean = false
-            private set
+        private var running: CallForegroundService? = null
+
+        val isRunning: Boolean
+            get() = running != null
 
         @Volatile
         internal var lastModel: CallNotificationModel? = null
+
+        internal fun updateRunning(model: CallNotificationModel, fixtureOnly: Boolean): Boolean {
+            val service = running ?: return false
+            service.mainHandler.post { if (running === service) service.show(model, fixtureOnly, forced = false) }
+            return true
+        }
+
+        internal var notificationLane: Executor =
+            ThreadPoolExecutor(1, 1, 10, TimeUnit.SECONDS, LinkedBlockingQueue()) { work ->
+                Thread(work, "ConclaveCallNotification").apply { isDaemon = true }
+            }.apply { allowCoreThreadTimeOut(true) }
+
+        private val ongoing = OngoingNotification<Content>(
+            background = { work -> notificationLane.execute(work) },
+            post = { content, isNewest -> content.service.postNotification(content, isNewest) },
+            cancel = { content ->
+                content.service.getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID)
+            },
+        )
     }
+
+    private class Content(
+        val service: CallForegroundService,
+        val model: CallNotificationModel?,
+        val hostsProjection: Boolean,
+    )
+
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     private var model: CallNotificationModel? = null
     private var fixtureOnly = false
@@ -83,22 +118,12 @@ class CallForegroundService : Service() {
                 return if (isRunning) START_STICKY else START_NOT_STICKY
             }
             ACTION_UPDATE, ACTION_START -> {
-                model = CallNotificationModel.fromIntent(intent) ?: model ?: lastModel
-                fixtureOnly = intent.getBooleanExtra(EXTRA_FIXTURE, false)
-                try {
-                    ensureCallWakeLock()
-                    startOrUpdateForeground(forced = intent.action == ACTION_START, userInitiated = false)
-                } catch (t: Throwable) {
-
-                    debugLog("[Call] Failed to start or update the foreground call service: ${t}")
-                    CallActionDispatcher.reportSurface(CallSurfaceStatus.refused)
-                    if (!isRunning) {
-                        releaseCallWakeLock()
-                        stopSelf()
-                        return START_NOT_STICKY
-                    }
-                }
-                return START_STICKY
+                val next = CallNotificationModel.fromIntent(intent) ?: model ?: lastModel
+                show(next, intent.getBooleanExtra(EXTRA_FIXTURE, false), forced = intent.action == ACTION_START)
+                if (isRunning) return START_STICKY
+                releaseCallWakeLock()
+                stopSelf()
+                return START_NOT_STICKY
             }
             else -> {
                 if (PipController.isInCall && lastModel != null) {
@@ -115,6 +140,18 @@ class CallForegroundService : Service() {
                 }
                 return START_NOT_STICKY
             }
+        }
+    }
+
+    private fun show(next: CallNotificationModel?, fixture: Boolean, forced: Boolean) {
+        model = next
+        fixtureOnly = fixture
+        try {
+            ensureCallWakeLock()
+            startOrUpdateForeground(forced = forced, userInitiated = false)
+        } catch (t: Throwable) {
+            debugLog("[Call] Failed to start or update the foreground call service: ${t}")
+            CallActionDispatcher.reportSurface(CallSurfaceStatus.refused)
         }
     }
 
@@ -135,15 +172,17 @@ class CallForegroundService : Service() {
     override fun onDestroy() {
         endProjectionHosting()
         releaseCallWakeLock()
-        isRunning = false
+        ongoing.end { it.service === this }
+        if (running === this) running = null
         super.onDestroy()
     }
 
     private fun stopCallService() {
         endProjectionHosting()
         releaseCallWakeLock()
+        ongoing.end { it.service === this }
         stopForegroundCompat()
-        isRunning = false
+        running = null
         heldTypeMask = 0
         isForegroundHeld = false
         isFixtureOnly = false
@@ -205,7 +244,7 @@ class CallForegroundService : Service() {
             startOrUpdateForeground(forced = false, userInitiated = userInitiated)
         } catch (t: Throwable) {
             ScreenShareAndroidLog.warn("dropRefused", t)
-            postNotification(buildNotification(model, hostsProjection = false))
+            ongoing.update(Content(this, model, hostsProjection = false))
         }
     }
 
@@ -215,13 +254,28 @@ class CallForegroundService : Service() {
         }
     }
 
-    private fun postNotification(notification: Notification) {
-        if (Build.VERSION.SDK_INT >= 33 && !isGranted(android.Manifest.permission.POST_NOTIFICATIONS)) return
+    private fun postNotification(content: Content, isNewest: () -> Boolean) {
         try {
-            getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, notification)
-        } catch (t: SecurityException) {
+            val channel = ensureChannel()
+            val notification = buildNotification(content.model, content.hostsProjection, channel)
+            if (!isNewest()) return
+            if (Build.VERSION.SDK_INT < 33 || isGranted(android.Manifest.permission.POST_NOTIFICATIONS)) {
+                getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, notification)
+            }
+            val status = surfaceStatus(channel)
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                CallActionDispatcher.reportSurface(status)
+            } else {
+                mainHandler.post { if (running === this) CallActionDispatcher.reportSurface(status) }
+            }
+        } catch (t: Throwable) {
             debugLog("[Call] Failed to post the call notification: ${t}")
         }
+    }
+
+    private fun surfaceStatus(channel: CallChannelResult): CallSurfaceStatus {
+        val notificationsEnabled = NotificationManagerCompat.from(this).areNotificationsEnabled()
+        return if (channel.blocked || !notificationsEnabled) CallSurfaceStatus.blocked else CallSurfaceStatus.active
     }
 
     private fun ensureChannel(): CallChannelResult {
@@ -229,7 +283,7 @@ class CallForegroundService : Service() {
         return CallChannelSetup.ensure(NotificationManagerChannelStore(manager), Build.VERSION.SDK_INT, ContextResourceResolver(this))
     }
 
-    private fun buildNotification(current: CallNotificationModel?, hostsProjection: Boolean, channel: CallChannelResult = ensureChannel()): Notification =
+    private fun buildNotification(current: CallNotificationModel?, hostsProjection: Boolean, channel: CallChannelResult): Notification =
         CallNotificationBuilder.build(
             this,
             channel.channelId,
@@ -241,8 +295,7 @@ class CallForegroundService : Service() {
     private fun startOrUpdateForeground(forced: Boolean, userInitiated: Boolean) {
         val current = model
         val hostsProjection = !fixtureOnly && ScreenCaptureManager.callServiceHostsProjection()
-        val channel = ensureChannel()
-        val notification = buildNotification(current, hostsProjection, channel)
+        val content = Content(this, current, hostsProjection)
         val wanted = CallServiceTypes.mask(
             Build.VERSION.SDK_INT, fixtureOnly, isGranted(android.Manifest.permission.RECORD_AUDIO),
             isGranted(android.Manifest.permission.CAMERA), current?.isCameraOn == true, hostsProjection,
@@ -252,6 +305,9 @@ class CallForegroundService : Service() {
             CallNotificationBridge.startGate.appActive, userInitiated,
         )) {
             CallServiceForegroundCommand.START_FOREGROUND -> {
+                val channel = ensureChannel()
+                val notification = buildNotification(current, hostsProjection, channel)
+                ongoing.shownElsewhere(content)
                 if (Build.VERSION.SDK_INT >= 29 && wanted != 0) {
                     startForeground(NOTIFICATION_ID, notification, wanted)
                 } else {
@@ -259,18 +315,16 @@ class CallForegroundService : Service() {
                 }
                 heldTypeMask = wanted
                 isForegroundHeld = true
+                CallActionDispatcher.reportSurface(surfaceStatus(channel))
             }
-            CallServiceForegroundCommand.NOTIFY_ONLY -> postNotification(notification)
+            CallServiceForegroundCommand.NOTIFY_ONLY -> ongoing.update(content)
         }
-        isRunning = true
+        running = this
         isFixtureOnly = fixtureOnly
         lastModel = current
         val microphone = Build.VERSION.SDK_INT >= 29 && (heldTypeMask and ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE) != 0
         val camera = Build.VERSION.SDK_INT >= 29 && (heldTypeMask and ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA) != 0
         CallActionDispatcher.reportForegroundServiceTypes(microphone = microphone, camera = camera)
-        val notificationsEnabled = NotificationManagerCompat.from(this).areNotificationsEnabled()
-        val status = if (channel.blocked || !notificationsEnabled) CallSurfaceStatus.blocked else CallSurfaceStatus.active
-        CallActionDispatcher.reportSurface(status)
     }
 
     private fun placeholderModel(): CallNotificationModel = CallNotificationModel(

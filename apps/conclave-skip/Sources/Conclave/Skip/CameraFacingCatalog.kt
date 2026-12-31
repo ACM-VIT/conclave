@@ -82,8 +82,12 @@ internal class CameraFacingCatalog(
     }
 
     companion object {
-        fun enumerator(context: Context): CameraEnumerator =
-            if (Camera2Enumerator.isSupported(context)) Camera2Enumerator(context) else Camera1Enumerator(true)
+        @Volatile internal var usesCamera2: Boolean? = null
+
+        fun enumerator(context: Context): CameraEnumerator {
+            val isCamera2 = usesCamera2 ?: Camera2Enumerator.isSupported(context).also { usesCamera2 = it }
+            return if (isCamera2) Camera2Enumerator(context) else Camera1Enumerator(true)
+        }
 
         fun system(context: Context): CameraFacingCatalog {
             val appContext = context.applicationContext ?: context

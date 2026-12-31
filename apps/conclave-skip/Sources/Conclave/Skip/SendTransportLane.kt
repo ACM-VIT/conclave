@@ -43,6 +43,11 @@ internal class SendTransportLane(threadName: String) {
         }
     }
 
+    suspend fun <T> sample(operation: () -> T): T? {
+        if (isRetired) return null
+        return withContext(dispatcher) { operation() }
+    }
+
     fun post(operation: () -> Unit) {
         if (isRetired) return
         pending.incrementAndGet()

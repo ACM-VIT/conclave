@@ -129,6 +129,7 @@ class MicrophoneReplacementRecoveryTests {
 
     private fun liveCall(): Call {
         val media = unsafe.allocateInstance(WebRTCClient::class.java) as WebRTCClient
+        useQuietCallAudio(media)
         val old = unsafe.allocateInstance(FakeProducer::class.java) as FakeProducer
         old.fakeId = "mic-1"
         val track = unsafe.allocateInstance(FakeTrack::class.java) as FakeTrack

@@ -1,5 +1,10 @@
 package conclave.module
 
+import android.content.Context
+import android.content.ContextWrapper
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -7,7 +12,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowCameraCharacteristics
+import org.webrtc.Camera1Enumerator
+import org.webrtc.Camera2Enumerator
 
 @RunWith(RobolectricTestRunner::class)
 @Config(manifest = Config.NONE, sdk = [28])
@@ -148,5 +158,48 @@ class CameraFacingCatalogBridgeTests {
         assertEquals(frontOnly, h.catalog.snapshotOrProbe())
         assertEquals(1, h.probes)
         assertTrue(h.queued.isEmpty())
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(manifest = Config.NONE, sdk = [28])
+class CameraSystemChoiceTests {
+    private class AskedContext(base: Context) : ContextWrapper(base) {
+        var asks = 0
+
+        override fun getSystemService(name: String): Any? {
+            if (name == CAMERA_SERVICE) asks += 1
+            return super.getSystemService(name)
+        }
+    }
+
+    private val context = AskedContext(RuntimeEnvironment.getApplication())
+
+    private fun phoneWithCamera(level: Int) {
+        val camera = ShadowCameraCharacteristics.newCameraCharacteristics()
+        shadowOf(camera).set(CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL, level)
+        shadowOf(RuntimeEnvironment.getApplication().getSystemService(CameraManager::class.java)).addCamera("0", camera)
+        CameraFacingCatalog.usesCamera2 = null
+    }
+
+    @After fun forgetTheAnswer() {
+        CameraFacingCatalog.usesCamera2 = null
+    }
+
+    @Test fun aPhoneWithoutTheNewCameraSystemIsAskedOnce() {
+        phoneWithCamera(CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_LEGACY)
+
+        repeat(4) { assertTrue(CameraFacingCatalog.enumerator(context) is Camera1Enumerator) }
+
+        assertEquals(1, context.asks)
+    }
+
+    @Test fun aPhoneWithTheNewCameraSystemIsAskedOnce() {
+        phoneWithCamera(CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL_FULL)
+        val made = 4
+
+        repeat(made) { assertTrue(CameraFacingCatalog.enumerator(context) is Camera2Enumerator) }
+
+        assertEquals(1, context.asks - made)
     }
 }

@@ -1551,7 +1551,9 @@ final class MeetingViewModel {
                 }
                 self.networkQualityHint = quality
                 guard self.state.connectionState == .joined else { return }
-                let sample = self.webRTCClient.sampleConnectionQualitySample()
+                let context = self.currentSocketEventContext()
+                let sample = await self.webRTCClient.sampleConnectionQualitySample()
+                guard self.isCurrentSocketEvent(context), self.state.connectionState == .joined else { return }
                 self.applyConnectionQualitySample(sample)
                 self.applyAdaptiveVideoQuality(self.publishConnectionQuality)
                 await self.applyRemoteConsumerBandwidthPolicy()
@@ -7102,7 +7104,8 @@ final class MeetingViewModel {
                 qualityTick += 1
                 if qualityTick >= freezeInterval {
                     qualityTick = 0
-                    let sample = self.webRTCClient.sampleConnectionQualitySample()
+                    let sample = await self.webRTCClient.sampleConnectionQualitySample()
+                    guard !Task.isCancelled, self.isCurrentSocketEvent(pollContext) else { return }
                     self.applyConnectionQualitySample(sample)
                     self.applyAdaptiveVideoQuality(self.publishConnectionQuality)
                     await self.applyRemoteConsumerBandwidthPolicy()
@@ -10274,6 +10277,9 @@ final class MeetingViewModel {
             state.isResumingFromBackground = false
             return
         }
+        #if SKIP
+        webRTCClient.retryPausedCamera()
+        #endif
         guard refresh == .full else {
             if refresh == .light {
                 runLightForegroundRefresh()
@@ -12984,7 +12990,7 @@ final class MeetingViewModel {
         }
 
         settings.stats.source = { [weak self] in
-            self?.webRTCClient.sampleConnectionStatsCounters()
+            await self?.webRTCClient.sampleConnectionStatsCounters()
         }
         settings.onCommand = { [weak self] command in
             self?.performSettingsCommand(command)
