@@ -132,6 +132,9 @@
             android:name="conclave.module.CallActionReceiver"
             android:exported="false" />
         <receiver
+            android:name="skip.ui.NotificationAlarmReceiver"
+            tools:node="remove" />
+        <receiver
             android:name="skip.ui.NotificationTimeChangeReceiver"
             tools:node="remove" />
 

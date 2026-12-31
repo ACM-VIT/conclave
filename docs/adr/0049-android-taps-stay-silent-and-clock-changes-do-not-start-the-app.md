@@ -9,14 +9,16 @@ Since Compose 1.12 every clickable plays the system click sound when the phone's
 
 SkipUI 1.69 also declares `skip.ui.NotificationTimeChangeReceiver`. It starts the app on every time zone or clock change to set `UNUserNotificationCenter` calendar notifications again. The Android app schedules none.
 
+SkipUI 1.69.5 adds `skip.ui.NotificationAlarmReceiver`, which starts the app after a phone restart or an app update to set exact notification alarms again. The Android app sets none.
+
 ## Decision
 
-The app theme sets `android:soundEffectsEnabled` to `false`, and the app manifest removes the receiver.
+The app theme sets `android:soundEffectsEnabled` to `false`, and the app manifest removes both receivers.
 
 ## Consequences
 
 - Taps are silent in every window made from the app theme, including sheets and dialogs. Sounds the app plays itself are not affected.
-- If Android code starts to schedule calendar notifications through `UNUserNotificationCenter`, the receiver must come back.
+- If Android code starts to schedule calendar notifications through `UNUserNotificationCenter`, the time change receiver must come back. If it starts to use exact alarms, the alarm receiver must.
 
 ## Alternatives considered
 
@@ -26,4 +28,4 @@ The app theme sets `android:soundEffectsEnabled` to `false`, and the app manifes
 ## Code
 
 - `apps/conclave-skip/Android/app/src/main/res/values/themes.xml`: `Base.Theme.Conclave`
-- `apps/conclave-skip/Android/app/src/main/AndroidManifest.xml`: `skip.ui.NotificationTimeChangeReceiver`
+- `apps/conclave-skip/Android/app/src/main/AndroidManifest.xml`: `skip.ui.NotificationAlarmReceiver`, `skip.ui.NotificationTimeChangeReceiver`
