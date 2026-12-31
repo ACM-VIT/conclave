@@ -169,15 +169,17 @@ private fun ParticipantTile(
     val chromeVisibility = LocalStageChromeVisibility.current
     val viewport = LocalStageViewport.current ?: stage.viewport
     val tileInsets = StageViewportPolicy.tileInsets(kind = kind, role = role, viewport = viewport)
-    val stripHides = role == StageSlotRole.rail
+    val stripHides = !bare && role == StageSlotRole.rail
         && ShareZoomPolicy.railHidesWithChrome(kind = kind, role = role, isCompactHeight = StageLayoutPolicy.isCompactHeight(viewport))
     val stripHidden = stripHides && (chromeVisibility?.state?.isHidden ?: false)
     val reduceMotion = rememberReduceMotion()
     val stripAlpha = animateFloatAsState(if (stripHidden) 0f else 1f,
         if (reduceMotion || !stripHides) snap<Float>() else ConclaveMotion.chromeFade<Float>(), label = "stage.strip")
 
-    val backing = StageVideoBackingPolicy.backing(role = role, hasRail = StageVideoBackingPolicy.hasRail(stage.layout.slots),
+    val stageBacking = StageVideoBackingPolicy.backing(role = role, hasRail = StageVideoBackingPolicy.hasRail(stage.layout.slots),
         fadesWithChrome = stripHides || stripAlpha.value < 1f)
+    val keptBacking = remember { KeptVideoBacking() }
+    val backing = keptBacking.backing(stageBacking, isFloating = bare)
     val backedRadius = if (bare) 0f else with(LocalDensity.current) { stageCornerRadius(role).toPx() }
 
     val drag = remember { SelfViewDragState() }
