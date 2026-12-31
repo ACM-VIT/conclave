@@ -1559,8 +1559,9 @@ export function useMeetMedia({
 
   const stopOwnTrack = useCallback(
     (track: MediaStreamTrack, generation: number) => {
-      if (wasReturnedSince(getNoiseCancellationSourceTrack(track) ?? track, generation)) return;
+      if (wasReturnedSince(getNoiseCancellationSourceTrack(track) ?? track, generation)) return false;
       stopLocalTrack(track);
+      return true;
     },
     [stopLocalTrack],
   );
@@ -3695,7 +3696,7 @@ export function useMeetMedia({
       if (!createdTrack) return;
       const track = createdTrack;
       createdTrack = null;
-      stopOwnTrack(track, claim.generation);
+      if (!stopOwnTrack(track, claim.generation)) return;
       const currentStream = localStreamRef.current;
       if (currentStream?.getTracks().includes(track)) {
         commitLocalStream(
@@ -3955,7 +3956,10 @@ export function useMeetMedia({
     const removeCreatedTrackFromLocalStream = () => {
       if (!createdTrack) return;
       const sourceTrack = getNoiseCancellationSourceTrack(createdTrack);
-      stopOwnTrack(createdTrack, claim.generation);
+      if (!stopOwnTrack(createdTrack, claim.generation)) {
+        createdTrack = null;
+        return;
+      }
       const currentStream = localStreamRef.current;
       const tracksToRemove = new Set(
         [createdTrack.id, sourceTrack?.id].filter(
@@ -4386,7 +4390,7 @@ export function useMeetMedia({
       if (!createdTrack) return;
       const track = createdTrack;
       createdTrack = null;
-      stopOwnTrack(track, claim.generation);
+      if (!stopOwnTrack(track, claim.generation)) return;
       const currentStream = localStreamRef.current;
       if (currentStream?.getTracks().includes(track)) {
         commitLocalStream(
@@ -5662,7 +5666,10 @@ export function useMeetMedia({
     };
     const removeCreatedTrackFromLocalStream = () => {
       if (!createdTrack) return;
-      stopOwnTrack(createdTrack, claim.generation);
+      if (!stopOwnTrack(createdTrack, claim.generation)) {
+        createdTrack = null;
+        return;
+      }
       const currentStream = localStreamRef.current;
       if (currentStream?.getTracks().includes(createdTrack)) {
         const remaining = currentStream
