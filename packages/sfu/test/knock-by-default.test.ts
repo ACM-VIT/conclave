@@ -30,12 +30,14 @@ import { controlPlaneStore, type ControlPlaneStore } from "../server/controlPlan
 import { seatOfAccount } from "./support/seat.js";
 import { installInviteeStoreProbes, observeInviteeStore } from "./controlPlaneInviteeProbes.js";
 import { ROOM_LEASE_UNCONFIRMED_ERROR } from "@conclave/meeting-core/host-commands";
+import { ASKED_TOO_OFTEN_ERROR } from "@conclave/meeting-core/waiting-room";
 import {
   isNonJoinToken,
   type SfuAuthPayload,
 } from "../server/socket/auth.js";
-import { createConnectionContext } from "../server/socket/context.js";
+import { createConnectionContext, setSocketContext } from "../server/socket/context.js";
 import { registerDisconnectHandlers } from "../server/socket/handlers/disconnectHandlers.js";
+import { registerDisplayNameHandlers } from "../server/socket/handlers/displayNameHandlers.js";
 import { registerJoinRoomHandler } from "../server/socket/handlers/joinRoom.js";
 import { createSfuState, type SfuState } from "../server/state.js";
 
@@ -1881,8 +1883,12 @@ describe("a meeting whose last participant leaves while someone is still knockin
     const reopened = await join(state, host);
     expect(knocksShownTo(reopened)).toEqual([first.userId, knocker.userId]);
     expect(await send(reopened.peer, decision, { userId: first.userId })).toEqual({ success: true });
-    expect(firstTab.peer.emit).toHaveBeenCalledWith(event, { roomId: "abc-mnop-xyz" });
-    expect(lastTab.peer.emit).toHaveBeenCalledWith(event, { roomId: "abc-mnop-xyz" });
+    for (const tab of [firstTab, lastTab]) {
+      expect(tab.peer.emit).toHaveBeenCalledWith(
+        event,
+        expect.objectContaining({ roomId: "abc-mnop-xyz" }),
+      );
+    }
     expect(middleTab.peer.emit).not.toHaveBeenCalledWith(event, expect.anything());
     expect(otherTab.peer.emit).not.toHaveBeenCalledWith(event, expect.anything());
     if (decision === "admitUser") {
@@ -2794,5 +2800,113 @@ describe("account privacy across admission and recovery", () => {
     expect((await join(recovered, { ...account, sessionId: "third" })).response.error).toContain("not allowed");
     expect(await send(back.peer, "admin:unblockUsers", { userKeys: [row.userId] })).toMatchObject({ success: true });
     expect((await join(recovered, account)).status).toBe("waiting");
+  });
+});
+
+describe("what someone waiting is told about the host", () => {
+  type Joined = Awaited<ReturnType<typeof join>>;
+  const samuel = { ...host, name: "Samuel" };
+  const amara = { ...second, name: "Amara" };
+  const told = (member: Joined, event = "waitingRoomStatus") =>
+    member.peer.emit.mock.calls.filter(([name]) => name === event).map(([, sent]) => sent as Record<string, unknown>);
+  const lastTold = (member: Joined) => told(member).at(-1);
+  const seatOf = (member: Joined) => member.context.currentClient!.id;
+  const admitted = async (state: SfuState, creator: Joined, user: SfuAuthPayload) => {
+    const asking = await join(state, user);
+    await send(creator.peer, "admitUser", { userId: user.userId });
+    expect((await askAgain(asking)).status).toBe("joined");
+    return asking;
+  };
+
+  it("is the name of the host who is in the meeting", async () => {
+    const state = makeState();
+    await join(state, samuel);
+    const knocking = await join(state, knocker);
+    expect(told(knocking)).toEqual([
+      expect.objectContaining({ roomId: "abc-mnop-xyz", hostPresent: true, hostName: "Samuel" }),
+    ]);
+    expect(Object.keys(lastTold(knocking)!).sort()).toEqual(["hostName", "hostPresent", "message", "roomId"]);
+  });
+
+  it.each([
+    ["an account without a name", { userId: "user-1", email: "samuel@example.com" }],
+    ["an account named by its email", { userId: "user-1", email: "samuel@example.com", name: "samuel@example.com" }],
+    ["a guest without a name", {}],
+  ])("is no name for %s", async (_case, who) => {
+    const state = makeState();
+    await join(state, { ...host, ...who });
+    const knocking = await join(state, knocker);
+    expect(lastTold(knocking)).toMatchObject({ hostPresent: true, hostName: null });
+    expect(JSON.stringify(knocking.peer.emit.mock.calls)).not.toMatch(/samuel|guest-host/i);
+  });
+
+  it("follows the host who renames, hands over and leaves", async () => {
+    const state = makeState();
+    const created = await join(state, samuel);
+    const cohost = await admitted(state, created, amara);
+    const knocking = await join(state, knocker);
+    registerDisplayNameHandlers(created.context);
+
+    await send(created.peer, "updateDisplayName", { displayName: "Sam" });
+    expect(lastTold(knocking)).toMatchObject({ hostPresent: true, hostName: "Sam" });
+    await send(created.peer, "admin:transferHost", { userId: seatOf(cohost) });
+    expect(lastTold(knocking)).toMatchObject({ hostPresent: true, hostName: "Amara" });
+
+    const heard = told(knocking).length;
+    await send(created.peer, "updateDisplayName", { displayName: "Samuel" });
+    expect(told(knocking)).toHaveLength(heard);
+  });
+
+  it("names whoever turned the request away", async () => {
+    const state = makeState();
+    const created = await join(state, samuel);
+    const cohost = await admitted(state, created, amara);
+    setSocketContext(cohost.peer.socket, cohost.context);
+    await send(created.peer, "promoteHost", { userId: seatOf(cohost) });
+    const knocking = await join(state, knocker);
+    await send(cohost.peer, "rejectUser", { userId: knocker.userId });
+    expect(told(knocking, "joinRejected")).toEqual([{ roomId: "abc-mnop-xyz", hostName: "Amara" }]);
+  });
+});
+
+describe("asking again after a host said no", () => {
+  const declined = async () => {
+    useTestClock();
+    const state = makeState();
+    const created = await join(state, host);
+    const ask = (user: SfuAuthPayload = knocker) => join(state, user);
+    const decline = (user = knocker) => send(created.peer, "rejectUser", { userId: user.userId });
+    expect((await ask()).status).toBe("waiting");
+    await decline();
+    return { state, created, ask, decline };
+  };
+
+  it("works three times, and then once every two minutes", async () => {
+    const { created, ask, decline } = await declined();
+    for (let again = 0; again < 3; again += 1) {
+      expect((await ask()).status).toBe("waiting");
+      await decline();
+    }
+    const knocks = created.peer.emit.mock.calls.filter(([event]) => event === "userRequestedJoin").length;
+    expect((await ask()).response).toEqual({ error: ASKED_TOO_OFTEN_ERROR });
+    expect(created.peer.emit.mock.calls.filter(([event]) => event === "userRequestedJoin")).toHaveLength(knocks);
+
+    vi.setSystemTime(Date.now() + 2 * MINUTE_MS);
+    expect((await ask()).status).toBe("waiting");
+    await decline();
+    expect((await ask()).response.error).toBe(ASKED_TOO_OFTEN_ERROR);
+  });
+
+  it("does not hold back anyone else, or someone the host lets in after all", async () => {
+    const { created, ask, decline } = await declined();
+    for (let again = 0; again < 3; again += 1) {
+      await ask();
+      await decline();
+    }
+    expect((await ask(second)).status).toBe("waiting");
+    vi.setSystemTime(Date.now() + 2 * MINUTE_MS);
+    await ask();
+    await send(created.peer, "admitUser", { userId: knocker.userId });
+    for (let back = 0; back < 5; back += 1) expect((await ask()).status).toBe("joined");
   });
 });

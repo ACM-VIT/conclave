@@ -1696,7 +1696,7 @@ describe("a guest who asks to be let in from more than one tab", () => {
     return rows;
   };
   const approved = ["joinApproved", { roomId: "room" }] as const;
-  const turnedAway = ["joinRejected", { roomId: "room" }] as const;
+  const turnedAway = ["joinRejected", { roomId: "room", hostName: null }] as const;
 
   it.each(otherTabs)("shows the hosts one request for %s", async (_label, otherTab) => {
     const { state, room, host } = await lockedRoom();
@@ -1816,7 +1816,7 @@ describe("a guest who asks to be let in from more than one tab", () => {
     expect(lobbyOnHostScreen(host)).toEqual([]);
     expect(room.pendingClients.size).toBe(0);
     for (const tab of [first, second, third]) {
-      expect(tab.peer.emit).toHaveBeenCalledWith(answerToTabs, { roomId: "room" });
+      expect(tab.peer.emit).toHaveBeenCalledWith(answerToTabs, expect.objectContaining({ roomId: "room" }));
     }
   });
 
@@ -1944,7 +1944,7 @@ describe("a host's answer to a guest whose tabs the room has not linked yet", ()
   type Joined = Awaited<ReturnType<typeof join>>;
   const waiting: unknown = expect.objectContaining({ status: "waiting" });
   const approved = ["joinApproved", { roomId: "room" }] as const;
-  const turnedAway = ["joinRejected", { roomId: "room" }] as const;
+  const turnedAway = ["joinRejected", { roomId: "room", hostName: null }] as const;
   const hostAsks = async (host: Joined, event: string, payload: unknown) => {
     const ack = vi.fn();
     await host.peer.handlers.get(event)!(...([payload, ack] as never[]));
@@ -2523,7 +2523,7 @@ describe("a guest that is a co-host under one pass and blocked under another", (
     expect(primary.peer.emit).toHaveBeenCalledWith("kicked", expect.objectContaining({ roomId: "room" }));
     expect(room.hostUserKey).toBeNull();
     expect(room.pendingClients.size).toBe(0);
-    expect(waitingTab.peer.emit).toHaveBeenCalledWith("joinRejected", { roomId: "room" });
+    expect(waitingTab.peer.emit).toHaveBeenCalledWith("joinRejected", { roomId: "room", hostName: null });
     expect(room.getClient(`${coHostTab.userId}#tab-7`)).toBe(coHost.context.currentClient);
   });
 
@@ -2973,7 +2973,7 @@ describe("a host action when the decision record is full of refusals (Astra)", (
       const viewer = await join(state, attendee, "launch");
       room.markWebinarDemotedUserKey(attendee.userId);
       expect(await ask(host.peer, "rejectUser", { userId: guestOf("knocks").userId })).toHaveBeenCalledWith({ success: true });
-      expect(waitingGuest.peer.emit).toHaveBeenCalledWith("joinRejected", { roomId: "room" });
+      expect(waitingGuest.peer.emit).toHaveBeenCalledWith("joinRejected", { roomId: "room", hostName: null });
       expect(room.decisionRecordCount).toBeGreaterThan(2);
 
       const back = await join(state, guestOf("turned-away-1"));
@@ -4689,6 +4689,7 @@ describe("who may come in, against a slow reading of every decision", () => {
         events = expected.events;
         if (expected.outcome === "refused") refusedFrom = sizesBefore;
         removedGuests = seatedBefore.filter((key) => oracle.status.get(key) !== "seated");
+        now += 2 * 60_000;
         const joinedTab = await join(state, {
           userId: tab.key,
           clientId: "conclave",

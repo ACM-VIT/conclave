@@ -44,6 +44,7 @@ import type {
 } from "../../types.js";
 import { MAX_REACTIONS_PER_CHAT_MESSAGE } from "../../types.js";
 import { Logger } from "../../utilities/loggers.js";
+import { RateBuckets } from "../../server/apps/authority/rate.js";
 import { config } from "../config.js";
 import { Admin } from "./Admin.js";
 import { Client } from "./Client.js";
@@ -70,6 +71,8 @@ import {
   getParkableTopLayer,
   WebcamTopLayerDemandTracker,
 } from "../../server/webcamTopLayerDemand.js";
+
+const ASK_AGAIN_LIMIT = { burst: 3, perSecond: 1 / 120 };
 
 export interface RoomOptions {
   incarnationId?: string;
@@ -381,6 +384,7 @@ export class Room {
         `Room ${this.id}: the lobby decision record is full of refusals; an admission was not kept and the guest has to knock again.`,
       ),
   });
+  private readonly askAgainBudget = new RateBuckets(256, config.lobbyDecisionRecordLimit);
   // The request each waiting guest's row shows on the hosts' screens, as
   // they were last told, and the guests whose rows may have changed since.
   private shownRowByGuest: Map<string, string> = new Map();
@@ -3891,6 +3895,16 @@ export class Room {
         "waitingRoom",
       )
     );
+  }
+
+  mayAskAgain(
+    userKey: string,
+    guestProof: string | undefined,
+    link: GuestLinkPlan | undefined,
+    now: number,
+  ): boolean {
+    const asking = this.principalsOfJoin(userKey, "removal", guestProof, link?.passes);
+    return this.askAgainBudget.takeAll(asking.map((principal) => [principal, ASK_AGAIN_LIMIT]), now).ok;
   }
 
   // For a mark that was made before this room existed, such as a scheduled
