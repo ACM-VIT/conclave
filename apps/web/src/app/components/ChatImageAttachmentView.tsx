@@ -94,7 +94,7 @@ export default function ChatImageAttachmentView({
   );
   const captionBar = caption ? (
     <span className="block border-t border-white/10 bg-[#232327] px-3.5 py-2 text-[13.5px] leading-relaxed text-[#fafafa] [overflow-wrap:anywhere] whitespace-pre-wrap">
-      {caption}
+      <span className={expandable ? undefined : "line-clamp-4"}>{caption}</span>
     </span>
   ) : null;
 
