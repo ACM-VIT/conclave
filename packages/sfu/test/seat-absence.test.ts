@@ -17,11 +17,11 @@ const VP8 = {
 const seatKey = (pass: string, tab: string) => `guest-gp_${pass}.${tab}`;
 const seatId = (pass: string, tab: string) => `${seatKey(pass, tab)}#${tab}`;
 
-const guest = (sfu: Sfu, name: string, pass: string, tab: string) =>
+const guest = (sfu: Sfu, name: string, pass: string, tab: string, guestWas: object[] = []) =>
   sit(sfu, person(name), {
     roomId: ROOM,
     sessionId: tab,
-    claims: { userId: seatKey(pass, tab), guestProof: `proof-of-${pass}`, guestRoom: ROOM },
+    claims: { userId: seatKey(pass, tab), guestProof: `proof-of-${pass}`, guestRoom: ROOM, guestWas },
   });
 
 const callOfTwo = async () => {
@@ -267,5 +267,22 @@ describe("coming back in a new tab", () => {
     await pass(30_000);
     expect(told(amara, "userLeft")).toEqual([]);
     expect(await headcount(sfu)).toBe(3);
+  });
+
+  it("does not take a seat through a link between passes that the room could not record", async () => {
+    const { sfu, amara, omar } = await callOfTwo();
+    const room = roomOf(sfu);
+    const plan = room.planGuestLink.bind(room);
+    room.planGuestLink = (...seats) => {
+      const link = plan(...seats);
+      return link && { ...link, recordable: false, staged: null };
+    };
+    dies(omar);
+    await pass(5_000);
+    const other = await guest(sfu, "Omar", "other", "tab-2", [
+      { userKey: seatKey("omar", "tab-1"), guestProof: "proof-of-omar" },
+    ]);
+    await letIn(amara, other, (userId) => amara.ask("admitUser", { userId }));
+    expect(told(amara, "userLeft")).toEqual([]);
   });
 });

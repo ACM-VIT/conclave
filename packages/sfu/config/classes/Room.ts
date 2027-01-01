@@ -4221,7 +4221,8 @@ export class Room {
     guestProof: string | undefined = this.guestProofsByUserKey.get(userKey),
     link?: GuestLinkPlan,
   ): boolean {
-    return this.isKeyOf(this.personOf(userKey, reach, guestProof, link?.passes), otherKey);
+    const passes = reach === "rights" ? rightsPassesOf(link) : link?.passes;
+    return this.isKeyOf(this.personOf(userKey, reach, guestProof, passes), otherKey);
   }
 
   guestPassesFor(userKeys: Iterable<string>): Record<string, string[]> {
