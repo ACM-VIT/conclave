@@ -114,6 +114,7 @@ import { webinarEndedFor } from "../../webinarAudience.js";
 import { respond } from "./ack.js";
 import { emitChatHistorySnapshot } from "./chatHistory.js";
 import { emitGameSnapshot } from "./gameHandlers.js";
+import { joinRoomChannels, leaveRoomChannels } from "../stageChannel.js";
 import { openJoinTransports } from "./transportHandlers.js";
 import {
   clearBrowserState,
@@ -1468,7 +1469,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
           forceDisplayName: hasDisplayNameOverride,
           guestProof: guestClaim.bindTo,
         });
-        const joiningChannel = socket.join(roomChannelId);
+        const joiningChannel = joinRoomChannels(socket, context.currentClient, roomChannelId);
         context.currentRoom.addClient(context.currentClient);
         const transportsRequest = joinTransportsRequestSchema.safeParse(data?.transports);
         const openingTransports = transportsRequest.success
@@ -1518,7 +1519,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
         // the identity checks above and this seat, so a second join under the
         // same user key is always judged against the seat.
         if (previousRoomToLeave) {
-          await socket.leave(previousRoomToLeave.channelId);
+          await leaveRoomChannels(socket, previousRoomToLeave.channelId);
           cleanupRoom(state, previousRoomToLeave);
           if (stopped()) return;
         }

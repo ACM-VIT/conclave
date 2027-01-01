@@ -34,6 +34,7 @@ import { afterSettled, whenSettled, type SlotWrite, type StageTransition, type W
 import { Logger } from "../../../utilities/loggers.js";
 import type { ConnectionContext } from "../context.js";
 import { RATE_LIMITS, refundToken, takeToken } from "../rateLimit.js";
+import { isOnStage, stageChannelOf } from "../stageChannel.js";
 import { respond } from "./ack.js";
 import { wireBytes, type WireBytes } from "../wireBytes.js";
 
@@ -322,11 +323,11 @@ export const registerAppsHandlers = (context: ConnectionContext): void => {
     for (const update of landed) {
       const message: AppsUpdateData = { appId: admission.appId, update };
       if (update.length <= APP_DOCUMENT_UPDATE_MAX_BYTES) {
-        socket.to(admission.channelId).emit("apps:yjs:update", message);
+        socket.to(stageChannelOf(admission.channelId)).emit("apps:yjs:update", message);
       } else {
         const state = { ...admission.apps.snapshot(), roomId: admission.room.id };
         for (const receiver of admission.room.clients.values()) {
-          if (receiver.socket.id === socket.id) continue;
+          if (receiver.socket.id === socket.id || !isOnStage(receiver)) continue;
           if (receiver.takesLargeAppUpdates === false) {
             receiver.socket.emit("apps:state", { ...state, activeAppId: null, docGeneration: null });
             receiver.socket.emit("apps:state", state);
@@ -939,7 +940,7 @@ export const registerAppsHandlers = (context: ConnectionContext): void => {
     }
     if (!forwarded) return;
 
-    socket.to(context.currentRoom.channelId).emit("apps:awareness", {
+    socket.to(stageChannelOf(context.currentRoom.channelId)).emit("apps:awareness", {
       appId,
       awarenessUpdate: forwarded,
       clientId: data.clientId,
