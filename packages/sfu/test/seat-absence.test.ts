@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { config } from "../config/config.js";
+import { createTranscriptRelayRegistry } from "../server/transcript/relayRegistry.js";
 import { closeRecordedCalls, letIn, person, sit, startSfu, type Seat, type Sfu } from "./support/recordedCall.js";
 
 vi.mock("../utilities/createWorkers.js", async (original) => ({
@@ -42,12 +43,18 @@ const pass = async (ms: number) => {
 const dies = (seat: Seat) => seat.socket.io.engine.close();
 
 const goesSilent = async (sfu: Sfu, seat: Seat) => {
-  const engine = seat.socket.io.engine as unknown as { _sendPacket: () => void };
-  engine._sendPacket = () => {};
+  const engine = seat.socket.io.engine as unknown as { _sendPacket: (...packet: unknown[]) => void };
+  const send = engine._sendPacket;
+  const unsent: unknown[][] = [];
+  engine._sendPacket = (...packet) => void unsent.push(packet);
   const { conn } = sfu.io.sockets.sockets.get(seat.socket.id!)!;
   await new Promise<void>((resolve) => {
     conn.on("packetCreate", ({ type }: { type: string }) => type === "ping" && resolve());
   });
+  return () => {
+    engine._sendPacket = send;
+    for (const packet of unsent) send.apply(engine, packet);
+  };
 };
 
 const shareScreen = async (seat: Seat) => {
@@ -55,10 +62,14 @@ const shareScreen = async (seat: Seat) => {
   return (await seat.ask("produce", { kind: "video", rtpParameters: VP8, appData: { type: "screen" } })).producerId;
 };
 
-const keepsSendingMedia = (sfu: Sfu, userId: string) => {
+const roomOf = (sfu: Sfu) => sfu.state.rooms.get(`conclave:${ROOM}`)!;
+
+const sendsMedia = (sfu: Sfu, userId: string) => {
   let bytesReceived = 0;
-  sfu.state.rooms.get(`conclave:${ROOM}`)!.getClient(userId)!.producerTransport!.getStats = async () =>
-    [{ type: "transport", bytesReceived: (bytesReceived += 1_000) }] as never;
+  let step = 1_000;
+  roomOf(sfu).getClient(userId)!.producerTransport!.getStats = async () =>
+    [{ type: "transport", bytesReceived: (bytesReceived += step) }] as never;
+  return (arrives: boolean) => void (step = arrives ? 1_000 : 0);
 };
 
 const told = (seat: Seat, ...names: string[]) =>
@@ -117,7 +128,9 @@ describe("somebody whose connection drops", () => {
     expect(told(amara, "participantConnectionState", "userLeft")).toEqual([
       ["participantConnectionState", seatId("omar", "tab-1"), "reconnecting"],
     ]);
-    await pass(114_000);
+    await pass(60_000);
+    dies(omar);
+    await pass(54_000);
     expect(told(amara, "userLeft")).toEqual([]);
     await pass(2_000);
     expect((await amara.heard("userLeft")).userId).toBe(seatId("omar", "tab-1"));
@@ -137,10 +150,43 @@ describe("somebody whose connection drops", () => {
   it("is neither announced nor stops presenting while their media still arrives", async () => {
     const { sfu, amara, omar } = await callOfTwo();
     await shareScreen(omar);
-    keepsSendingMedia(sfu, seatId("omar", "tab-1"));
+    sendsMedia(sfu, seatId("omar", "tab-1"));
     await goesSilent(sfu, omar);
     await pass(40_000);
     expect(told(amara, "participantConnectionState", "producerClosed")).toEqual([]);
+  });
+
+  it("is back, and goes on presenting, as soon as their media is heard again before their signalling", async () => {
+    const { sfu, amara, omar } = await callOfTwo();
+    await shareScreen(omar);
+    const mediaArrives = sendsMedia(sfu, seatId("omar", "tab-1"));
+    await goesSilent(sfu, omar);
+    mediaArrives(false);
+    await pass(8_500);
+    mediaArrives(true);
+    await pass(30_000);
+    expect(told(amara, "participantConnectionState", "producerClosed")).toEqual([
+      ["participantConnectionState", seatId("omar", "tab-1"), "reconnecting"],
+      ["participantConnectionState", seatId("omar", "tab-1"), "reconnected"],
+    ]);
+    expect(await headcount(sfu)).toBe(2);
+  });
+
+  it("learns of an ended share by being disconnected, on a stalled connection as on a lost one", async () => {
+    const { sfu, amara, omar } = await callOfTwo();
+    const producerId = await shareScreen(omar);
+    await goesSilent(sfu, omar);
+    await pass(14_000);
+    expect(omar.socket.connected).toBe(true);
+    await pass(2_000);
+    await amara.heard("producerClosed", (sent) => sent.producerId === producerId);
+    await vi.waitFor(() => expect(omar.socket.connected).toBe(false));
+    expect(told(omar, "producerClosed")).toEqual([]);
+
+    const back = await guest(sfu, "Omar", "omar", "tab-1");
+    await back.join();
+    expect(await shareScreen(back)).toBeTruthy();
+    expect(told(amara, "userLeft")).toEqual([]);
   });
 });
 
@@ -159,17 +205,56 @@ describe("coming back in a new tab", () => {
     expect(await amara.heard("userLeft")).toMatchObject({ replacedBy: seatId("omar", "tab-2") });
   });
 
-  it("leaves one seat when the old tab died unnoticed, and two when both tabs live", async () => {
+  it("replaces an old tab that died unnoticed once it stays silent, and the captions go on", async () => {
     const { sfu, amara, omar } = await callOfTwo();
-    await (await guest(sfu, "Omar", "omar", "tab-2")).join();
-    await pass(20_000);
-    expect(told(amara, "userLeft")).toEqual([]);
+    const closed = vi.fn();
+    sfu.state.transcriptRelays = createTranscriptRelayRegistry({
+      enabled: true,
+      createRelay: ({ controllerUserId }) => ({
+        controllerUserId,
+        start: async () => {},
+        prepareHandoff: async () => true,
+        syncProducers: async () => {},
+        close: closed,
+      }),
+    });
+    const captions = (controllerUserId: string) => ({
+      room: roomOf(sfu),
+      workerUrl: "http://worker.test",
+      workerToken: "token",
+      controllerUserId,
+      controllerDisplayName: "Omar",
+      canReplaceExistingRelay: false,
+    });
+    await sfu.state.transcriptRelays.start(captions(seatId("omar", "tab-1")));
 
     await goesSilent(sfu, omar);
     await pass(500);
-    await (await guest(sfu, "Omar", "omar", "tab-3")).join();
+    await (await guest(sfu, "Omar", "omar", "tab-2")).join();
+    await pass(13_000);
+    expect(told(amara, "userLeft", "participantConnectionState")).toEqual([
+      ["participantConnectionState", seatId("omar", "tab-1"), "reconnecting"],
+    ]);
+    await pass(3_000);
+    expect(await amara.heard("userLeft")).toMatchObject({
+      userId: seatId("omar", "tab-1"),
+      replacedBy: seatId("omar", "tab-2"),
+    });
+    expect(closed).not.toHaveBeenCalled();
+    expect(await sfu.state.transcriptRelays.start(captions(seatId("omar", "tab-2")))).toMatchObject({ success: true });
+    expect(await headcount(sfu)).toBe(2);
+  });
+
+  it("leaves a second device alone, also one that stalled just as the other one joined", async () => {
+    const { sfu, amara, omar } = await callOfTwo();
+    const isBack = await goesSilent(sfu, omar);
+    await pass(500);
+    await (await guest(sfu, "Omar", "omar", "tab-2")).join();
     await pass(10_000);
-    expect(told(amara, "userLeft", "participantConnectionState")).toEqual([["userLeft", seatId("omar", "tab-1")]]);
+    isBack();
+    await amara.heard("participantConnectionState", ({ state }) => String(state) === "reconnected");
+    await pass(30_000);
+    expect(told(amara, "userLeft")).toEqual([]);
     expect(await headcount(sfu)).toBe(3);
   });
 });

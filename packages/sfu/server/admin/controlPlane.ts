@@ -1205,6 +1205,43 @@ export const forceRemoveClientNow = (options: {
   return removed;
 };
 
+export const vacateSeat = (options: {
+  state: SfuState;
+  room: Room;
+  userId: string;
+  peers: Peers;
+  replacedBy?: string;
+}): void => {
+  const { state, room, userId, peers, replacedBy } = options;
+  const roomKey = room.channelId;
+  for (const removal of room.apps.clearUserAwareness(userId)) {
+    peers.emit("apps:awareness", {
+      appId: removal.appId,
+      awarenessUpdate: removal.awarenessUpdate,
+    } satisfies AppsAwarenessData);
+  }
+
+  room.removeClient(userId);
+  if (replacedBy) {
+    state.transcriptRelays.handOver({ roomKey, fromUserId: userId, toUserId: replacedBy });
+    return;
+  }
+  state.transcriptRelays.releaseSeat({ roomKey, userId }).catch((error) => {
+    Logger.warn(`Transcript SFU relay stop for ${userId} in room ${roomKey} failed: ${error}`);
+  });
+};
+
+export const tellWhoLeft = (options: {
+  room: Room;
+  seat: Client;
+  peers: Peers;
+  replacedBy?: string;
+}): void => {
+  const { room, seat, peers, replacedBy } = options;
+  if (seat.isWebinarAttendee) return;
+  peers.emit("userLeft", { userId: seat.id, roomId: room.id, ...(replacedBy ? { replacedBy } : {}) });
+};
+
 /**
  * Ends the seat `userId` and releases everything it holds in the room: its
  * media (producers, consumers and transports, in `Room.removeClient`), its
@@ -1221,38 +1258,20 @@ export const teardownClient = (options: {
   userId: string;
   // Who is told the seat left: the room, or everyone in it but the leaving
   // socket when it is moving to another room.
-  peers?: { emit: (event: string, payload: unknown) => unknown };
+  peers?: Peers;
+  replacedBy?: string;
 }): { removed: boolean; wasAdmin: boolean } => {
   const { io, state, room, userId } = options;
   const target = room.getClient(userId);
-  room.endAbsence(userId);
+  room.regainLine(userId);
   if (!target) return { removed: false, wasAdmin: false };
 
-  const roomChannelId = room.channelId;
   const wasAdmin = target instanceof Admin && !target.isObserver;
-  const peers = options.peers ?? io.to(roomChannelId);
+  const peers = options.peers ?? io.to(room.channelId);
 
-  // Clear awareness before removing the client so peers stop seeing its cursor.
-  for (const removal of room.apps.clearUserAwareness(userId)) {
-    peers.emit("apps:awareness", {
-      appId: removal.appId,
-      awarenessUpdate: removal.awarenessUpdate,
-    } satisfies AppsAwarenessData);
-  }
-
-  room.removeClient(userId);
-  state.transcriptRelays
-    .releaseSeat({ roomKey: roomChannelId, userId })
-    .catch((error) => {
-      Logger.warn(
-        `Transcript SFU relay stop for ${userId} in room ${roomChannelId} failed: ${error}`,
-      );
-    });
+  vacateSeat({ state, room, userId, peers, replacedBy: options.replacedBy });
   runDetached("Syncing the room's transcript relay", () => state.transcriptRelays.syncRoom(room));
-
-  if (!target.isWebinarAttendee) {
-    peers.emit("userLeft", { userId, roomId: room.id });
-  }
+  tellWhoLeft({ room, seat: target, peers, replacedBy: options.replacedBy });
   emitWebinarAttendeeCountChanged(io, state, room);
   emitWebinarFeedChanged(io, state, room);
   const quality = room.updateVideoQuality();

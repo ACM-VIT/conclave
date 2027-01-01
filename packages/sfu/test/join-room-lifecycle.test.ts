@@ -2,9 +2,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { seed } from "./support/controlPlane.js";
 import type { Consumer, Router, Worker } from "mediasoup/types";
 import type { Server as SocketIOServer, Socket } from "socket.io";
-import { Absence } from "../config/classes/Absence.js";
 import { Admin } from "../config/classes/Admin.js";
 import { Client } from "../config/classes/Client.js";
+import { LostLine } from "../config/classes/LostLine.js";
 import { Room } from "../config/classes/Room.js";
 import { config } from "../config/config.js";
 import { NO_HOST_LEFT_MESSAGE } from "../server/admin/controlPlane.js";
@@ -125,6 +125,13 @@ it("acknowledges an overtaken join only once after a schedule read", async () =>
   expect(ack.mock.calls).toEqual([[{ error: "A newer join from this connection took over." }]]);
 });
 
+const closedLine = (room: Room, userId: string) => {
+  const line = new LostLine("transport close");
+  line.isClosed = true;
+  room.lostLines.set(userId, line);
+  return line;
+};
+
 describe("host roster on join", () => {
   it("updates the old room's roster when its host switches rooms on the same socket", async () => {
     const state = makeState();
@@ -236,7 +243,7 @@ describe("host roster on join", () => {
     );
     expect(kickAck).toHaveBeenCalledWith({ success: true });
     expect(room.getHostUserId()).toBe("bob#b");
-    room.beginAbsence("carol#c", new Absence(Date.now(), "transport close"));
+    closedLine(room, "carol#c");
     broadcast.mockClear();
 
     const rejoined = await join(state, "rejoined-host", returningUser);
@@ -278,9 +285,7 @@ describe("reconnect grace timer", () => {
     room.setUserIdentity(oldSeat.id, "guest-abc", "Guest");
     room.addClient(oldSeat);
     const onExpire = vi.fn(() => room.removeClient(guestSeatId));
-    const absence = new Absence(Date.now(), "transport close");
-    absence.after(10_000, onExpire);
-    room.beginAbsence(guestSeatId, absence);
+    closedLine(room, guestSeatId).after("endSeat", 10_000, onExpire);
     return { state, room, oldSeat, onExpire };
   };
 

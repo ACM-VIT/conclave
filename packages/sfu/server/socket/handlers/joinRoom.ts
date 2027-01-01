@@ -7,7 +7,6 @@ import { Client } from "../../../config/classes/Client.js";
 import type { Room, WaitingRequest } from "../../../config/classes/Room.js";
 import { config } from "../../../config/config.js";
 import type {
-  AppsAwarenessData,
   AppsState,
   HandRaisedSnapshot,
   JoinRoomData,
@@ -103,7 +102,9 @@ import {
   removeBlockedGuest,
   settleUnclaimedRoom,
   teardownClient,
+  tellWhoLeft,
   toPendingUserSnapshots,
+  vacateSeat,
   withdrawWaitingRequest,
 } from "../../admin/controlPlane.js";
 import type { LostRoom, RecalledRoom } from "../../roomRecoveryLedger.js";
@@ -959,43 +960,15 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
           if (!client) return;
           const wasAbsent = room.isAbsent(targetUserId);
 
-          const awarenessRemovals = room.apps.clearUserAwareness(targetUserId);
-          for (const removal of awarenessRemovals) {
-            io.to(roomChannelId).emit("apps:awareness", {
-              appId: removal.appId,
-              awarenessUpdate: removal.awarenessUpdate,
-            } satisfies AppsAwarenessData);
-          }
-
-          room.removeClient(targetUserId);
-          if (isWebinarAttendeeJoin) {
-            state.transcriptRelays
-              .releaseSeat({ roomKey: roomChannelId, userId: targetUserId })
-              .catch((error) => {
-                Logger.warn(
-                  `Transcript SFU relay stop for ${targetUserId} in room ${roomChannelId} failed: ${error}`,
-                );
-              });
-          } else {
-            state.transcriptRelays.handOver({
-              roomKey: roomChannelId,
-              fromUserId: targetUserId,
-              toUserId: userId,
-            });
-          }
+          const peers = io.to(roomChannelId);
+          const replacedBy = isWebinarAttendeeJoin ? undefined : userId;
+          vacateSeat({ state, room, userId: targetUserId, peers, replacedBy });
           if (client.socket.id !== socket.id) {
             if (wasAbsent) client.socket.conn.close(true);
             else client.socket.disconnect(true);
           }
 
-          if (!options?.notifyPeers) return;
-          if (!client.isWebinarAttendee) {
-            io.to(roomChannelId).emit("userLeft", {
-              userId: targetUserId,
-              roomId: room.id,
-              ...(isWebinarAttendeeJoin ? {} : { replacedBy: userId }),
-            });
-          }
+          if (options?.notifyPeers) tellWhoLeft({ room, seat: client, peers, replacedBy });
         };
 
         if (isWebinarAttendeeJoin) {
@@ -1372,7 +1345,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
         const tabAttempts = attempts.byTab.get(joinKey);
         if (tabAttempts) tabAttempts.seated = Math.max(tabAttempts.seated, tabAttempt);
 
-        const endedAbsence = room.endAbsence(userId);
+        const regainedLine = room.regainLine(userId);
         // This tab is let in, so a request it left in the lobby is over.
         // Another tab under the same key keeps its own request.
         if (room.pendingClients.get(userKey)?.userId === userId) {
@@ -1562,9 +1535,9 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
               });
             }
           }
-        } else if (endedAbsence) {
+        } else if (regainedLine) {
           Logger.info(`User ${userId} reconnected to room ${roomId}.`);
-          tellReturned(context.currentRoom, context.currentClient, endedAbsence);
+          tellReturned(context.currentRoom, context.currentClient, regainedLine);
         }
 
         const displayNameSnapshot = context.currentRoom.getDisplayNameSnapshot({

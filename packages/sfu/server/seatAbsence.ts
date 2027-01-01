@@ -1,7 +1,7 @@
 import type { WebRtcTransport } from "mediasoup/types";
 import type { Server as SocketIOServer } from "socket.io";
-import { Absence } from "../config/classes/Absence.js";
 import type { Client } from "../config/classes/Client.js";
+import { LostLine } from "../config/classes/LostLine.js";
 import type { Room } from "../config/classes/Room.js";
 import { config } from "../config/config.js";
 import { Logger } from "../utilities/loggers.js";
@@ -13,8 +13,8 @@ import type { SfuState } from "./state.js";
 
 const LAST_PACKETS_ARRIVE_WITHIN_MS = 1_000;
 const MEDIA_IS_SILENT_AFTER_MS = 3_000;
-export const OTHERS_ARE_TOLD_AFTER_MS = LAST_PACKETS_ARRIVE_WITHIN_MS + MEDIA_IS_SILENT_AFTER_MS;
-export const SHARE_ENDS_AFTER_MS = 15_000;
+const MEDIA_IS_BACK_WITHIN_MS = 1_000;
+const WAIT_FOR_AWAY_MS = 11_000;
 
 const LEFT_FOR_GOOD = new Set([
   "client namespace disconnect",
@@ -47,28 +47,6 @@ const bytesHeardFrom = async ({ producerTransport, consumerTransport }: Client):
   return heard.reduce((total, bytes) => total + bytes, 0);
 };
 
-const onceMediaIsSilent = (client: Client, act: () => void): (() => void) => {
-  let stopped = false;
-  let timer: NodeJS.Timeout;
-  const lookIn = (delayMs: number, before: number | null): void => {
-    timer = setTimeout(
-      () =>
-        runDetached("Listening for a dropped seat", async () => {
-          const heard = await bytesHeardFrom(client);
-          if (stopped) return;
-          if (heard === before) act();
-          else lookIn(MEDIA_IS_SILENT_AFTER_MS, heard);
-        }),
-      delayMs,
-    );
-  };
-  lookIn(LAST_PACKETS_ARRIVE_WITHIN_MS, null);
-  return () => {
-    stopped = true;
-    clearTimeout(timer);
-  };
-};
-
 const connectionState = (
   room: Room,
   client: Client,
@@ -79,66 +57,90 @@ const connectionState = (
 const tellRoom = (room: Room, client: Client, notice: ReturnType<typeof connectionState>): void => {
   if (client.isWebinarAttendee) return;
   for (const other of room.clients.values()) {
-    if (other.id !== client.id && !other.isWebinarAttendee) {
-      other.socket.emit("participantConnectionState", notice);
-    }
+    if (other.id !== client.id && !other.isWebinarAttendee) other.socket.emit("participantConnectionState", notice);
   }
 };
 
 export const tellWhoIsAway = (room: Room, newcomer: Client): void => {
   if (newcomer.isWebinarAttendee) return;
-  for (const [userId, { told, reason }] of room.absences) {
+  for (const [userId, line] of room.lostLines) {
     const client = room.getClient(userId);
-    if (!told || !client || client.isWebinarAttendee || userId === newcomer.id) continue;
+    if (!line.isAway || !client || client.isWebinarAttendee || userId === newcomer.id) continue;
     newcomer.socket.emit(
       "participantConnectionState",
-      connectionState(room, client, "reconnecting", { reason }),
+      connectionState(room, client, "reconnecting", { reason: line.reason }),
     );
   }
 };
 
-export const tellReturned = (room: Room, client: Client, absence: Absence): void => {
-  if (!absence.told) return;
-  tellRoom(
-    room,
-    client,
-    connectionState(room, client, "reconnected", { downtimeMs: Date.now() - absence.since }),
-  );
+export const tellReturned = (room: Room, client: Client, { silentSince }: LostLine): void => {
+  if (silentSince === null) return;
+  const downtimeMs = Date.now() - silentSince;
+  tellRoom(room, client, connectionState(room, client, "reconnected", { downtimeMs }));
 };
 
-const endSeat = ({ io, state, room, client }: Seat): void => {
-  teardownClient({ io, state, room, userId: client.id });
+const endSeat = ({ io, state, room, client }: Seat, replacedBy?: string): void => {
+  teardownClient({ io, state, room, userId: client.id, replacedBy });
   cleanupRoom(state, room);
   ensureHost(io, state, room);
   Logger.info(`User ${client.id} left room ${room.id}`);
 };
 
-const endAbsentSeat = (seat: Seat): void => {
-  endSeat(seat);
-  seat.client.socket.conn.close(true);
+const stopWaiting = (seat: Seat, line: LostLine): void => {
+  const { room, client } = seat;
+  const later = room.laterSeatOfSamePerson(client.id);
+  const share = [client.getProducer("video", "screen"), client.getProducer("audio", "screen")];
+  if (!later && !share.some(Boolean)) return;
+  closeLine(seat, line);
+  client.socket.conn.close(true);
+  for (const producer of share) producer?.close();
+  if (later) endSeat(seat, later.id);
 };
 
-const beginAbsence = (seat: Seat, since: number, reason: string): Absence => {
+const mediaIsSilent = (seat: Seat, line: LostLine): void => {
+  if (line.isAway) return;
   const { room, client } = seat;
-  const absence = new Absence(since, reason);
-  room.beginAbsence(client.id, absence);
+  line.silentSince = client.heardAt;
   room.refreshWebcamReceiverCapacityProofs();
-  absence.after(since + config.socket.disconnectGraceMs - Date.now(), () => endAbsentSeat(seat));
-  return absence;
+  tellRoom(room, client, connectionState(room, client, "reconnecting", { reason: line.reason }));
+  line.after("stopWaiting", WAIT_FOR_AWAY_MS, () => stopWaiting(seat, line));
 };
 
-const tellOthers = (seat: Seat, absence: Absence): void => {
+const mediaIsHeard = ({ room, client }: Seat, line: LostLine): void => {
+  client.heardAt = Date.now();
+  if (!line.isAway) return;
+  line.cancel("stopWaiting");
+  tellReturned(room, client, line);
+  line.silentSince = null;
+  room.refreshWebcamReceiverCapacityProofs();
+};
+
+const listen = (seat: Seat, line: LostLine, delayMs: number, before: number | null): void => {
   const { room, client } = seat;
-  if (room.hasLaterSeatOfSamePerson(client.id, absence.since)) {
-    endAbsentSeat(seat);
-    return;
-  }
-  absence.told = true;
-  tellRoom(room, client, connectionState(room, client, "reconnecting", { reason: absence.reason }));
-  absence.after(SHARE_ENDS_AFTER_MS - OTHERS_ARE_TOLD_AFTER_MS, () => {
-    client.getProducer("video", "screen")?.close();
-    client.getProducer("audio", "screen")?.close();
-  });
+  line.after("listen", delayMs, () =>
+    runDetached("Listening for a dropped seat", async () => {
+      const bytes = await bytesHeardFrom(client);
+      if (room.lostLines.get(client.id) !== line) return;
+      if (before !== null) (bytes > before ? mediaIsHeard : mediaIsSilent)(seat, line);
+      listen(seat, line, line.isAway ? MEDIA_IS_BACK_WITHIN_MS : MEDIA_IS_SILENT_AFTER_MS, bytes);
+    }),
+  );
+};
+
+const loseLine = (seat: Seat, reason: string): LostLine => {
+  const line = new LostLine(reason);
+  seat.room.lostLines.set(seat.client.id, line);
+  listen(seat, line, LAST_PACKETS_ARRIVE_WITHIN_MS, null);
+  return line;
+};
+
+const closeLine = (seat: Seat, line: LostLine): void => {
+  const { room, client } = seat;
+  line.isClosed = true;
+  room.refreshWebcamReceiverCapacityProofs();
+  line.after("endSeat", client.heardAt + config.socket.disconnectGraceMs - Date.now(), () =>
+    endSeat(seat, room.laterSeatOfSamePerson(client.id)?.id),
+  );
 };
 
 export const isKeptAfter = (reason: string): boolean =>
@@ -147,37 +149,26 @@ export const isKeptAfter = (reason: string): boolean =>
 export const dropSeat = (context: ConnectionContext, reason: string): void => {
   const seat = seatOf(context);
   if (!seat) return;
-  if (!isKeptAfter(reason)) {
-    endSeat(seat);
-    return;
-  }
-  if (seat.room.isAbsent(seat.client.id)) return;
-  const absence = beginAbsence(seat, Date.now(), reason);
-  absence.untilItEnds(onceMediaIsSilent(seat.client, () => tellOthers(seat, absence)));
+  const line = seat.room.lostLines.get(seat.client.id);
+  if (line?.isClosed) return;
+  if (isKeptAfter(reason)) closeLine(seat, line ?? loseLine(seat, reason));
+  else endSeat(seat);
 };
 
-export const watchForSilence = (context: ConnectionContext): void => {
+export const watchLine = (context: ConnectionContext): void => {
   const { conn } = context.socket;
-  let heardAt = Date.now();
-  let stopListening = (): void => {};
   conn.on("packetCreate", ({ type }: { type: string }) => {
     const seat = type === "ping" ? seatOf(context) : null;
-    if (!seat) return;
-    stopListening();
-    stopListening = onceMediaIsSilent(seat.client, () => {
-      if (seatOf(context)?.client === seat.client && !seat.room.isAbsent(seat.client.id)) {
-        tellOthers(seat, beginAbsence(seat, heardAt, "ping timeout"));
-      }
-    });
+    if (seat && !seat.room.lostLines.has(seat.client.id)) loseLine(seat, "ping timeout");
   });
   conn.on("packet", () => {
-    heardAt = Date.now();
-    stopListening();
     const seat = seatOf(context);
-    const absence = seat?.room.endAbsence(seat.client.id);
-    if (!seat || !absence) return;
-    seat.room.refreshWebcamReceiverCapacityProofs();
-    tellReturned(seat.room, seat.client, absence);
+    if (!seat) return;
+    const { room, client } = seat;
+    client.heardAt = Date.now();
+    const line = room.regainLine(client.id);
+    if (!line?.isAway) return;
+    room.refreshWebcamReceiverCapacityProofs();
+    tellReturned(room, client, line);
   });
-  conn.on("close", () => stopListening());
 };

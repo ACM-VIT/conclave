@@ -46,10 +46,10 @@ import { MAX_REACTIONS_PER_CHAT_MESSAGE } from "../../types.js";
 import { Logger } from "../../utilities/loggers.js";
 import { RateBuckets } from "../../server/apps/authority/rate.js";
 import { config } from "../config.js";
-import type { Absence } from "./Absence.js";
 import { Admin } from "./Admin.js";
 import { Client } from "./Client.js";
 import type { ProducerType } from "./Client.js";
+import type { LostLine } from "./LostLine.js";
 import type { GameSession } from "../../server/games/engine.js";
 import type { AppDocumentPool } from "../../server/apps/documents/pool.js";
 import {
@@ -326,7 +326,7 @@ export class Room {
   public recoveryPassesVoidUntil: number | null = null;
   public clients: Map<string, Client> = new Map();
   public pendingClients: Map<string, WaitingRequest> = new Map();
-  readonly absences = new Map<string, Absence>();
+  readonly lostLines = new Map<string, LostLine>();
   public currentScreenShareProducerId: string | null = null;
   public currentQuality: VideoQuality = "standard";
   public userKeysById: Map<string, string> = new Map();
@@ -1823,7 +1823,7 @@ export class Room {
 
   removeClient(clientId: string): Client | undefined {
     const client = this.clients.get(clientId);
-    this.endAbsence(clientId);
+    this.regainLine(clientId);
     const departing = this.personAtSeat(clientId);
     if (departing) this.reportEvidence.recordDeparture(departing);
     if (client) {
@@ -3663,7 +3663,7 @@ export class Room {
     this.cancelWebcamCodecPolicyUpgrade();
     this.webcamReceiverCapacityProofCoordinator.close();
     this.webcamTopLayerDemand.close();
-    for (const userId of this.absences.keys()) this.endAbsence(userId);
+    for (const userId of this.lostLines.keys()) this.regainLine(userId);
     for (const client of this.clients.values()) {
       client.close();
     }
@@ -3720,44 +3720,38 @@ export class Room {
     this.assignMeetingInviteCodeHash(null);
   }
 
-  beginAbsence(userId: string, absence: Absence): void {
-    this.endAbsence(userId);
-    this.absences.set(userId, absence);
-  }
-
-  endAbsence(userId: string): Absence | undefined {
-    const absence = this.absences.get(userId);
-    absence?.end();
-    this.absences.delete(userId);
-    return absence;
+  regainLine(userId: string): LostLine | undefined {
+    const line = this.lostLines.get(userId);
+    line?.end();
+    this.lostLines.delete(userId);
+    return line;
   }
 
   isAbsent(userId: string): boolean {
-    return this.absences.has(userId);
+    const line = this.lostLines.get(userId);
+    return line !== undefined && (line.isClosed || line.isAway);
   }
 
   get presentCount(): number {
     let away = 0;
-    for (const { told } of this.absences.values()) away += told ? 1 : 0;
+    for (const { isAway } of this.lostLines.values()) away += isAway ? 1 : 0;
     return this.clients.size - away;
   }
 
-  hasLaterSeatOfSamePerson(userId: string, since: number): boolean {
+  laterSeatOfSamePerson(userId: string): Client | undefined {
     const userKey = this.userKeysById.get(userId);
-    if (userKey === undefined) return false;
-    for (const other of this.clients.values()) {
+    const seat = this.clients.get(userId);
+    if (userKey === undefined || !seat) return undefined;
+    return [...this.clients.values()].find((other) => {
       const otherKey = this.userKeysById.get(other.id);
-      if (
-        other.id !== userId &&
-        other.seatedAt > since &&
+      return (
+        other !== seat &&
+        other.seatedAt > seat.heardAt &&
         otherKey !== undefined &&
         !this.isAbsent(other.id) &&
         this.isSamePerson(userKey, otherKey, "rights")
-      ) {
-        return true;
-      }
-    }
-    return false;
+      );
+    });
   }
 
   get cleanupDeadline(): number | null {
