@@ -1472,8 +1472,9 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
             } else {
                 null
             }
-        for (info in consumers.values) {
+        for ((consumerId, info) in consumers) {
             if (info.kind != "video" || info.type != ProducerType.webcam.rawValue) continue
+            val wasPaused = info.isPaused
             info.isAdaptivelyPaused = remoteConsumerPreference(
                 info = info,
                 focusedUserIds = focusedUserIds,
@@ -1483,6 +1484,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
                 videoQuality = videoQuality,
                 receiveVideo = shouldReceiveVideo,
             )?.paused ?: false
+            if (wasPaused) showPictureAfterPause(consumerId, info)
         }
         val pendingUpdates = mutableListOf<PendingRemoteConsumerPreferenceUpdate>()
         var skippedInFlightConsumer = false

@@ -305,6 +305,29 @@ class ReceivedMediaThreadTests {
         assertFalse("a stuck camera was never paused", picture.isReceivingFrames)
     }
 
+    private fun receivePictures(wanted: Boolean) = finish(onMain {
+        media.applyRemoteConsumerBandwidthPolicy(
+            focusedUserIds = skip.lib.Set(listOf("ana")),
+            visibleUserIds = skip.lib.Set(listOf("ana")),
+            connectionQuality = ConnectionQuality.good,
+            videoQuality = VideoQuality.standard,
+            receiveVideo = wanted,
+        )
+    })
+
+    @Test
+    fun aPictureIsShownWhenTheAppsOwnPauseIsTheLastToEnd() {
+        assertNull(finish(watchTheCamera()).exceptionOrNull())
+        val picture = media.remoteVideoTrack("ana")!!
+        assertNull(receivePictures(false).exceptionOrNull())
+        picture.isReceivingFrames = false
+
+        serverSays("preferences")
+        assertFalse("the app still wants no pictures", picture.isReceivingFrames)
+        assertNull(receivePictures(true).exceptionOrNull())
+        assertTrue("covered until the next check", picture.isReceivingFrames)
+    }
+
     @Test
     fun leavingWhileAVideoIsSetUpNeitherWaitsNorShowsIt() {
         library.mayConsume = CountDownLatch(1)

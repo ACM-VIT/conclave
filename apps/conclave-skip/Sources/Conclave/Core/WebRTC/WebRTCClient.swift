@@ -1813,6 +1813,7 @@ final class WebRTCClient: NSObject, ObservableObject {
             guard var info = consumers[consumerId],
                   info.kind == "video",
                   info.type == ProducerType.webcam.rawValue else { continue }
+            let wasPaused = info.isPaused
             info.isAdaptivelyPaused = remoteConsumerPreference(
                 for: info,
                 focusedUserIds: focusedUserIds,
@@ -1823,6 +1824,7 @@ final class WebRTCClient: NSObject, ObservableObject {
                 receiveVideo: shouldReceiveVideo
             )?.paused ?? false
             consumers[consumerId] = info
+            if wasPaused { showPictureAfterPause(consumerId: consumerId) }
         }
         var pendingUpdates: [PendingRemoteConsumerPreferenceUpdate] = []
         var skippedInFlightConsumer = false

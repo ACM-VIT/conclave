@@ -27,7 +27,7 @@ Every person on the stage has one `TilePicture`. It says whether the tile still 
 
 A shared screen has no such wait.
 
-**The end of a pause shows the picture at once.** A camera the app or the server has paused counts as stuck, and that was only looked at again every two seconds. So after coming back to the app the avatar covered a running picture for 1.3 to 3.7 s. Both places that learn about a pause now take the cover away when the pause ends (`showPictureAfterPause`), and the four seconds start again. Coming back also asks for the pictures first and checks the rest of the call after that. If no picture follows, the last one stays for up to four seconds, as for any stuck camera.
+**The end of a pause shows the picture at once.** A camera the app or the server has paused counts as stuck, and that was only looked at again every two seconds. So after coming back to the app the avatar covered a running picture for 1.3 to 3.7 s. Each place that changes a pause now takes the cover away when the last one ends (`showPictureAfterPause`): the server's events, its answer to a request, and the app's own policy, and the four seconds start again. Coming back also asks for the pictures first and checks the rest of the call after that. If no picture follows, the last one stays for up to four seconds, as for any stuck camera.
 
 ## Consequences
 
