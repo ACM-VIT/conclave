@@ -27,6 +27,8 @@ Every person on the stage has one `TilePicture`. It says whether the tile still 
 
 A shared screen has no such wait.
 
+**The end of a pause shows the picture at once.** A camera the app or the server has paused counts as stuck, and that was only looked at again every two seconds. So after coming back to the app the avatar covered a running picture for 1.3 to 3.7 s. Both places that learn about a pause now take the cover away when the pause ends (`showPictureAfterPause`), and the four seconds start again. Coming back also asks for the pictures first and checks the rest of the call after that. If no picture follows, the last one stays for up to four seconds, as for any stuck camera.
+
 ## Consequences
 
 - One state change per wait. Nothing runs for each frame.
@@ -49,4 +51,5 @@ A shared screen has no such wait.
 - `apps/conclave-skip/Sources/Conclave/Skip/VideoRenderer.kt`: `ShownPictureTurn`
 - `apps/conclave-skip/Sources/Conclave/Skip/ui/call/stage/SlotView.kt`: `StageLiveVideo`
 - `apps/conclave-skip/Sources/Conclave/Skip/PipContent.kt`: `NativePipOverlay`
-- `apps/conclave-skip/Tests/ConclaveTests/TilePictureTests.swift`; `apps/conclave-skip/Tests/ConclaveTests/Skip/VideoRenderingTests.kt`, `PipContentBridgeTests.kt`
+- `apps/conclave-skip/Sources/Conclave/Core/WebRTC/WebRTCClient.swift`, `apps/conclave-skip/Sources/Conclave/Skip/WebRTCClient+Android.kt`: `showPictureAfterPause`
+- `apps/conclave-skip/Tests/ConclaveTests/TilePictureTests.swift`, `CallShownBeforeMediaTests.swift`; `apps/conclave-skip/Tests/ConclaveTests/Skip/VideoRenderingTests.kt`, `PipContentBridgeTests.kt`, `ReceivedMediaThreadTests.kt`

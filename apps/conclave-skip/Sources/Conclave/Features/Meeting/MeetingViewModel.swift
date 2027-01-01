@@ -10500,6 +10500,12 @@ final class MeetingViewModel {
         lifecycleRefreshCounters.recordKeyframeRequests(keyframeProducerIds.count)
 
         let context = currentSocketEventContext()
+        if shouldRestoreRemoteVideo && socketManager.isConnected {
+            Task { @MainActor [weak self] in
+                guard let self, self.isCurrentSocketEvent(context) else { return }
+                await self.applyRemoteConsumerBandwidthPolicy()
+            }
+        }
         Task { @MainActor [weak self] in
             guard let self else { return }
             guard self.isCurrentSocketEvent(context) else { return }

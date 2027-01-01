@@ -248,6 +248,24 @@ struct CallShownBeforeMediaTests {
         await call.finish()
     }
 
+    @Test func comingBackAsksForPicturesBeforeTheRestOfTheCallIsChecked() async {
+        let call = RejoinHarness()
+        call.answerJoins()
+        #expect(await call.joinAnswered())
+        #expect(await settle { !call.viewModel.isSettingUpJoinMedia })
+        call.viewModel.socketManager.isConnected = true
+        call.viewModel.handleAppEnteredBackground()
+        #expect(await settle { !call.media.testLastReceiveVideo })
+
+        call.calls.hold("getProducers")
+        call.viewModel.handleAppBecameActive()
+        call.clearResumeSnapshot()
+        #expect(await settle { call.calls.isHolding("getProducers") })
+        #expect(call.media.testLastReceiveVideo, "the check of the call has only just begun")
+        call.calls.release("getProducers")
+        await call.finish()
+    }
+
     @Test func aTransportTheServerRefusesLaterGoesToAReconnect() async {
         let call = RejoinHarness()
         call.answerJoins()
