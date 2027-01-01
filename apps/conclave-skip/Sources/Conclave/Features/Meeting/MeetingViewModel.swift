@@ -13786,16 +13786,23 @@ final class MeetingViewModel {
         )
     }
 
+    private func chatAuthorName(for userId: String, namedInMessage name: String) -> String {
+        let isInCall = state.isLocalIdentityUserId(userId) || state.knownDisplayName(for: userId) != nil
+        let current = state.chatDisplayName(for: userId)
+        return name.isEmpty || (isInCall && !current.isEmpty) ? current : name
+    }
+
     func makeChatMessageInput(_ message: ChatMessage) -> ChatMessageInput {
         let isOwn = state.isLocalIdentityUserId(message.userId)
         let isAssistant = message.userId == ConclaveAssistantChatIdentity.userId
-        let fullName = state.chatDisplayName(for: message.userId)
-        let senderName = isAssistant ? ConclaveAssistantChatIdentity.displayName : (fullName.isEmpty ? message.displayName : fullName)
+        let senderName = isAssistant
+            ? ConclaveAssistantChatIdentity.displayName
+            : chatAuthorName(for: message.userId, namedInMessage: message.displayName)
         var reply: ChatReplyRef? = nil
         if let replyTo = message.replyTo {
-            let authorName = state.chatDisplayName(for: replyTo.userId)
+            let authorName = chatAuthorName(for: replyTo.userId, namedInMessage: replyTo.displayName)
             let media = replyTo.hasImage == true ? "photo" : (replyTo.hasGif ? "gif" : "")
-            reply = ChatReplyRef(messageId: replyTo.id, authorName: authorName.isEmpty ? replyTo.displayName : authorName,
+            reply = ChatReplyRef(messageId: replyTo.id, authorName: authorName,
                                  isAuthorYou: state.isLocalIdentityUserId(replyTo.userId), preview: replyTo.content,
                                  media: media, isPrivate: replyTo.isDirect ?? false)
         }

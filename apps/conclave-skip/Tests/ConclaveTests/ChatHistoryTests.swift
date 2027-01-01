@@ -55,5 +55,12 @@ struct ChatHistoryTests {
         #expect(viewModel.state.chatMessages.map(\.id) == ["m1"])
         #expect(viewModel.state.chatMessages.first?.delivery == ChatMessageDelivery.delivered)
     }
+
+    @Test func someoneWhoLeftKeepsTheirNameOnWhatTheyWrote() throws {
+        let viewModel = Self.call()
+        try Self.catchUp(viewModel, [("m1", "person_mateo#web", "Mateo", "I will send the budget tonight")])
+        let message = try #require(viewModel.state.chatMessages.first)
+        #expect(viewModel.makeChatMessageInput(message).senderName == "Mateo")
+    }
 }
 #endif
