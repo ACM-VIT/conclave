@@ -9,12 +9,19 @@ export interface RejoinMedia {
   cameraId?: string;
 }
 
+export type RejoinIntent = RejoinMedia & {
+  by: "press" | "reload";
+  personId: string;
+};
+
 export type RejoinTarget = { roomId: string; clientId: string };
 
 const REJOIN_STORAGE_KEY = "conclave:rejoin";
-export const REJOIN_MAX_AGE_MS = 10 * 60 * 1000;
+export const REJOIN_MAX_AGE_MS = 60 * 1000;
 
-const RejoinIntent = z.object({
+const StoredRejoinIntent = z.object({
+  by: z.enum(["press", "reload"]),
+  personId: z.string().min(1),
   roomId: z.string(),
   clientId: z.string(),
   savedAt: z.number(),
@@ -36,19 +43,24 @@ const sessionStore = (): RejoinStorage | null => {
   }
 };
 
+const isReloadedPage = (): boolean => {
+  const [entry] = performance.getEntriesByType("navigation");
+  return entry !== undefined && "type" in entry && entry.type === "reload";
+};
+
 const sameRoom = (a: string, b: string) =>
   a.trim().toLowerCase() === b.trim().toLowerCase() && a.trim().length > 0;
 
 export function saveRejoinIntent(
   target: RejoinTarget,
-  media: RejoinMedia,
+  intent: RejoinIntent,
   storage: RejoinStorage | null = sessionStore(),
   now = Date.now(),
 ): void {
   try {
     storage?.setItem(
       REJOIN_STORAGE_KEY,
-      JSON.stringify({ ...target, savedAt: now, ...media }),
+      JSON.stringify({ ...target, savedAt: now, ...intent }),
     );
   } catch {}
 }
@@ -57,7 +69,8 @@ export function readRejoinIntent(
   target: RejoinTarget,
   storage: RejoinStorage | null = sessionStore(),
   now = Date.now(),
-): RejoinMedia | null {
+  isReload = isReloadedPage(),
+): RejoinIntent | null {
   let value: unknown;
   try {
     const raw = storage?.getItem(REJOIN_STORAGE_KEY);
@@ -66,13 +79,16 @@ export function readRejoinIntent(
   } catch {
     return null;
   }
-  const parsed = RejoinIntent.safeParse(value);
+  const parsed = StoredRejoinIntent.safeParse(value);
   if (!parsed.success) return null;
   const intent = parsed.data;
+  if (intent.by === "reload" && !isReload) return null;
   const age = now - intent.savedAt;
   if (age < 0 || age > REJOIN_MAX_AGE_MS) return null;
   if (!sameRoom(intent.roomId, target.roomId) || intent.clientId !== target.clientId) return null;
   return {
+    by: intent.by,
+    personId: intent.personId,
     isMicOn: intent.isMicOn,
     isCameraOn: intent.isCameraOn && !intent.isAudioOnly,
     isAudioOnly: intent.isAudioOnly,

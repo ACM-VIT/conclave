@@ -82,7 +82,7 @@ import { useMirrorMyVideo } from "../hooks/useMirrorMyVideo";
 import { isSelfViewMirrored } from "../lib/mirror-my-video";
 import { useClipboardCopy } from "../hooks/useClipboardCopy";
 import { useCodeField } from "../hooks/useCodeField";
-import { applyRejoinMedia, saveRejoinIntent, type RejoinMedia } from "../lib/rejoin-intent";
+import { applyRejoinMedia, clearRejoinIntent, saveRejoinIntent, type RejoinMedia } from "../lib/rejoin-intent";
 import { useRejoinMediaRestore } from "../hooks/useRejoinMediaRestore";
 import {
   useBandwidthHeavyPreloadDeferred,
@@ -228,6 +228,7 @@ interface JoinScreenProps {
   setupNotice?: SetupNotice | null;
   onDismissSetupNotice?: () => void;
   initialMedia?: RejoinMedia | null;
+  isRejoinPending?: boolean;
   onInitialMediaUsed?: () => void;
   videoEffects: VideoEffectsState;
   onVideoEffectsChange: Dispatch<SetStateAction<VideoEffectsState>>;
@@ -358,6 +359,7 @@ function JoinScreen({
   setupNotice,
   onDismissSetupNotice,
   initialMedia,
+  isRejoinPending = false,
   onInitialMediaUsed,
   videoEffects,
   onVideoEffectsChange,
@@ -626,6 +628,7 @@ function JoinScreen({
 
   const markUserMediaChoice = () => {
     setRejoin("off");
+    onInitialMediaUsed?.();
     cancelRejoinRestore();
     cancelCaptures((owner) => owner.source === "restore");
   };
@@ -951,10 +954,12 @@ function JoinScreen({
       : liveDisplayName
         ? { ...user, name: liveDisplayName }
         : null;
-  const ensureGuest = (): boolean => {
-    if (!joiningAs) return false;
-    if (joiningAs !== user) onUserChange(buildGuestUser(liveDisplayName, user));
-    return true;
+  const ensureGuest = (): string | null => {
+    if (!joiningAs) return null;
+    if (joiningAs === user && user?.id) return user.id;
+    const guest = buildGuestUser(liveDisplayName, user);
+    onUserChange(guest);
+    return guest.id;
   };
   const joinIntent = useJoinIntent({
     earlyConnections,
@@ -969,6 +974,7 @@ function JoinScreen({
   const cancelRejoinRestore = useRejoinMediaRestore(initialMedia, async (media, signal) => {
     hadCarriedMediaRef.current = true;
     onInitialMediaUsed?.();
+    if (signal.aborted) return;
     if (media.joinsAtOnce) setRejoin("openingDevices");
     await applyRejoinMedia(media, {
       canRestore: () => !signal.aborted,
@@ -1008,7 +1014,8 @@ function JoinScreen({
   };
   const joinMeeting = () => {
     const { destination, onThisPage } = codeField;
-    if (!destination.roomCode || !ensureGuest()) return;
+    const personId = destination.roomCode ? ensureGuest() : null;
+    if (!personId) return;
     if (!onThisPage) {
       const path = buildMeetingPath(destination);
       if (!path) return;
@@ -1016,6 +1023,8 @@ function JoinScreen({
       saveRejoinIntent(
         { roomId: destination.roomCode, clientId: destination.clientId },
         {
+          by: "press",
+          personId,
           ...previewMedia(livePreviewTracks()),
           microphoneId: selectedAudioInputDeviceId,
           cameraId: selectedVideoInputDeviceId,
@@ -1032,7 +1041,8 @@ function JoinScreen({
   };
 
   const rejoinNow = useEffectEvent(joinMeeting);
-  const isRejoining = rejoin === "openingDevices" || (rejoin === "ready" && hasIdentity);
+  const isRejoining =
+    isRejoinPending || rejoin === "openingDevices" || (rejoin === "ready" && hasIdentity);
   useEffect(() => {
     if (rejoin === "ready" && hasIdentity) rejoinNow();
   }, [rejoin, hasIdentity]);
@@ -1089,6 +1099,8 @@ function JoinScreen({
   const handleSignOut = async () => {
     if (isSigningOut) return;
     setIsSigningOut(true);
+    clearRejoinIntent();
+    markUserMediaChoice();
     const clearGuest = () => {
       if (typeof window !== "undefined")
         window.localStorage.removeItem(GUEST_USER_STORAGE_KEY);
@@ -1549,7 +1561,7 @@ function JoinScreen({
             nameInputId={nameInputId}
             name={nameInputValue}
             onNameChange={handleNameInputChange}
-            isLocked={isEntering}
+            isLocked={isEntering || isRejoining}
             waitingFor={waitingFor}
             signIn={
               <a href={getSignInHref()} className={CARD_GHOST}>

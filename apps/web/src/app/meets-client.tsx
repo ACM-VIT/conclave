@@ -80,6 +80,7 @@ import { useMeetTts } from "./hooks/useMeetTts";
 import { useOwnVoice } from "./hooks/useOwnVoice";
 import { mayUseOwnVoice } from "./lib/own-voice";
 import { useWebcamReceiverCapacityProof } from "./hooks/useWebcamReceiverCapacityProof";
+import { useRejoinIntent } from "./hooks/useRejoinIntent";
 import { useAwaitedBackground } from "./hooks/useAwaitedBackground";
 import { useWeakUplinkCamera } from "./hooks/useWeakUplinkCamera";
 import { useWebcamTopLayerDemand } from "./hooks/useWebcamTopLayerDemand";
@@ -181,8 +182,6 @@ import { NETWORK_BLOCKED_MESSAGE } from "./lib/media-path-recovery";
 import type { SetupNotice } from "./lib/setup-notice";
 import type { WebinarDetails } from "./lib/webinar-words";
 import {
-  clearRejoinIntent,
-  readRejoinIntent,
   saveRejoinIntent,
   type RejoinMedia,
 } from "./lib/rejoin-intent";
@@ -493,18 +492,11 @@ export default function MeetsClient({
   const [inviteCodePrompt, setInviteCodePrompt] = useState<{ wasWrong: boolean } | null>(null);
   const [callOutcome, setCallOutcome] = useState<CallOutcome | null>(null);
   const [hasLeft, setHasLeft] = useState(false);
-  const [rejoinMedia, setRejoinMedia] = useState(() =>
-    typeof window === "undefined"
-      ? null
-      : readRejoinIntent({
-          roomId: initialRoomId ?? "",
-          clientId: resolveMeetingClientId(clientId),
-        }),
-  );
-  useEffect(() => {
-    if (rejoinMedia) clearRejoinIntent();
-  }, [rejoinMedia]);
   const [guestStorageReady, setGuestStorageReady] = useState(false);
+  const rejoin = useRejoinIntent(
+    { roomId: initialRoomId ?? "", clientId: resolveMeetingClientId(clientId) },
+    guestStorageReady ? (authSessionUser?.id ?? currentUser?.id ?? null) : undefined,
+  );
   const [appsSocket, setAppsSocket] = useState<Socket | null>(null);
   const [viewSettings, setViewSettings] = useState<MeetViewSettings>(
     readStoredMeetViewSettings,
@@ -702,7 +694,7 @@ export default function MeetsClient({
     adminNotice,
     setAdminNotice,
   } = useMeetState({ initialRoomId, deviceIntents: refs.deviceIntents });
-  if (rejoinMedia && connectionState === "joined") setRejoinMedia(null);
+  if (rejoin.intent && connectionState === "joined") rejoin.drop();
   const [lastSettledState, setLastSettledState] = useState(connectionState);
   const settledState = settledConnectionState(lastSettledState, connectionState);
   if (settledState !== lastSettledState) setLastSettledState(settledState);
@@ -730,7 +722,6 @@ export default function MeetsClient({
     ],
   );
   const isEnteringMeeting = settledState !== "joined" && meetingOwnsMedia(entryPhase);
-  const consumeRejoinMedia = useCallback(() => setRejoinMedia(null), []);
 
   const [serverActiveSpeakerAvailable, setServerActiveSpeakerAvailable] =
     useState(false);
@@ -1029,8 +1020,8 @@ export default function MeetsClient({
     networkManagedVideoQualityRef,
     allowNetworkAutoDowngrade:
       connectionState === "disconnected" || connectionState === "waiting",
-    initialAudioInputDeviceId: rejoinMedia?.microphoneId,
-    initialVideoInputDeviceId: rejoinMedia?.cameraId,
+    initialAudioInputDeviceId: rejoin.intent?.microphoneId,
+    initialVideoInputDeviceId: rejoin.intent?.cameraId,
   });
 
   const isMirrorCamera = useMirrorMyVideo();
@@ -2820,10 +2811,12 @@ export default function MeetsClient({
 
   const keepMediaForReload = () => {
     const isCallRunning = showsCallOutcome && callJoinedAtRef.current !== null;
-    if (!isCallRunning) return;
+    if (!isCallRunning || !currentUser?.id) return;
     saveRejoinIntent(
       { roomId, clientId: resolveMeetingClientId(clientId) },
       {
+        by: "reload",
+        personId: currentUser.id,
         ...publishIntent(refs.deviceIntents.get()),
         isAudioOnly: viewSettings.audioOnlyMode,
         microphoneId: selectedAudioInputDeviceId,
@@ -3402,10 +3395,10 @@ export default function MeetsClient({
       <MeetingOutcomeScreen
         outcome={outcome}
         onRejoin={rejoinPath ? () => {
-          if (outcome.rejoinMedia) {
+          if (outcome.rejoinMedia && currentUser?.id) {
             saveRejoinIntent(
               rejoinDestination,
-              { ...outcome.rejoinMedia, joinsAtOnce: true },
+              { by: "press", personId: currentUser.id, ...outcome.rejoinMedia, joinsAtOnce: true },
             );
           }
           window.location.assign(rejoinPath);
@@ -3669,8 +3662,9 @@ export default function MeetsClient({
         onBrowserAudioPlaybackStarted={handleBrowserAudioPlaybackStarted}
         mediaError={mediaError}
         setupNotice={setupNotice}
-        prejoinInitialMedia={rejoinMedia}
-        onPrejoinInitialMediaUsed={consumeRejoinMedia}
+        prejoinInitialMedia={rejoin.isPersonKnown ? rejoin.intent : null}
+        isRejoinPending={!rejoin.isPersonKnown && rejoin.intent?.joinsAtOnce === true}
+        onPrejoinInitialMediaUsed={rejoin.drop}
         onDismissSetupNotice={() => setSetupNotice(null)}
         isPopoutActive={isPopoutActive}
         isPopoutSupported={isPopoutSupported}

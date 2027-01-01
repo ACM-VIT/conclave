@@ -139,7 +139,7 @@ const memoryStorage = () => {
 
 describe("carrying pre-join choices across a tenant switch", () => {
   const target = { roomId: "review-room", clientId: "review-alt" };
-  const media = { isMicOn: true, isCameraOn: false, isAudioOnly: true };
+  const media = { by: "press", personId: "ana", isMicOn: true, isCameraOn: false, isAudioOnly: true } as const;
 
   it("hands the choices to the destination room until it clears them", () => {
     const storage = memoryStorage();
@@ -159,7 +159,7 @@ describe("carrying pre-join choices across a tenant switch", () => {
       ["not JSON", (s) => s.setItem("conclave:rejoin", "{"), 2_000],
       [
         "wrong types",
-        (s) => s.setItem("conclave:rejoin", JSON.stringify({ ...target, savedAt: 1_000, isMicOn: "yes", isCameraOn: false, isAudioOnly: false })),
+        (s) => s.setItem("conclave:rejoin", JSON.stringify({ ...target, ...media, savedAt: 1_000, isMicOn: "yes", isCameraOn: false, isAudioOnly: false })),
         2_000,
       ],
       [
@@ -179,9 +179,9 @@ describe("carrying pre-join choices across a tenant switch", () => {
     const storage = memoryStorage();
     storage.setItem(
       "conclave:rejoin",
-      JSON.stringify({ ...target, savedAt: 1_000, isMicOn: false, isCameraOn: true, isAudioOnly: true }),
+      JSON.stringify({ ...target, ...media, savedAt: 1_000, isMicOn: false, isCameraOn: true }),
     );
-    expect(readRejoinIntent(target, storage, 2_000)).toEqual({ isMicOn: false, isCameraOn: false, isAudioOnly: true });
+    expect(readRejoinIntent(target, storage, 2_000)).toEqual({ ...media, isMicOn: false });
   });
 });
 

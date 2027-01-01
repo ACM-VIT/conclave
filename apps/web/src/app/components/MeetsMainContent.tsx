@@ -330,6 +330,7 @@ interface MeetsMainContentProps {
   mediaError?: MeetError | null;
   setupNotice?: SetupNotice | null;
   prejoinInitialMedia?: RejoinMedia | null;
+  isRejoinPending?: boolean;
   onPrejoinInitialMediaUsed?: () => void;
   onDismissSetupNotice?: () => void;
   browserAudioNeedsGesture: boolean;
@@ -624,6 +625,7 @@ export default function MeetsMainContent({
   mediaError,
   setupNotice,
   prejoinInitialMedia,
+  isRejoinPending,
   onPrejoinInitialMediaUsed,
   onDismissSetupNotice,
   isPopoutActive,
@@ -2433,6 +2435,7 @@ export default function MeetsMainContent({
             mediaError={mediaError}
             setupNotice={setupNotice}
             initialMedia={prejoinInitialMedia}
+            isRejoinPending={isRejoinPending}
             onInitialMediaUsed={onPrejoinInitialMediaUsed}
             onDismissSetupNotice={onDismissSetupNotice}
             videoEffects={videoEffects}
