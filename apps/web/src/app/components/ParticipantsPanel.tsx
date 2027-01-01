@@ -432,7 +432,7 @@ function ParticipantsPanel({
       )}
 
       {isAdmin && pendingList.length > 0 && (
-        <section className="border-b border-white/10">
+        <section className="flex max-h-[60%] min-h-0 flex-col border-b border-white/10">
           <div className="flex items-center gap-2 pr-4">
             <button
               type="button"
@@ -466,7 +466,7 @@ function ParticipantsPanel({
             </button>
           </div>
           {isPendingExpanded && (
-            <div className="max-h-40 space-y-1 overflow-y-auto px-2 pb-2">
+            <div className="min-h-0 space-y-1 overflow-y-auto px-2 pb-2">
               {pendingList.map(([userId, displayName]) => {
                 const pendingName = formatDisplayName(displayName || userId);
                 return (
