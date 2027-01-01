@@ -1991,6 +1991,13 @@ export default function MeetsMainContent({
     isAudioOnly: viewSettings.audioOnlyMode,
     connectionStats,
   });
+  const isShowingTogether =
+    Boolean(activeScreenShareId) ||
+    isScreenSharing ||
+    Boolean(browserState?.active) ||
+    isGameActive ||
+    Boolean(appsState.activeAppId);
+  const holdTips = isCallStruggling || isShowingTogether;
   const openWhiteboard = useCallback(() => {
     void handleOpenWhiteboard();
   }, [handleOpenWhiteboard]);
@@ -2141,7 +2148,7 @@ export default function MeetsMainContent({
     hasActiveApp: Boolean(appsState.activeAppId),
     hasAppWaiting: hasPollAwaitingVote || hasUnseenQuestion,
     isToastShowing: isJoined && toasts.some(Boolean),
-    isCallStruggling,
+    holdTips,
     onToggleApps: handleToggleApps,
     isDevPlaygroundEnabled,
     isDevPlaygroundActive,
@@ -2790,7 +2797,7 @@ export default function MeetsMainContent({
             onSubmitAssistantApiKey={onSubmitAssistantApiKey}
             onCancelAssistantApiKey={onCancelAssistantApiKey}
             onAssistantToolApproval={onAssistantToolApproval}
-            isCallStruggling={isCallStruggling}
+            holdTips={holdTips}
           />
         </MeetingPanelBoundary>
       )}

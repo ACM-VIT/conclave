@@ -47,6 +47,7 @@ beforeEach(() => {
     },
   });
   window.localStorage.clear();
+  window.sessionStorage.clear();
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -123,7 +124,7 @@ const Call = ({
         onSendReaction={noop}
         onLeave={noop}
         onToggleVideoEffects={noop}
-        isCallStruggling={isCallStruggling}
+        holdTips={isCallStruggling}
       />
       {isChatOpen && (
         <ChatPanel
@@ -135,7 +136,7 @@ const Call = ({
           onSendGif={noop}
           onSendImage={async () => false}
           onClose={noop}
-          isCallStruggling={isCallStruggling}
+          holdTips={isCallStruggling}
         />
       )}
     </>
@@ -311,10 +312,11 @@ describe("one-time tips", () => {
   });
 
   it("wait in the chat as well while a camera is stuck", () => {
-    joinCall({ videoStream: new MediaStream() });
-    passTime(5, 0);
     joinCall({ videoStream: new MediaStream() }, { isChatOpen: true });
-    passTime(3, 0);
+    passTime(3, 10);
+    expect(chatTip()).toBe(true);
+
+    passTime(5, 0);
     expect(chatTip()).toBe(false);
 
     passTime(4, 10);
@@ -323,7 +325,7 @@ describe("one-time tips", () => {
 
   it("show in a call that is set to audio only", () => {
     joinCall({ videoStream: null }, { isAudioOnly: true });
-    passTime(10, 0);
+    passTime(8, 0);
     expect(tip()).toBe(true);
   });
 
@@ -332,7 +334,7 @@ describe("one-time tips", () => {
     joinCall({ videoStream });
     passTime(1, 10);
     joinCall({ videoStream, isVideoAdaptivelyPaused: true });
-    passTime(10, 0);
+    passTime(8, 0);
     expect(tip()).toBe(true);
   });
 });

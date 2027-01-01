@@ -21,9 +21,11 @@ import {
   useId,
   useRef,
   useState,
+  type Dispatch,
   type FormEvent,
   type KeyboardEvent,
   type MouseEvent,
+  type SetStateAction,
 } from "react";
 import { Drawer } from "vaul";
 import { Avatar, ControlButton } from "@conclave/ui-tokens/web";
@@ -515,14 +517,16 @@ function useClickOutside(
 function LeaveControl({
   onLeave,
   onEndForEveryone,
+  menuOpen,
+  setMenuOpen,
 }: {
   onLeave: () => void;
   onEndForEveryone?: () => void;
+  menuOpen: boolean;
+  setMenuOpen: Dispatch<SetStateAction<boolean>>;
 }) {
-  const [menuOpen, setMenuOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
-  const closeMenu = useCallback(() => setMenuOpen(false), []);
-  if (menuOpen && !onEndForEveryone) setMenuOpen(false);
+  const closeMenu = useCallback(() => setMenuOpen(false), [setMenuOpen]);
 
   const press = (event: MouseEvent<HTMLButtonElement>) => {
     if (!onEndForEveryone) {
@@ -656,6 +660,10 @@ function ControlsBar(props: ControlsBarProps) {
     if (next) onVideoInputDeviceChange(next.deviceId);
   }, [onVideoInputDeviceChange, drawerCameras, selectedVideoInputDeviceId]);
 
+  const [dockFlyoutOpen, setDockFlyoutOpen] = useState(false);
+  const [leaveMenuOpen, setLeaveMenuOpen] = useState(false);
+  const endForEveryone = isAdmin && hasOthersInCall ? onEndForEveryone : undefined;
+  if (leaveMenuOpen && !endForEveryone) setLeaveMenuOpen(false);
   const reactionRef = useRef<HTMLDivElement>(null);
   const moreRef = useRef<HTMLDivElement>(null);
   const browserRef = useRef<HTMLDivElement>(null);
@@ -669,7 +677,14 @@ function ControlsBar(props: ControlsBarProps) {
   const hasEffects = config.overflow.some(
     (row) => row.id === "effects" && !row.disabled,
   );
-  const mayShowTips = !props.isCallStruggling;
+  const mayShowTips =
+    !props.holdTips &&
+    !props.isToastShowing &&
+    !moreOpen &&
+    !reactionsOpen &&
+    !browserOpen &&
+    !dockFlyoutOpen &&
+    !leaveMenuOpen;
   const filtersTip = useOneTimeHint("more-filters", {
     enabled: mayShowTips && hasEffects,
     delay: 1800,
@@ -685,8 +700,7 @@ function ControlsBar(props: ControlsBarProps) {
       mayShowTips &&
       !compact &&
       hasGamesControl &&
-      !props.isGamesOpen &&
-      !props.hasActiveGame,
+      !props.isGamesOpen,
     delay: 3000,
   });
   const gifsTip = useOneTimeHint("chat-gifs", {
@@ -698,7 +712,7 @@ function ControlsBar(props: ControlsBarProps) {
     (row) => row.id === "watch" && !row.disabled,
   );
   const watchTip = useOneTimeHint("watch-together", {
-    enabled: mayShowTips && hasWatchControl,
+    enabled: mayShowTips && !compact && hasWatchControl,
     delay: 2200,
   });
 
@@ -739,18 +753,8 @@ function ControlsBar(props: ControlsBarProps) {
   const transcriptState = props.transcriptStatus
     ? TRANSCRIPT_DOCK_STATE[props.transcriptStatus]
     : undefined;
-  const [dockFlyoutOpen, setDockFlyoutOpen] = useState(false);
   const chatRef = useRef<HTMLButtonElement>(null);
   const activitiesRef = useRef<HTMLDivElement>(null);
-  const panelCoachmarkVisible =
-    !moreOpen &&
-    !reactionsOpen &&
-    !browserOpen &&
-    !dockFlyoutOpen &&
-    !filtersTip.visible &&
-    (watchTip.visible ||
-      (gamesTip.visible && !props.isGamesOpen && !props.hasActiveGame) ||
-      (gifsTip.visible && !props.isChatOpen));
 
   const leftById = new Map(config.left.map((d) => [d.id, d]));
   const withTipDismiss = (
@@ -934,12 +938,7 @@ function ControlsBar(props: ControlsBarProps) {
               setMoreOpen((v) => !v);
             }}
           />
-          {filtersTip.visible &&
-          !watchTip.visible &&
-          !props.isToastShowing &&
-          !moreOpen &&
-          !reactionsOpen &&
-          !browserOpen ? (
+          {filtersTip.visible ? (
             <Coachmark
               anchorRef={moreRef}
               title="New filters to check out!"
@@ -1171,7 +1170,9 @@ function ControlsBar(props: ControlsBarProps) {
 
         <LeaveControl
           onLeave={onLeave}
-          onEndForEveryone={showHost && hasOthersInCall ? onEndForEveryone : undefined}
+          onEndForEveryone={endForEveryone}
+          menuOpen={leaveMenuOpen}
+          setMenuOpen={setLeaveMenuOpen}
         />
       </div>
 
@@ -1187,20 +1188,20 @@ function ControlsBar(props: ControlsBarProps) {
               activitiesRef={activitiesRef}
               onFlyoutOpenChange={setDockFlyoutOpen}
             />
-            {panelCoachmarkVisible && watchTip.visible ? (
+            {watchTip.visible ? (
               <WatchTogetherTip
                 anchorRef={activitiesRef}
                 cast={props.coachAvatars}
                 onDismiss={watchTip.dismiss}
               />
-            ) : panelCoachmarkVisible && gamesTip.visible ? (
+            ) : gamesTip.visible ? (
               <Coachmark
                 anchorRef={activitiesRef}
                 title="Games are here!"
                 description="Start a quick room game with everyone."
                 onDismiss={gamesTip.dismiss}
               />
-            ) : panelCoachmarkVisible && gifsTip.visible ? (
+            ) : gifsTip.visible ? (
               <Coachmark
                 anchorRef={chatRef}
                 title="GIFs are here!"
