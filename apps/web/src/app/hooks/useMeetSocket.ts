@@ -10,6 +10,7 @@ import {
   type JoinGrant,
 } from "../lib/held-join-info";
 import { createProducerSlotOrder } from "../lib/producer-slot-order";
+import { createSuppressedVideo } from "../lib/suppressed-video";
 import { toError } from "../lib/utils";
 import type { Socket } from "socket.io-client";
 import type { Device } from "mediasoup-client";
@@ -1374,11 +1375,12 @@ export function useMeetSocket({
   const announcedRemoteProducersRef = useRef<Map<string, ProducerInfo>>(
     new Map(),
   );
-  const suppressedVideoProducersRef = useRef<Map<string, ProducerInfo>>(
-    new Map(),
-  );
   const audioOnlyModeRef = useRef(audioOnlyMode);
   audioOnlyModeRef.current = audioOnlyMode;
+  const [hiddenScreenShare, setHiddenScreenShare] = useState<ProducerInfo | null>(null);
+  const [suppressedVideo] = useState(() =>
+    createSuppressedVideo(() => audioOnlyModeRef.current, setHiddenScreenShare),
+  );
   const pendingScreenProducerCloseIdsRef = useRef<Set<string>>(new Set());
   const screenShareRepublishPromiseRef = useRef<Promise<boolean> | null>(null);
   const [producerSlotOrder] = useState(createProducerSlotOrder);
@@ -2276,7 +2278,7 @@ export function useMeetSocket({
     consumerRecoveryInFlightRef.current.clear();
     consumerConsumeInFlightRef.current.clear();
     announcedRemoteProducersRef.current.clear();
-    suppressedVideoProducersRef.current.clear();
+    suppressedVideo.clear();
     consumerTelemetryRef.current.clear();
     pendingConsumerTelemetryByIdRef.current.clear();
     producerMapRef.current.clear();
@@ -2286,6 +2288,7 @@ export function useMeetSocket({
     adaptiveVideoReceiverLifecycleRef,
     consumersRef,
     producerSlotOrder,
+    suppressedVideo,
   ]);
 
   const cleanupRoomResources = useCallback(
@@ -3513,7 +3516,7 @@ export function useMeetSocket({
       producerSlotOrder.forget(producerId);
       mutedConsumerSinceRef.current.delete(producerId);
       producerPausedStateRef.current.delete(producerId);
-      suppressedVideoProducersRef.current.delete(producerId);
+      suppressedVideo.remove(producerId);
       producerPausedStateRevisionRef.current.delete(producerId);
       adaptivelyPausedConsumerProducerIdsRef.current.delete(producerId);
       consumerTelemetryRef.current.delete(producerId);
@@ -3694,7 +3697,7 @@ export function useMeetSocket({
       consumerRecoveryInFlightRef,
       producerMapRef,
       announcedRemoteProducersRef,
-      suppressedVideoProducersRef,
+      suppressedVideo,
       clearStaleReplacementCleanupTimeout,
       setActiveScreenShareId,
       settleWebcamStartupLatencyReset,
@@ -4028,7 +4031,7 @@ export function useMeetSocket({
       }
 
       announcedRemoteProducersRef.current.delete(producerId);
-      suppressedVideoProducersRef.current.delete(producerId);
+      suppressedVideo.remove(producerId);
       pendingProducersRef.current.delete(producerId);
       consumeRetryAttemptsRef.current.delete(producerId);
       producerPausedStateRef.current.delete(producerId);
@@ -4043,7 +4046,7 @@ export function useMeetSocket({
       pendingProducersRef,
       producerMapRef,
       producerPausedStateRef,
-      suppressedVideoProducersRef,
+      suppressedVideo,
     ],
   );
 
@@ -4958,11 +4961,8 @@ export function useMeetSocket({
       if (producerInfo.producerUserId === userId) {
         return;
       }
-      if (audioOnlyModeRef.current && producerInfo.kind === "video") {
-        suppressedVideoProducersRef.current.set(
-          producerInfo.producerId,
-          producerInfo,
-        );
+      if (suppressedVideo.applies(producerInfo)) {
+        suppressedVideo.add(producerInfo);
         pendingProducersRef.current.delete(producerInfo.producerId);
         return;
       }
@@ -5129,11 +5129,8 @@ export function useMeetSocket({
                 acknowledgedProducerPaused,
               );
             }
-            if (audioOnlyModeRef.current && producerInfo.kind === "video") {
-              suppressedVideoProducersRef.current.set(
-                producerInfo.producerId,
-                producerInfo,
-              );
+            if (suppressedVideo.applies(producerInfo)) {
+              suppressedVideo.add(producerInfo);
               pendingConsumerTelemetryByIdRef.current.delete(response.id);
               void closeServerConsumer(response.id);
               pendingProducersRef.current.delete(producerInfo.producerId);
@@ -5173,11 +5170,8 @@ export function useMeetSocket({
                 }
                 void closeServerConsumer(consumer.id);
               };
-              if (audioOnlyModeRef.current && response.kind === "video") {
-                suppressedVideoProducersRef.current.set(
-                  producerInfo.producerId,
-                  producerInfo,
-                );
+              if (suppressedVideo.applies({ producerId: producerInfo.producerId, kind: response.kind })) {
+                suppressedVideo.add(producerInfo);
                 await discardUncommittedConsumer({
                   confirmRollback: Boolean(options.makeBeforeBreak),
                 });
@@ -5843,14 +5837,13 @@ export function useMeetSocket({
       shouldIgnoreDepartedParticipant,
       videoStallRecoveryTimeoutsRef,
       staleConsumerRecoveryTimeoutsRef,
-      audioOnlyModeRef,
       adaptivelyPausedConsumerProducerIdsRef,
       clearStaleConsumerRecoveryTimeout,
       mutedConsumerSinceRef,
       producerPausedStateRef,
       setProducerPausedState,
       announcedRemoteProducersRef,
-      suppressedVideoProducersRef,
+      suppressedVideo,
       dataSaverMode,
       userId,
     ],
@@ -5860,10 +5853,10 @@ export function useMeetSocket({
   useEffect(() => {
     if (audioOnlyMode) {
       consumersRef.current.forEach((consumer, producerId) => {
-        if (consumer.kind !== "video") return;
+        if (!suppressedVideo.applies({ producerId, kind: consumer.kind })) return;
         const producer = producerMapRef.current.get(producerId);
         if (producer) {
-          suppressedVideoProducersRef.current.set(producerId, {
+          suppressedVideo.add({
             producerId,
             producerUserId: producer.userId,
             kind: producer.kind,
@@ -5886,11 +5879,7 @@ export function useMeetSocket({
       return;
     }
 
-    const suppressedProducers = Array.from(
-      suppressedVideoProducersRef.current.values(),
-    );
-    suppressedVideoProducersRef.current.clear();
-    suppressedProducers.forEach((producer) => void consumeProducer(producer));
+    suppressedVideo.releaseAll().forEach((producer) => void consumeProducer(producer));
   }, [
     audioOnlyMode,
     closeConsumerForSameProducerReconsume,
@@ -5901,8 +5890,12 @@ export function useMeetSocket({
     producerMapRef,
     producerPausedStateRef,
     setActiveScreenShareId,
-    suppressedVideoProducersRef,
+    suppressedVideo,
   ]);
+  const showHiddenScreenShare = useCallback(() => {
+    const share = suppressedVideo.releaseShare();
+    if (share) void consumeProducer(share);
+  }, [consumeProducer, suppressedVideo]);
 
   const scheduleWebcamStartupLatencyResetTimeout = useCallback(
     (producerId: string, callback: () => void, delayMs: number) => {
@@ -11994,5 +11987,7 @@ export function useMeetSocket({
     declineWebinarStageInvite,
     promoteWebinarAttendee,
     demoteWebinarParticipant,
+    hiddenPresenterId: hiddenScreenShare?.producerUserId ?? null,
+    showHiddenScreenShare,
   };
 }

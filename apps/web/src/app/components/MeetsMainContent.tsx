@@ -14,6 +14,7 @@ import {
   Loader2,
   MessageCircleQuestion,
   MonitorPlay,
+  MonitorUp,
   VolumeX,
 } from "lucide-react";
 import type { Socket } from "socket.io-client";
@@ -197,6 +198,8 @@ interface MeetsMainContentProps {
   setDisplayNameInput: Dispatch<SetStateAction<string>>;
   presentationStream: MediaStream | null;
   presenterName: string;
+  hiddenPresenterName: string | null;
+  onShowHiddenScreenShare: () => void;
   presentationProducerId?: string | null;
   screenShareControlState: CapturedSurfaceControlState;
   screenShareCaptureController: CaptureControllerLike | null;
@@ -491,6 +494,8 @@ export default function MeetsMainContent({
   setDisplayNameInput,
   presentationStream,
   presenterName,
+  hiddenPresenterName,
+  onShowHiddenScreenShare,
   presentationProducerId = null,
   screenShareControlState,
   screenShareCaptureController,
@@ -2249,17 +2254,26 @@ export default function MeetsMainContent({
             />
           ) : null}
           <InCallNotice show={viewSettings.audioOnlyMode}>
-            <InCallNoticeCard
-              icon={Headphones}
-              title="Audio-only mode is on"
-              actionLabel="Turn off"
-              onAction={() =>
-                onViewSettingsChange((current) => ({
-                  ...current,
-                  audioOnlyMode: false,
-                }))
-              }
-            />
+            {hiddenPresenterName ? (
+              <InCallNoticeCard
+                icon={MonitorUp}
+                title={`Audio-only mode is on. ${hiddenPresenterName} is presenting.`}
+                actionLabel="Show screen"
+                onAction={onShowHiddenScreenShare}
+              />
+            ) : (
+              <InCallNoticeCard
+                icon={Headphones}
+                title="Audio-only mode is on"
+                actionLabel="Turn off"
+                onAction={() =>
+                  onViewSettingsChange((current) => ({
+                    ...current,
+                    audioOnlyMode: false,
+                  }))
+                }
+              />
+            )}
           </InCallNotice>
         </InCallNoticeSlot>
       ) : null}

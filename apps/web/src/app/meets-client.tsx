@@ -3432,6 +3432,10 @@ export default function MeetsClient({
         setDisplayNameInput={setDisplayNameInput}
         presentationStream={presentationStream}
         presenterName={presenterName || ""}
+        hiddenPresenterName={
+          socket.hiddenPresenterId ? resolveDisplayName(socket.hiddenPresenterId) : null
+        }
+        onShowHiddenScreenShare={socket.showHiddenScreenShare}
         presentationProducerId={presentationProducerId}
         screenShareControlState={screenShareControlState}
         screenShareCaptureController={refs.screenShareCaptureControllerRef.current}
