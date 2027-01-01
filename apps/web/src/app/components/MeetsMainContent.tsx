@@ -127,6 +127,7 @@ import { hasUnseenMeetingQuestion, useMeetingQa } from "../hooks/useMeetingQa";
 import { useMeetingPolls } from "../hooks/useMeetingPolls";
 import { recapProblemText, useMeetingRecap } from "../hooks/useMeetingRecap";
 import { useReconnectHold } from "../hooks/useHeldThroughReconnect";
+import { canShareScreen } from "../lib/media-captures";
 import { panelAppNeedsServerUpdate } from "../lib/panel-app-availability";
 import {
   GAME_DOCK_DEFAULT_WIDTH,
@@ -2072,7 +2073,7 @@ export default function MeetsMainContent({
     reactionOptions,
     onToggleMute: toggleMute,
     onToggleCamera: toggleCamera,
-    onToggleScreenShare: toggleScreenShare,
+    onToggleScreenShare: canShareScreen() ? toggleScreenShare : undefined,
     onToggleChat: handleToggleChat,
     onToggleTranscript: handleToggleTranscript,
     isAiSettingsOpen: isAiPanelOpen,
