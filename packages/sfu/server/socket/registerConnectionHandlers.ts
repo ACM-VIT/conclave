@@ -40,6 +40,7 @@ export const registerConnectionHandlers = (
     const context = createConnectionContext(io, socket, state);
     setSocketContext(socket, context);
     guardSocketListeners(socket, () => forgetLostSeat(context));
+    socket.conn.on("heartbeat", () => context.currentClient?.turnedOffByHost.clear());
 
     registerJoinRoomHandler(context);
     registerRouterHandlers(context);

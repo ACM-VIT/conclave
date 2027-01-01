@@ -128,6 +128,7 @@ export class Client {
   public isMuted: boolean = false;
   public isCameraOff: boolean = false;
   public takesLargeAppUpdates: boolean | null = null;
+  public readonly turnedOffByHost: Set<MediaKind> = new Set();
 
   constructor(options: ClientOptions) {
     this.id = options.id;
@@ -219,6 +220,7 @@ export class Client {
         : null;
 
     if (type === "webcam") {
+      this.turnedOffByHost.delete(producer.kind);
       if (producer.kind === "audio") {
         this.isMuted = producer.paused;
       } else if (producer.kind === "video") {
