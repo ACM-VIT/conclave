@@ -11205,9 +11205,12 @@ export function useMeetSocket({
           };
           return;
         }
-        const joinError = createMeetError(err);
-        if (joinError.code === "ROOM_NOT_FOUND") {
-          console.info("[Meets] No room at this code:", targetRoomId);
+        const joinError: MeetError =
+          err instanceof MeetingEndedError
+            ? { code: "MEETING_ENDED", message: err.message, recoverable: true }
+            : createMeetError(err);
+        if (joinError.code === "ROOM_NOT_FOUND" || joinError.code === "MEETING_ENDED") {
+          console.info("[Meets] No meeting to join at this code:", targetRoomId);
         } else {
           logCallError("[Meets] Error joining room", err);
         }

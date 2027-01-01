@@ -1293,6 +1293,7 @@ function JoinScreen({
         };
       case "inviteCode":
       case "notFound":
+      case "ended":
       case "ready":
         if (!isRoutedRoom) {
           return {
@@ -1305,7 +1306,7 @@ function JoinScreen({
         }
         return asksInviteCode
           ? { label: "Join", onPress: sendInviteCode }
-          : { label: "Join", isDisabled: !canSubmit, onPress: joinMeeting, handlers: joinHandlers };
+          : { label: phase.kind === "ended" ? "Try again" : "Join", isDisabled: !canSubmit, onPress: joinMeeting, handlers: joinHandlers };
     }
   })();
   const entryButton = (
@@ -1334,7 +1335,7 @@ function JoinScreen({
     : (codeLabelOnHome ?? (isRoutedRoom ? "Room" : "Join with a code"));
   const isCodeLabelError =
     (asksInviteCode && phase.wasWrong) ||
-    (codeLabelOnHome !== null && (isNotFound || phase.kind === "failed"));
+    (codeLabelOnHome !== null && (isNotFound || phase.kind === "ended" || phase.kind === "failed"));
 
   return (
     <div className="relative min-h-screen w-full bg-[#0a0a0b] text-[#fafafa] [&_:is(a,button,input,select,textarea)]:scroll-mt-[calc(env(safe-area-inset-top,0px)+5rem)]">
