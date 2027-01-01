@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  COMPANION_RAIL,
   PARTICIPANT_RAIL,
   STAGE_GAP,
   SIDE_BY_SIDE_PREFERRED_MAIN,
@@ -35,10 +34,11 @@ describe("chooseStageSplit", () => {
   });
 
   it("keeps the main surface at its minimum size whenever a rail is shown", () => {
-    for (const rail of [PARTICIPANT_RAIL, COMPANION_RAIL]) {
+    for (const aspect of [null, 9 / 16, 16 / 10, 16 / 9, 21 / 9]) {
+      const rail = PARTICIPANT_RAIL;
       for (let width = 120; width <= 1600; width += 13) {
         for (let height = 60; height <= 1000; height += 11) {
-          const split = chooseStageSplit({ width, height }, rail);
+          const split = chooseStageSplit({ width, height }, rail, aspect);
           const main = stageMainSize({ width, height }, split);
           if (split.mode === "main-only") {
             expect(main).toEqual({ width, height });

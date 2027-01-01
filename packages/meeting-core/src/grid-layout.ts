@@ -687,7 +687,7 @@ export function computeStageRailLayout(
   };
 }
 
-export type StageMode = "tiled" | "spotlight" | "sideBySide" | "sidebar";
+export type StageMode = "tiled" | "spotlight" | "sidebar";
 
 export interface StageModeInput {
   /** Visible participant count (incl. self). */
@@ -696,20 +696,19 @@ export interface StageModeInput {
   presenting: boolean;
   /** A tile is explicitly pinned to the stage. */
   pinned: boolean;
-  /** There is an active *video* speaker (not just the presentation). */
-  hasActiveVideoSpeaker: boolean;
   /** Above this count (no presentation) Meet uses a sidebar instead of tiled. */
   tiledThreshold?: number;
 }
 
 /**
  * Meet "Auto" mode selection that runs ABOVE the grid packer. The packer is the
- * engine for the `tiled` mode and for the people rail in `sidebar`/`sideBySide`.
+ * engine for the `tiled` mode and for the people rail in `sidebar`.
  */
 export function chooseStageMode(input: StageModeInput): StageMode {
-  const { count, presenting, pinned, hasActiveVideoSpeaker, tiledThreshold = 12 } = input;
-  if (pinned || count <= 2 || (presenting && !hasActiveVideoSpeaker)) return "spotlight";
-  if (presenting) return "sideBySide";
+  const { count, presenting, pinned, tiledThreshold = 12 } = input;
+  if (pinned) return "spotlight";
+  if (presenting) return "sidebar";
+  if (count <= 2) return "spotlight";
   if (count <= tiledThreshold) return "tiled";
   return "sidebar";
 }

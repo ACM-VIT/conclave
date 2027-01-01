@@ -32,14 +32,6 @@ export const PARTICIPANT_RAIL: StageRailSpec = {
   stackMax: 128,
 };
 
-export const COMPANION_RAIL: StageRailSpec = {
-  sideRatio: 0.32,
-  sideMin: 160,
-  sideMax: 448,
-  stackMin: 112,
-  stackMax: 160,
-};
-
 const clamp = (value: number, min: number, max: number) =>
   Math.min(Math.max(value, min), max);
 
@@ -64,10 +56,15 @@ export function stageMainSize(size: StageSize, split: StageSplit): StageSize {
 export function stageSplitCandidates(
   size: StageSize,
   rail: StageRailSpec,
+  mainAspect: number | null = null,
 ): StageSplit[] {
+  const sideRoom =
+    mainAspect === null
+      ? size.width * rail.sideRatio
+      : size.width - STAGE_GAP - size.height * mainAspect;
   const side: StageSplit = {
     mode: "side",
-    railSize: clamp(Math.round(size.width * rail.sideRatio), rail.sideMin, rail.sideMax),
+    railSize: clamp(Math.round(sideRoom), rail.sideMin, rail.sideMax),
   };
   const stack: StageSplit = {
     mode: "stack",
@@ -86,11 +83,12 @@ export function stageSplitCandidates(
 export function chooseStageSplit(
   size: StageSize | null,
   rail: StageRailSpec,
+  mainAspect: number | null = null,
 ): StageSplit {
   if (!size || size.width <= 0 || size.height <= 0) {
     return { mode: "side", railSize: rail.sideMin };
   }
-  const candidates = stageSplitCandidates(size, rail);
+  const candidates = stageSplitCandidates(size, rail, mainAspect);
   const side = candidates.find((split) => split.mode === "side");
   if (
     side &&

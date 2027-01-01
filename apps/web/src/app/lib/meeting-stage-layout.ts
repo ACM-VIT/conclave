@@ -10,7 +10,6 @@ import {
   type StageSurface,
 } from "./stage-overlay";
 import {
-  COMPANION_RAIL,
   PARTICIPANT_RAIL,
   STAGE_GAP,
   chooseStageSplit,
@@ -56,7 +55,6 @@ interface MeetingStageLayoutInput {
   participants: readonly Participant[];
   preferredCamera: CameraTile | null;
   pinnedCamera: CameraTile | null;
-  companionCamera: CameraTile | null;
   share: StageShare | null;
   spotlight: boolean;
   selfView: SelfViewRequest;
@@ -64,11 +62,10 @@ interface MeetingStageLayoutInput {
   maxTiles: number;
 }
 
-export const RAIL_TILE_SIZE = 112;
+const TILE_ASPECT = 16 / 9;
 const RAIL_STACK_PADDING = 4;
-const COMPANION_RAIL_INSET = 4;
-const COMPANION_HEIGHT_RATIO = 0.35;
-const COMPANION_STACK_WEIGHT = 1.15;
+const RAIL_STACK_TILE_MIN_WIDTH = 88;
+const SELF_TILE_NEIGHBOURS = 2;
 const COMPACT_PIN_MAX: StageSize = { width: 112, height: 72 };
 const COMPACT_PIN_RATIO: StageSize = { width: 0.48, height: 0.6 };
 
@@ -84,20 +81,25 @@ const tileId = (tile: MeetingStageTile) =>
 const remoteIds = (tiles: readonly MeetingStageTile[]) =>
   tiles.flatMap((tile) => (tile.kind === "remote" ? [tile.participant.userId] : []));
 
+const railRun = (size: StageSize, split: StageSplit) =>
+  split.mode === "stack"
+    ? { length: size.width, tile: RAIL_STACK_TILE_MIN_WIDTH }
+    : { length: size.height, tile: Math.min(Math.floor(split.railSize / TILE_ASPECT), size.height) };
+
 function placeStageTiles(
   {
     size,
     participants,
     preferredCamera,
     pinnedCamera,
-    companionCamera,
     share,
     spotlight,
     maxTiles,
   }: MeetingStageLayoutInput,
   tileSelfView: boolean,
 ) {
-  const split = chooseStageSplit(size, companionCamera ? COMPANION_RAIL : PARTICIPANT_RAIL);
+  const mainAspect = share && !pinnedCamera ? share.aspect ?? TILE_ASPECT : TILE_ASPECT;
+  const split = chooseStageSplit(size, PARTICIPANT_RAIL, mainAspect);
   const railAvailable = !spotlight && split.mode !== "main-only";
   const presentation = { kind: "presentation" } as const;
   const main = share && (!pinnedCamera || split.mode !== "side" || !railAvailable)
@@ -106,54 +108,46 @@ function placeStageTiles(
 
   if (!main) return null;
 
-  const companion = railAvailable ? companionCamera : null;
   const displacedPin = main.kind === "presentation" ? pinnedCamera : null;
   const requiredRailTile = railAvailable
     ? displacedPin ?? (share && main.kind !== "presentation" ? presentation : null)
     : null;
   const compactPin = railAvailable ? null : displacedPin;
-  const placedTiles = [main, companion, requiredRailTile, compactPin];
+  const placedTiles = [main, requiredRailTile, compactPin];
   const placedRemoteIds = new Set(placedTiles.flatMap((tile) =>
     tile?.kind === "remote" ? [tile.participant.userId] : [],
   ));
   const candidates = participants.filter((participant) => !placedRemoteIds.has(participant.userId));
-  const railLength = !railAvailable
-    ? 0
-    : split.mode === "stack"
-      ? companion
-        ? (size.width - STAGE_GAP) / (1 + COMPANION_STACK_WEIGHT)
-        : size.width
-      : companion
-        ? size.height * COMPANION_HEIGHT_RATIO
-        : size.height;
-  const railBudget = Math.max(0, maxTiles - 1 - Number(Boolean(companion)));
+  const run = railRun(size, split);
+  const railBudget = Math.max(0, maxTiles - 1);
+  const fitRail = (fixedTileCount: number) =>
+    computeStageRailLayout({
+      candidateCount: candidates.length,
+      fixedTileCount,
+      maxTiles: railBudget,
+      railHeight: railAvailable ? run.length : 0,
+      tileHeight: run.tile,
+      gap: STAGE_GAP,
+    });
   const requiredCount = Number(Boolean(requiredRailTile));
+  const freeSlots = Math.min(fitRail(requiredCount).slotCount, railBudget) - requiredCount;
   const localInRail = railAvailable &&
     tileSelfView &&
     !placedTiles.some((tile) => tile?.kind === "local") &&
-    railBudget > requiredCount &&
-    (!isMeasured(size) || railLength >= RAIL_TILE_SIZE * (requiredCount + 1) + STAGE_GAP * requiredCount);
+    (!isMeasured(size) || freeSlots > Math.min(candidates.length, SELF_TILE_NEIGHBOURS));
   const fixedCount = requiredCount + Number(localInRail);
-  const capacity = computeStageRailLayout({
-    candidateCount: candidates.length,
-    fixedTileCount: fixedCount,
-    maxTiles: railBudget,
-    railHeight: railLength,
-    tileHeight: RAIL_TILE_SIZE,
-    gap: STAGE_GAP,
-  });
+  const capacity = fitRail(fixedCount);
   const rail: MeetingStageTile[] = [
     ...(requiredRailTile ? [requiredRailTile] : []),
     ...(localInRail ? [{ kind: "local" } as const] : []),
     ...candidates.slice(0, capacity.remoteCapacity).map((participant) => ({ kind: "remote" as const, participant })),
   ];
   const hiddenParticipants = candidates.slice(capacity.remoteCapacity);
-  const tiles = [main, companion, ...rail, compactPin].filter((tile) => tile !== null);
+  const tiles = [main, ...rail, compactPin].filter((tile) => tile !== null);
 
   return {
     main,
     split,
-    companion,
     rail,
     compactPin,
     tiles,
@@ -169,28 +163,21 @@ type PlacedStageTiles = NonNullable<ReturnType<typeof placeStageTiles>>;
 
 export interface StageRects {
   main: StageRect;
-  companion: StageRect | null;
-  railBox: StageRect | null;
   rail: StageRect[];
   overflow: StageRect | null;
   compactPin: StageRect | null;
 }
 
 function measureStage(size: StageSize, placed: PlacedStageTiles): StageRects {
-  const { split, companion, compactPin } = placed;
+  const { split, compactPin } = placed;
   const railTileCount = placed.rail.length + Number(placed.overflow);
-  const hasSideSurface = split.mode !== "main-only" && (companion !== null || railTileCount > 0);
+  const hasRail = split.mode !== "main-only" && railTileCount > 0;
   const side = split.mode === "side";
-  const main: StageRect = !hasSideSurface
+  const main: StageRect = !hasRail
     ? { x: 0, y: 0, ...size }
     : side
       ? { x: 0, y: 0, width: size.width - STAGE_GAP - split.railSize, height: size.height }
       : { x: 0, y: 0, width: size.width, height: size.height - STAGE_GAP - split.railSize };
-  const sideBox: StageRect | null = !hasSideSurface
-    ? null
-    : side
-      ? { x: size.width - split.railSize, y: 0, width: split.railSize, height: size.height }
-      : { x: 0, y: size.height - split.railSize, width: size.width, height: split.railSize };
   const pinRect = compactPin
     ? {
         width: Math.min(COMPACT_PIN_MAX.width, main.width * COMPACT_PIN_RATIO.width),
@@ -199,51 +186,30 @@ function measureStage(size: StageSize, placed: PlacedStageTiles): StageRects {
     : null;
   const rects: StageRects = {
     main,
-    companion: null,
-    railBox: null,
     rail: [],
     overflow: null,
     compactPin: pinRect && { x: 0, y: main.height - pinRect.height, ...pinRect },
   };
-  if (!sideBox) return rects;
+  if (!hasRail) return rects;
 
-  const railRun = railTileCount * RAIL_TILE_SIZE + Math.max(0, railTileCount - 1) * STAGE_GAP;
-  let railBox = sideBox;
-  if (companion) {
-    if (railTileCount === 0) {
-      rects.companion = sideBox;
-      return rects;
-    }
-    if (side) {
-      const railHeight = Math.min(railRun, sideBox.height * COMPANION_HEIGHT_RATIO);
-      rects.companion = { ...sideBox, height: sideBox.height - STAGE_GAP - railHeight };
-      railBox = { ...sideBox, y: sideBox.y + sideBox.height - railHeight, height: railHeight };
-    } else {
-      const companionWidth =
-        ((sideBox.width - STAGE_GAP) * COMPANION_STACK_WEIGHT) / (1 + COMPANION_STACK_WEIGHT);
-      rects.companion = { ...sideBox, width: companionWidth };
-      railBox = {
-        ...sideBox,
-        x: sideBox.x + companionWidth + STAGE_GAP,
-        width: sideBox.width - STAGE_GAP - companionWidth,
+  const run = railRun(size, split);
+  const stackTileHeight = split.railSize - RAIL_STACK_PADDING;
+  const tile: StageSize = side
+    ? { width: split.railSize, height: run.tile }
+    : {
+        width: Math.max(
+          run.tile,
+          Math.min(
+            Math.floor((run.length - STAGE_GAP * (railTileCount - 1)) / railTileCount),
+            Math.floor(stackTileHeight * TILE_ASPECT),
+          ),
+        ),
+        height: stackTileHeight,
       };
-    }
-  }
-  rects.railBox = railBox;
   const tileRect = (index: number): StageRect =>
     side
-      ? {
-          x: railBox.x,
-          y: railBox.y + index * (RAIL_TILE_SIZE + STAGE_GAP),
-          width: railBox.width - (companion ? COMPANION_RAIL_INSET : 0),
-          height: Math.min(RAIL_TILE_SIZE, railBox.height),
-        }
-      : {
-          x: railBox.x + index * (RAIL_TILE_SIZE + STAGE_GAP),
-          y: railBox.y,
-          width: RAIL_TILE_SIZE,
-          height: railBox.height - RAIL_STACK_PADDING,
-        };
+      ? { x: size.width - split.railSize, y: index * (tile.height + STAGE_GAP), ...tile }
+      : { x: index * (tile.width + STAGE_GAP), y: size.height - split.railSize, ...tile };
   rects.rail = placed.rail.map((_tile, index) => tileRect(index));
   rects.overflow = placed.overflow ? tileRect(placed.rail.length) : null;
   return rects;
@@ -258,7 +224,6 @@ function stageSurfaces(placed: PlacedStageTiles, rects: StageRects, share: Stage
     share && placed.main.kind === "presentation"
       ? { kind: "share", rect: rects.main, share }
       : surface(placed.main, rects.main),
-    ...(placed.companion && rects.companion ? [surface(placed.companion, rects.companion)] : []),
     ...placed.rail.map((tile, index) => surface(tile, rects.rail[index])),
     ...(rects.overflow ? [{ rect: rects.overflow, kind: "overflow" } satisfies StageSurface] : []),
     ...(rects.compactPin ? [{ rect: rects.compactPin, kind: "compact-pin" } satisfies StageSurface] : []),
@@ -275,6 +240,11 @@ function placeDetachedSelfView(
   return overlay
     ? { placement: form, ...overlay }
     : { placement: "pill", ...placeCompactStageOverlay({ bounds: size, surfaces, corner: selfView.corner }) };
+}
+
+export function countStageCameras(input: MeetingStageLayoutInput) {
+  const placed = placeStageTiles(input, input.selfView.mode === "tile");
+  return placed ? remoteIds(placed.tiles).length : 0;
 }
 
 export function resolveMeetingStageLayout(input: MeetingStageLayoutInput) {

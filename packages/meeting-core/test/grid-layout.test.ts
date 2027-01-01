@@ -837,7 +837,6 @@ describe("chooseStageMode", () => {
     count: 5,
     presenting: false,
     pinned: false,
-    hasActiveVideoSpeaker: false,
     ...overrides,
   });
 
@@ -850,16 +849,8 @@ describe("chooseStageMode", () => {
     expect(chooseStageMode(input({ count: 1 }))).toBe("spotlight");
   });
 
-  it("spotlights a presentation with no active video speaker", () => {
-    expect(
-      chooseStageMode(input({ presenting: true, hasActiveVideoSpeaker: false })),
-    ).toBe("spotlight");
-  });
-
-  it("uses side-by-side when presenting with an active video speaker", () => {
-    expect(
-      chooseStageMode(input({ presenting: true, hasActiveVideoSpeaker: true })),
-    ).toBe("sideBySide");
+  it.each([1, 2, 5, 20])("keeps people beside a shared screen with %i in the call", (count) => {
+    expect(chooseStageMode(input({ presenting: true, count }))).toBe("sidebar");
   });
 
   it("tiles a mid-size meeting", () => {

@@ -53,7 +53,6 @@ import TileNameplate from "./TileNameplate";
 import {
   stageRailClass,
   stageRailStyle,
-  stageRailTileClass,
   stageRectSize,
   stageSplitClass,
 } from "./stage-layout";
@@ -87,6 +86,7 @@ import {
   LOCAL_TILE_ID,
   OVERFLOW_TILE_ID,
   PRESENTATION_TILE_ID,
+  countStageCameras,
   resolveMeetingStageLayout,
   resolveTiledGridPlacement,
   type MeetingStageTile,
@@ -259,8 +259,11 @@ const REFLOW_DURATION_MS = 280;
 const FLIP_EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
 const FONT_SANS = "'PolySans Trial', system-ui, sans-serif";
 const LOCAL_STAGE_ID = "__local__";
+const LOCAL_CAMERA = { kind: "local" } as const;
 
-type EffectiveMeetViewMode = MeetViewMode | "sideBySide";
+const remoteCamera = (participant: Participant | null) =>
+  participant ? { kind: "remote" as const, participant } : null;
+
 type ResolvedSelfViewMode = Exclude<MeetSelfViewMode, "auto">;
 type SelfPresentationView = "placeholder" | "preview";
 type MeetRoomTilingWarmReason =
@@ -368,6 +371,11 @@ const hasLiveTrack = (
 
 const hasLiveVideo = (stream: MediaStream | null | undefined) =>
   hasLiveTrack(stream, "video");
+
+const trackAspect = (stream: MediaStream | null) => {
+  const { width = 0, height = 0 } = stream?.getVideoTracks()[0]?.getSettings() ?? {};
+  return width > 0 && height > 0 ? width / height : null;
+};
 
 const formatPresentingLabel = (presenterName: string) =>
   presenterName === "You" ? "You're presenting" : `${presenterName} is presenting`;
@@ -916,7 +924,9 @@ function GridLayout({
         }
       : undefined;
   const presentationAspect =
-    presentationFrame && presentationFrame.stream === presentationStream ? presentationFrame.aspect : null;
+    presentationFrame && presentationFrame.stream === presentationStream
+      ? presentationFrame.aspect
+      : trackAspect(presentationStream);
   const hasPresentationZoom = Boolean(
     presentationCaptureControl?.controller && selfPresentationView === "preview",
   );
@@ -1029,11 +1039,8 @@ function GridLayout({
     ]
   );
   const roomSpeakerParticipantIds = useMemo(
-    () => [
-      ...(canRenderSelfView ? [currentUserId] : []),
-      ...remoteInput.map((participant) => participant.userId),
-    ],
-    [canRenderSelfView, currentUserId, remoteInput],
+    () => remoteInput.map((participant) => participant.userId),
+    [remoteInput],
   );
   const featuredSpeakerId = useStableSpeakerId({
     primarySpeakerId: activeSpeakerId,
@@ -1056,36 +1063,18 @@ function GridLayout({
     : "tile";
   const shouldShowSelfAsTile =
     canRenderSelfView && (effectiveSelfViewMode === "tile" || isLocalPinned);
-  const isLocalFeaturedSpeaker = featuredSpeakerId === currentUserId;
   const featuredRemoteParticipant =
-    featuredSpeakerId && featuredSpeakerId !== currentUserId
-      ? remoteInput.find((participant) => participant.userId === featuredSpeakerId) ??
-        null
-      : null;
-  const hasFeaturedVideoSpeaker =
-    isLocalFeaturedSpeaker
-      ? shouldShowSelfAsTile && !isCameraOff && hasLiveVideo(localStream)
-      : Boolean(
-          featuredRemoteParticipant &&
-            participantHasLiveVideo(featuredRemoteParticipant),
-        );
+    remoteInput.find((participant) => participant.userId === featuredSpeakerId) ?? null;
   const autoStageMode = chooseStageMode({
     count: remoteInput.length + (canRenderSelfView ? 1 : 0),
     presenting: hasPresentation,
     pinned: Boolean(pinnedId),
-    hasActiveVideoSpeaker: hasFeaturedVideoSpeaker,
   });
-  const effectiveViewMode: EffectiveMeetViewMode =
-    viewSettings.mode === "auto"
-      ? autoStageMode === "sidebar" ||
-        autoStageMode === "spotlight" ||
-        autoStageMode === "sideBySide"
-        ? autoStageMode
-        : "tiled"
-      : viewSettings.mode;
+  const effectiveViewMode: MeetViewMode =
+    viewSettings.mode === "auto" ? autoStageMode : viewSettings.mode;
   const pinsCameraOverPresentation =
     Boolean(pinnedId) && pinnedId !== PRESENTATION_TILE_ID && hasPresentation;
-  const renderedViewMode: EffectiveMeetViewMode =
+  const renderedViewMode: MeetViewMode =
     pinsCameraOverPresentation &&
     (effectiveViewMode === "tiled" || effectiveViewMode === "spotlight")
       ? "sidebar"
@@ -1130,6 +1119,9 @@ function GridLayout({
     return () => observer.disconnect();
   }, []);
 
+  const gridUsableWidth = Math.max(0, gridSize.width - GRID_PADDING * 2);
+  const gridUsableHeight = Math.max(0, gridSize.height - GRID_PADDING * 2);
+
   const prevReserveRef = useRef(sidePanelReserve);
   useLayoutEffect(() => {
     if (prevReserveRef.current === sidePanelReserve) return;
@@ -1169,14 +1161,13 @@ function GridLayout({
   const maxGridTiles =
     renderedViewMode === "spotlight"
       ? 1
-      : renderedViewMode === "sidebar" || renderedViewMode === "sideBySide"
+      : renderedViewMode === "sidebar"
         ? Math.min(requestedMaxTiles, 8)
         : usesMeasuredAutoTileLimit
           ? autoGridTileLimit
           : requestedMaxTiles;
   const wantsStageLayout =
     renderedViewMode === "sidebar" ||
-    renderedViewMode === "sideBySide" ||
     renderedViewMode === "spotlight" ||
     Boolean(pinnedId);
   const hasGridPresentationTile = hasPresentation && !wantsStageLayout;
@@ -1191,14 +1182,52 @@ function GridLayout({
     maxRemoteWithoutOverflow,
     isOverflowOpen,
   });
+  const pinnedParticipant =
+    remoteInput.find((participant) => participant.userId === pinnedId) ?? null;
+  const stageInput = useMemo(
+    () => wantsStageLayout
+      ? {
+          size: { width: gridUsableWidth, height: gridUsableHeight },
+          pinnedCamera: isLocalPinned ? LOCAL_CAMERA : remoteCamera(pinnedParticipant),
+          share: stageShare,
+          spotlight: renderedViewMode === "spotlight",
+          selfView: { mode: effectiveSelfViewMode, corner: requestedSelfViewCorner },
+          galleryOpen: isOverflowOpen,
+          maxTiles: maxGridTiles,
+        }
+      : null,
+    [
+      effectiveSelfViewMode,
+      gridUsableHeight,
+      gridUsableWidth,
+      isLocalPinned,
+      isOverflowOpen,
+      maxGridTiles,
+      pinnedParticipant,
+      renderedViewMode,
+      requestedSelfViewCorner,
+      stageShare,
+      wantsStageLayout,
+    ],
+  );
+  const stageCameraCount = useMemo(
+    () => stageInput && countStageCameras({
+      ...stageInput,
+      participants: remoteInput,
+      preferredCamera: remoteCamera(featuredRemoteParticipant ?? remoteInput[0] ?? null),
+    }),
+    [featuredRemoteParticipant, remoteInput, stageInput],
+  );
   const orderedRemoteParticipants = useSmartParticipantOrder(
     remoteInput,
-    activeSpeakerId,
+    stageInput && activeSpeakerId === pinnedId ? null : activeSpeakerId,
     {
       promoteDelayMs: ROOM_TILING_PROMOTE_DELAY_MS,
       minSwitchIntervalMs: ROOM_TILING_MIN_SWITCH_INTERVAL_MS,
-      minParticipantsForReorder: maxRemoteWithoutOverflow + 1,
-      visibleParticipantLimit: maxVisibleRemoteParticipants,
+      minParticipantsForReorder: (stageCameraCount ?? maxRemoteWithoutOverflow) + 1,
+      visibleParticipantLimit: stageCameraCount === null
+        ? maxVisibleRemoteParticipants
+        : stageCameraCount - Number(pinnedParticipant !== null),
     },
   );
   const orderedRemoteParticipantIds = useMemo(
@@ -1227,10 +1256,6 @@ function GridLayout({
       return next.size === prev.size ? prev : next;
     });
   }, [orderedRemoteParticipantIds]);
-  const pinnedParticipant =
-    pinnedId && pinnedId !== LOCAL_STAGE_ID && pinnedId !== PRESENTATION_TILE_ID
-      ? orderedRemoteParticipants.find((p) => p.userId === pinnedId) ?? null
-      : null;
   useEffect(() => {
     if (
       pinnedId &&
@@ -1264,64 +1289,20 @@ function GridLayout({
     );
   }, [orderedRemoteParticipants, visibleParticipants]);
   const preferredRemoteParticipant = featuredRemoteParticipant ?? orderedRemoteParticipants[0] ?? null;
-  const companionParticipant = useMemo(() => {
-    if (renderedViewMode !== "sideBySide" || !hasPresentation) return null;
-    return featuredRemoteParticipant && participantHasLiveVideo(featuredRemoteParticipant)
-      ? featuredRemoteParticipant
-      : orderedRemoteParticipants.find(participantHasLiveVideo) ?? null;
-  }, [featuredRemoteParticipant, hasPresentation, orderedRemoteParticipants, renderedViewMode]);
-  const stageLayout = useMemo(() => {
-    if (!wantsStageLayout) return null;
-    const local = { kind: "local" } as const;
-    const useFeaturedSelf = isLocalFeaturedSpeaker && hasFeaturedVideoSpeaker;
-    const remoteTile = (participant: Participant | null) =>
-      participant ? { kind: "remote" as const, participant } : null;
-
-    return resolveMeetingStageLayout({
-      size: {
-        width: Math.max(0, gridSize.width - GRID_PADDING * 2),
-        height: Math.max(0, gridSize.height - GRID_PADDING * 2),
-      },
+  const stageLayout = useMemo(
+    () => stageInput && resolveMeetingStageLayout({
+      ...stageInput,
       participants: orderedRemoteParticipants,
-      pinnedCamera: isLocalPinned ? local : remoteTile(pinnedParticipant),
-      preferredCamera: useFeaturedSelf ? local : remoteTile(preferredRemoteParticipant),
-      companionCamera: renderedViewMode === "sideBySide" && stageShare
-        ? useFeaturedSelf ? local : remoteTile(companionParticipant)
-        : null,
-      share: stageShare,
-      spotlight: renderedViewMode === "spotlight",
-      selfView: { mode: effectiveSelfViewMode, corner: requestedSelfViewCorner },
-      galleryOpen: isOverflowOpen,
-      maxTiles: maxGridTiles,
-    });
-  }, [
-    companionParticipant,
-    effectiveSelfViewMode,
-    gridSize,
-    hasFeaturedVideoSpeaker,
-    isLocalFeaturedSpeaker,
-    isLocalPinned,
-    isOverflowOpen,
-    maxGridTiles,
-    orderedRemoteParticipants,
-    pinnedParticipant,
-    preferredRemoteParticipant,
-    renderedViewMode,
-    requestedSelfViewCorner,
-    stageShare,
-    wantsStageLayout,
-  ]);
+      preferredCamera: remoteCamera(preferredRemoteParticipant),
+    }),
+    [orderedRemoteParticipants, preferredRemoteParticipant, stageInput],
+  );
   const usesStageLayout = stageLayout !== null;
   const usesSpotlightLayout = usesStageLayout && renderedViewMode === "spotlight";
   const stageMainKind = stageLayout?.main.kind ?? null;
   const stageMainParticipantId = stageLayout?.main.kind === "remote"
     ? stageLayout.main.participant.userId
     : null;
-  const sideBySideCompanionKind = stageLayout?.companion?.kind ?? null;
-  const sideBySideCompanionParticipantId = stageLayout?.companion?.kind === "remote"
-    ? stageLayout.companion.participant.userId
-    : null;
-  const usesSideBySideLayout = sideBySideCompanionKind !== null;
   const stageRailFixedTileCount = stageLayout?.fixedRailCount ?? 0;
   const stageRailTileCount = stageLayout ? stageLayout.rail.length + Number(stageLayout.overflow) : 0;
   const stageRailCapacity = stageLayout?.railSlots ?? 0;
@@ -1448,8 +1429,6 @@ function GridLayout({
     visibleParticipants,
   ]);
   const totalParticipants = tiledGridTileIds.length;
-  const gridUsableWidth = Math.max(0, gridSize.width - GRID_PADDING * 2);
-  const gridUsableHeight = Math.max(0, gridSize.height - GRID_PADDING * 2);
   const isMobilePortraitGrid = isMobilePortrait(
     isMobile,
     gridUsableWidth,
@@ -1954,16 +1933,6 @@ function GridLayout({
         candidateMainKind: stageMainKind ?? "none",
         rects: stageLayout?.rects ?? null,
         mainParticipantId: usesStageLayout ? stageMainParticipantId : null,
-        sideCompanionKind: usesSideBySideLayout
-          ? sideBySideCompanionKind ?? "none"
-          : "none",
-        sideCompanionId:
-          usesSideBySideLayout && sideBySideCompanionKind === "local"
-            ? currentUserId
-            : usesSideBySideLayout
-              ? sideBySideCompanionParticipantId
-              : null,
-        sideBySide: usesSideBySideLayout,
         spotlight: usesSpotlightLayout,
       },
       selfView: {
@@ -2032,8 +2001,6 @@ function GridLayout({
       roomTilingScores,
       roomTilingWarmIds,
       selfViewPlacement,
-      sideBySideCompanionKind,
-      sideBySideCompanionParticipantId,
       stageLayout,
       stagePlacement,
       stageRailCapacity,
@@ -2043,7 +2010,6 @@ function GridLayout({
       stageRailRemoteCapacity,
       totalParticipants,
       usesAutoDynamicCrop,
-      usesSideBySideLayout,
       usesSpotlightLayout,
       usesStageLayout,
       viewSettings.mode,
@@ -2174,7 +2140,7 @@ function GridLayout({
     [registerTile],
   );
 
-  const renderStageTile = (tile: MeetingStageTile, slot: "main" | "companion" | "rail") => {
+  const renderStageTile = (tile: MeetingStageTile, slot: "main" | "rail") => {
     switch (tile.kind) {
       case "presentation":
         return presentationStream ? (
@@ -2206,7 +2172,7 @@ function GridLayout({
             onTogglePin={toggleLocalPin}
             tracking={localVideoTracking}
             videoObjectFit={slot === "main" ? "contain" : undefined}
-            cropPosition={slot !== "main" ? localTrackingObjectPosition : undefined}
+            cropPosition={slot === "rail" ? localTrackingObjectPosition : undefined}
           />
         );
       case "remote": {
@@ -2224,8 +2190,8 @@ function GridLayout({
             onAdminClick={onParticipantClick}
             isPinned={pinnedId === participant.userId}
             onTogglePin={togglePin}
-            isFullVideoShown={slot !== "rail" && fullVideoTileIds.has(participant.userId)}
-            onToggleFullVideo={slot !== "rail" ? toggleFullVideoTile : undefined}
+            isFullVideoShown={slot === "main" && fullVideoTileIds.has(participant.userId)}
+            onToggleFullVideo={slot === "main" ? toggleFullVideoTile : undefined}
           />
         );
       }
@@ -2234,34 +2200,28 @@ function GridLayout({
 
   const stageRail = stage && stageRailTileCount > 0 ? (
     <div
-      className={stage.companion
-        ? stage.split.mode === "stack"
-          ? "flex h-full min-w-0 flex-1 flex-row gap-3 overflow-x-auto overflow-y-hidden pb-1"
-          : "flex flex-none flex-col gap-3 overflow-y-auto overflow-x-hidden pr-1"
-        : stageRailClass(stage)}
-      style={!stage.companion
-        ? stageRailStyle(stage)
-        : stage.split.mode === "side" && stage.rects.railBox
-          ? { height: stage.rects.railBox.height }
-          : undefined}
+      className={stageRailClass(stage)}
+      style={stageRailStyle(stage)}
       data-meet-stage-rail
     >
-      {stage.rail.map((tile) => (
+      {stage.rail.map((tile, index) => (
         <div
           key={tile.kind === "remote" ? tile.participant.userId : tile.kind}
-          className={`${stageRailTileClass(stage)} max-h-full`}
+          className="relative shrink-0"
+          style={stageRectSize(stage.rects.rail[index])}
         >
           {renderStageTile(tile, "rail")}
         </div>
       ))}
-      {stage.overflow ? (
+      {stage.rects.overflow ? (
         <button
           type="button"
           onClick={() => setIsOverflowOpen((prev) => !prev)}
           aria-expanded={showOverflowGallery}
           aria-label={`Show ${hiddenParticipantsCount} more participants`}
           title={`Show ${hiddenParticipantsCount} more participants`}
-          className={`acm-video-tile group flex flex-col items-center justify-center bg-[#131316] text-[#fafafa] transition-colors hover:border-[#fafafa]/15 ${stageRailTileClass(stage)}`}
+          className="acm-video-tile @container group flex flex-col items-center justify-center bg-[#131316] text-[#fafafa] transition-colors hover:border-[#fafafa]/15 shrink-0"
+          style={stageRectSize(stage.rects.overflow)}
         >
           <div className="absolute inset-2 grid grid-cols-2 grid-rows-2 gap-1 opacity-30 transition-opacity duration-200 group-hover:opacity-50">
             {overflowPreviewParticipants.map((participant) => (
@@ -2272,12 +2232,12 @@ function GridLayout({
               />
             ))}
           </div>
-          <div className="relative z-10 flex flex-col items-center gap-2 px-4 text-center">
+          <div className="relative z-10 flex flex-col items-center gap-2 px-2 text-center">
             <span className="text-[24px] font-semibold leading-none text-[#fafafa]">
               +{hiddenParticipantsCount}
             </span>
-            <span className="flex items-center gap-1.5 rounded-full border border-[#fafafa]/12 bg-[#0a0a0b]/70 px-2.5 py-1 text-[12.5px] font-medium text-[#fafafa]/85 transition-colors group-hover:text-[#fafafa]">
-              <Users size={16} strokeWidth={1.75} />
+            <span className="flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[#fafafa]/12 bg-[#0a0a0b]/70 px-2.5 py-1 text-[12.5px] font-medium text-[#fafafa]/85 transition-colors group-hover:text-[#fafafa]">
+              <Users size={16} strokeWidth={1.75} className="@max-[140px]:hidden" />
               Show all
             </span>
           </div>
@@ -2351,16 +2311,6 @@ function GridLayout({
           usesStageLayout ? stageMainKind ?? "none" : "none"
         }
         data-meet-view-stage-candidate-kind={stageMainKind ?? "none"}
-        data-meet-view-side-companion-kind={
-          usesSideBySideLayout ? sideBySideCompanionKind ?? "none" : "none"
-        }
-        data-meet-view-side-companion={
-          usesSideBySideLayout
-            ? sideBySideCompanionKind === "local"
-              ? currentUserId
-              : sideBySideCompanionParticipantId ?? "none"
-            : "none"
-        }
         data-meet-view-ordered-count={orderedRemoteParticipants.length}
         data-meet-view-visible-count={roomTilingRemoteVisibleIds.length}
         data-meet-view-hidden-count={hiddenParticipantsCount}
@@ -2444,11 +2394,6 @@ function GridLayout({
             key="meeting-stage"
             className={stageSplitClass(stage)}
             data-meet-stage-split={stage.split.mode}
-            data-meet-side-by-side={usesSideBySideLayout || undefined}
-            data-meet-side-by-side-companion-kind={sideBySideCompanionKind ?? undefined}
-            data-meet-side-by-side-companion={sideBySideCompanionKind === "local"
-              ? currentUserId
-              : sideBySideCompanionParticipantId ?? undefined}
           >
             <div
               className="relative min-h-0 min-w-0 flex-1"
@@ -2467,19 +2412,7 @@ function GridLayout({
               ) : null}
             </div>
 
-            {stage.companion ? (
-              <div
-                className={stage.split.mode === "stack"
-                  ? "flex w-full shrink-0 flex-row gap-3"
-                  : "flex shrink-0 flex-col gap-3"}
-                style={stageRailStyle(stage)}
-              >
-                <div className="relative min-h-0 min-w-0 flex-[1.15]">
-                  {renderStageTile(stage.companion, "companion")}
-                </div>
-                {stageRail}
-              </div>
-            ) : stageRail}
+            {stageRail}
           </div>
         ) : (
           <>

@@ -6219,7 +6219,7 @@ const run = async () => {
           grid?.getAttribute("data-meet-view-presenting") === "true" &&
           grid?.getAttribute("data-meet-view-stage-main-kind") === "presentation" &&
           (grid?.getAttribute("data-meet-view-layout") === "spotlight" ||
-            grid?.getAttribute("data-meet-view-layout") === "sideBySide") &&
+            grid?.getAttribute("data-meet-view-layout") === "sidebar") &&
           Boolean(stageMain) &&
           Boolean(presentationVideo) &&
           presentationVideo.readyState >= 2 &&

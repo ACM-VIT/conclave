@@ -89,7 +89,12 @@ function stageHarness(
   document.body.append(host);
   root = createRoot(host);
   const participants = new Map(remoteIds.map((id) => [id, cameraParticipant(id)]));
-  return (mode: MeetViewMode, size = DESKTOP, presenting = false) => {
+  return (
+    mode: MeetViewMode,
+    size = DESKTOP,
+    presenting = false,
+    speaker = mode === "auto" ? remoteIds[0] ?? null : null,
+  ) => {
     gridSize = size;
     act(() => root!.render(
       <GridLayout
@@ -101,7 +106,7 @@ function stageHarness(
         userEmail="local"
         currentUserId="local"
         isMirrorCamera={false}
-        activeSpeakerId={mode === "auto" ? remoteIds[0] ?? null : null}
+        activeSpeakerId={speaker}
         getDisplayName={(id) => id}
         viewSettings={{ ...DEFAULT_MEET_VIEW_SETTINGS, mode, selfViewMode, selfViewCorner }}
         isMobile={false}
@@ -207,11 +212,13 @@ it.each(MODES.flatMap((mode) => SELF_VIEWS.map((selfViewMode) => ({ mode, selfVi
   },
 );
 
-it("removes the Auto companion from the layout and subscriptions when its rail cannot fit", () => {
-  const render = stageHarness(["bob", "carol"], "floating");
+it("keeps people beside a share in Auto and drops them when the rail cannot fit", () => {
+  const render = stageHarness(["bob", "carol"], "auto");
   const desktop = render("auto", DESKTOP, true);
-  expect(desktop.querySelector('[data-meet-side-by-side-companion="bob"]')).not.toBeNull();
-  expect(desktop.getAttribute("data-meet-room-tiling-visible-ids")?.split(",")).toContain("bob");
+  const railTiles = [...desktop.querySelectorAll<HTMLElement>("[data-meet-stage-rail] > *")];
+  expect(railTiles).toHaveLength(3);
+  expect(new Set(railTiles.map((tile) => `${tile.style.width} ${tile.style.height}`)).size).toBe(1);
+  expect(desktop.getAttribute("data-meet-room-tiling-visible-ids")).toBe("bob,carol");
 
   const narrow = render("auto", STAGE_SIZES[1], true);
   expect(narrow.querySelector('[data-meet-stage-split="main-only"]')).not.toBeNull();
@@ -219,6 +226,25 @@ it("removes the Auto companion from the layout and subscriptions when its rail c
   expect(narrow.querySelector(".acm-video-tile[data-userid]")).toBeNull();
   expect(narrow.getAttribute("data-meet-room-tiling-visible-ids")).toBe("");
   expect(narrow.getAttribute("data-meet-room-tiling-primary-ids")).toBe("__presentation__");
+});
+
+it("brings a hidden person who talks beside the shared screen", () => {
+  vi.useFakeTimers();
+  try {
+    const remoteIds = ["bob", "carol", "dave", "erin", "frank", "grace", "heidi"];
+    const render = stageHarness(remoteIds, "auto");
+    const visible = (grid: HTMLElement) =>
+      grid.getAttribute("data-meet-room-tiling-visible-ids")!.split(",");
+    const before = visible(render("auto", DESKTOP, true));
+    expect(before).not.toContain("heidi");
+
+    const grid = render("auto", DESKTOP, true, "heidi");
+    act(() => vi.advanceTimersByTime(10_000));
+    expect(visible(grid)).toContain("heidi");
+    expect(visible(grid).slice(0, -1)).toEqual(before.slice(0, -1));
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 type PublishedStage = {

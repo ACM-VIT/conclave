@@ -18,7 +18,7 @@ Both are the same gap: something decided what is on screen without telling the p
 
 A stage placement is the only source of what is on screen. Every layout that places tiles builds one, and publishing it is the only way to get the stage scaffolding.
 
-1. **The placement measures the stage.** `resolveMeetingStageLayout` returns a rect for the main tile, the companion, every rail tile, the overflow tile and the compact pin. The sizes that CSS used to pick alone (the companion rail height, the compact pin) now come from these rects.
+1. **The placement measures the stage.** `resolveMeetingStageLayout` returns a rect for the main tile, every rail tile, the overflow tile and the compact pin. The sizes that CSS used to pick alone (the rail tiles, the compact pin) now come from these rects.
 2. **The self-view is placed, not floated.** `placeStageOverlay` tries the requested corner, then the corner beside it, then the corner below or above it, then the opposite corner. A corner is clear when the self-view covers no part of a live share or compact pin, no tile's controls (the 140 x 48 px box at a tile's top right), and at most half of any other tile. The first clear corner wins.
 3. **No clear corner means a smaller self-view.** A floating self-view first tries a free rail slot without replacing a camera or the overflow tile. Otherwise, the placement returns a compact pill. A minimized badge that cannot fit also becomes a pill. The pill fits beside a compact pin, prefers to clear controls, then covers as little video as possible. It can use the letterbox around a share once the video aspect is known. The requested mode is kept and returns when there is room.
 4. **Hints come from the placement.** `visibleRemoteIds`, `primaryIds`, `hiddenIds` and the presentation flags are fields of the placement (`StageHints`). The tiled grid and the app stage have their own resolvers, `resolveTiledGridPlacement` and `resolveContentStagePlacement`, that return the same shape.
@@ -26,6 +26,7 @@ A stage placement is the only source of what is on screen. Every layout that pla
 6. **Focus follows the published layout.** The publisher drops any focus id that is not placed, and the policy takes focus from the layout whenever a layout has published. A speaker whose camera is off the stage is parked in Data Saver like any other hidden camera.
 7. **The app stage decides its rail in the placement.** The two viewport rules that used to hide its rail with CSS (apps below 64 rem, and short landscape phones) are inputs to `resolveContentStagePlacement`. Its audio no longer lives in the rail tiles, so a stage without a rail still plays everyone.
 8. **A scrolling rail reports its window.** The app stage rail holds every participant and scrolls. Scroll position is state that a placement cannot derive, so the rail reports which of its tiles are inside its viewport (`useScrollWindow`) and the placement counts only those tiles as visible.
+9. **People stay beside a shared screen.** Auto uses the sidebar arrangement for every share, whatever the number of people and whoever talks. The side rail takes the letterbox the share would leave, between 160 and 240 px, so the picture stays close to the size it has alone. Side tiles are all 16:9 and stacked tiles all share one size. The self-view gets a rail tile only when two other people, or everyone when there are fewer, keep a place next to it, and it is never the main tile unless it is pinned. Anyone who does not fit is counted in the overflow tile. `countStageCameras` tells the speaker order how many cameras the placement really shows, so a hidden person who talks moves into the last place.
 
 ## Consequences
 
@@ -34,6 +35,7 @@ A stage placement is the only source of what is on screen. Every layout that pla
 - The published metadata gains `stage.rects`, `selfView.rect` and `selfView.placedCorner`, which the Chrome matrix compares with the DOM.
 - The webinar attendee stage does not publish. The SFU sends an attendee only the feed it shows, so it has no hidden camera to park.
 - The phone portrait grid passes its scroll offset to the overlay placement. The overflow gallery and phone portrait grid still report every tile they render as visible for download hints.
+- The 2026-11 arrangement with one large companion camera beside a share is gone. It cut heads, hid people without counting them and could make your own picture the largest one.
 - Revisit if the tile controls move or grow: `tileControlsRect` must cover them.
 
 ## Alternatives considered
@@ -46,7 +48,8 @@ A stage placement is the only source of what is on screen. Every layout that pla
 ## Code
 
 - `apps/web/src/app/lib/stage-overlay.ts`: `placeStageOverlay`, `placeCompactStageOverlay`, `tileControlsRect`
-- `apps/web/src/app/lib/meeting-stage-layout.ts`: `resolveMeetingStageLayout`, `resolveTiledGridPlacement`, `resolveContentStagePlacement`, `StageHints`
+- `apps/web/src/app/lib/meeting-stage-layout.ts`: `resolveMeetingStageLayout`, `countStageCameras`, `resolveTiledGridPlacement`, `resolveContentStagePlacement`, `StageHints`
+- `apps/web/src/app/lib/stage-split.ts`: `chooseStageSplit`, which gives the side rail the letterbox
 - `apps/web/src/app/hooks/usePublishStagePlacement.ts`: `usePublishStagePlacement`, `PublishedStagePlacement`
 - `apps/web/src/app/hooks/useScrollWindow.ts`: `useScrollWindow`, `readScrollWindow`
 - `apps/web/src/app/components/stage-layout.ts`: the scaffolding that takes a `PublishedStage`
