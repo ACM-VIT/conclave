@@ -207,7 +207,10 @@ final class SocketIOManager {
         paused: Bool? = nil,
         requestKeyFrame: Bool = false
     ) async throws { }
-    func getProducers() async throws -> GetProducersResponse { GetProducersResponse(producers: testProducers) }
+    func getProducers() async throws -> GetProducersResponse {
+        try await testCallGate?("getProducers")
+        return GetProducersResponse(producers: testProducers)
+    }
     func getRooms() async throws -> [RoomInfo] { [] }
 
     func toggleMute(producerId: String, paused: Bool) async throws { }

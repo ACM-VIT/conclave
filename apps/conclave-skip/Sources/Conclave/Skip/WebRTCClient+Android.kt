@@ -276,7 +276,9 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         var plannedResetCompleted: Boolean,
 
         val trackKey: String = "",
-    )
+    ) {
+        val isPaused: Boolean get() = isConsumerPaused || isProducerPaused || isAdaptivelyPaused
+    }
 
     private val consumers: MutableMap<String, ConsumerInfo> = mutableMapOf()
     private var nextConsumerGeneration: Int = 0
@@ -534,12 +536,23 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         if (remoteConsumerPreferencePolicyRevision != policyRevision) return
         val info = consumers[consumerId] ?: return
         if (info.generation != consumerGeneration) return
+        val wasPaused = info.isPaused
         info.isConsumerPaused = preference.paused
+        if (wasPaused) showPictureAfterPause(consumerId, info)
         if (preference.paused) {
             invalidatePlannedConsumerResetCandidate(consumerId)
         }
         if (info.lifecycleRole.acceptsPeriodicControls) {
             remoteConsumerPreferenceSignatures[consumerId] = signature
+        }
+    }
+
+    private fun showPictureAfterPause(consumerId: String, info: ConsumerInfo) {
+        if (info.isPaused) return
+        videoFreezeStats.remove(consumerId)
+        val wrapper = remoteVideoTracks[info.trackKey] ?: return
+        if (wrapper.id == consumerId && wrapper.consumerGeneration == info.generation) {
+            wrapper.isReceivingFrames = true
         }
     }
 
@@ -709,8 +722,10 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
             return
         }
 
+        val wasPaused = info.isPaused
         info.isConsumerPaused = notification.paused
         info.isProducerPaused = notification.producerPaused
+        if (wasPaused) showPictureAfterPause(notification.consumerId, info)
 
         if (info.lifecycleRole.acceptsPeriodicControls) {
             remoteConsumerPreferenceSignatures[notification.consumerId] = RemoteConsumerPreference(
@@ -1457,8 +1472,9 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
             } else {
                 null
             }
-        for (info in consumers.values) {
+        for ((consumerId, info) in consumers) {
             if (info.kind != "video" || info.type != ProducerType.webcam.rawValue) continue
+            val wasPaused = info.isPaused
             info.isAdaptivelyPaused = remoteConsumerPreference(
                 info = info,
                 focusedUserIds = focusedUserIds,
@@ -1468,6 +1484,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
                 videoQuality = videoQuality,
                 receiveVideo = shouldReceiveVideo,
             )?.paused ?: false
+            if (wasPaused) showPictureAfterPause(consumerId, info)
         }
         val pendingUpdates = mutableListOf<PendingRemoteConsumerPreferenceUpdate>()
         var skippedInFlightConsumer = false
@@ -7045,7 +7062,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
             val decision = tracker.sample(
                 framesDecoded = sample?.first,
                 nowMs = nowMs,
-                isPaused = info.isConsumerPaused || info.isProducerPaused || info.isAdaptivelyPaused,
+                isPaused = info.isPaused,
                 isScreenShare = info.type == ProducerType.screen.rawValue,
                 bytesReceived = sample?.second,
             )
@@ -7077,7 +7094,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
                 try {
                     val info = consumers[identity.consumerId] ?: return@launch
                     if (info.generation != identity.generation || !info.lifecycleRole.acceptsPeriodicControls ||
-                        info.isConsumerPaused || info.isProducerPaused || info.isAdaptivelyPaused) return@launch
+                        info.isPaused) return@launch
                     socketManager?.resumeConsumer(identity.consumerId, true)
                 } catch (_: Throwable) {
                 } finally {

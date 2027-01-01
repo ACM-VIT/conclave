@@ -615,6 +615,8 @@ final class WebRTCClient: NSObject, ObservableObject {
         var plannedResetCompleted: Bool
 
         var trackKey: String = ""
+
+        var isPaused: Bool { isConsumerPaused || isProducerPaused || isAdaptivelyPaused }
     }
 
     var consumers: [String: ConsumerInfo] = [:]
@@ -772,9 +774,11 @@ final class WebRTCClient: NSObject, ObservableObject {
             return
         }
 
+        let wasPaused = info.isPaused
         info.isConsumerPaused = notification.paused
         info.isProducerPaused = notification.producerPaused
         consumers[notification.consumerId] = info
+        if wasPaused { showPictureAfterPause(consumerId: notification.consumerId) }
 
         if info.lifecycleRole.acceptsPeriodicControls {
             remoteConsumerPreferenceSignatures[notification.consumerId] = RemoteConsumerPreference(
@@ -1714,13 +1718,24 @@ final class WebRTCClient: NSObject, ObservableObject {
         guard remoteConsumerPreferencePolicyRevision == policyRevision,
               var info = consumers[consumerId],
               info.generation == consumerGeneration else { return }
+        let wasPaused = info.isPaused
         info.isConsumerPaused = preference.paused
         consumers[consumerId] = info
+        if wasPaused { showPictureAfterPause(consumerId: consumerId) }
         if preference.paused {
             invalidatePlannedConsumerResetCandidate(consumerId: consumerId)
         }
         if info.lifecycleRole.acceptsPeriodicControls {
             remoteConsumerPreferenceSignatures[consumerId] = signature
+        }
+    }
+
+    private func showPictureAfterPause(consumerId: String) {
+        guard let info = consumers[consumerId], !info.isPaused else { return }
+        videoFreezeStats.removeValue(forKey: consumerId)
+        if let wrapper = remoteVideoTracks[info.trackKey], wrapper.id == consumerId,
+           wrapper.consumerGeneration == info.generation, !wrapper.isReceivingFrames {
+            wrapper.isReceivingFrames = true
         }
     }
 
@@ -1798,6 +1813,7 @@ final class WebRTCClient: NSObject, ObservableObject {
             guard var info = consumers[consumerId],
                   info.kind == "video",
                   info.type == ProducerType.webcam.rawValue else { continue }
+            let wasPaused = info.isPaused
             info.isAdaptivelyPaused = remoteConsumerPreference(
                 for: info,
                 focusedUserIds: focusedUserIds,
@@ -1808,6 +1824,7 @@ final class WebRTCClient: NSObject, ObservableObject {
                 receiveVideo: shouldReceiveVideo
             )?.paused ?? false
             consumers[consumerId] = info
+            if wasPaused { showPictureAfterPause(consumerId: consumerId) }
         }
         var pendingUpdates: [PendingRemoteConsumerPreferenceUpdate] = []
         var skippedInFlightConsumer = false
@@ -5835,7 +5852,7 @@ final class WebRTCClient: NSObject, ObservableObject {
             let decision = tracker.sample(
                 framesDecoded: sample?.frames,
                 nowMs: nowMs,
-                isPaused: info.isConsumerPaused || info.isProducerPaused || info.isAdaptivelyPaused,
+                isPaused: info.isPaused,
                 isScreenShare: info.type == ProducerType.screen.rawValue,
                 bytesReceived: sample?.bytes
             )
@@ -5870,7 +5887,7 @@ final class WebRTCClient: NSObject, ObservableObject {
                 guard !Task.isCancelled,
                       let info = self.consumers[identity.consumerId], info.generation == identity.generation,
                       info.lifecycleRole.acceptsPeriodicControls,
-                      !info.isConsumerPaused, !info.isProducerPaused, !info.isAdaptivelyPaused else { return }
+                      !info.isPaused else { return }
                 try? await self.socketManager?.resumeConsumer(consumerId: identity.consumerId, requestKeyFrame: true)
             }
         }
