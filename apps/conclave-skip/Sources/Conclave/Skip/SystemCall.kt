@@ -195,7 +195,9 @@ internal class SystemCall(
             }
             this.controls = controls
             watching = scope.launch {
-                if (!controls.activate()) {
+                val isActive = controls.activate()
+                if (!isCurrent) return@launch
+                if (!isActive) {
                     hangUpLeg()
                     giveAudioBack()
                     return@launch

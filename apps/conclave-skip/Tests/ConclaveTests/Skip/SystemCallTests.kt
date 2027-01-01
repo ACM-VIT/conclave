@@ -11,8 +11,10 @@ import androidx.core.telecom.CallEndpointCompat
 import java.time.Duration
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -35,10 +37,12 @@ private class FakeSystemCall(val events: SystemCallEvents, val startedOnEarpiece
     var activations = 0
     var hangUps = 0
     var takesMoves = true
+    var answer: CompletableDeferred<Boolean>? = null
     var onMove: (CallEndpointCompat) -> Unit = {}
 
     override suspend fun activate(): Boolean {
         activations += 1
+        answer?.let { late -> return withContext(NonCancellable) { late.await() } }
         return !over.isCompleted
     }
 
@@ -59,6 +63,7 @@ private class FakeSystemCallLine : SystemCallLine {
     var tries = 0
     var refuses = false
     var waits: CompletableDeferred<Unit>? = null
+    var answer: CompletableDeferred<Boolean>? = null
 
     override suspend fun open(
         title: String,
@@ -70,6 +75,7 @@ private class FakeSystemCallLine : SystemCallLine {
         waits?.await()
         if (refuses) throw UnsupportedOperationException("no calls here")
         val call = FakeSystemCall(events, startsOnEarpiece)
+        call.answer = answer
         calls += call
         opened(call)
         call.over.await()
@@ -468,6 +474,29 @@ class SystemCallTests {
         assertEquals(0, call.hangUps)
         assertEquals(1, call.activations)
     }
+
+    private fun joinAgainBeforeTheSystemAnswers(answer: Boolean) {
+        val late = CompletableDeferred<Boolean>()
+        line.answer = late
+        join()
+        be(MeetingPhaseKind.home)
+        line.answer = CompletableDeferred()
+        join()
+        assertEquals(2, line.calls.size)
+        late.complete(answer)
+        pass()
+        assertEquals(SystemCallState.Registering, systemCall.state)
+        assertEquals(0, call.hangUps)
+        call.answer?.complete(true)
+        pass()
+        assertEquals(SystemCallState.Active, systemCall.state)
+    }
+
+    @Test
+    fun aLateRefusalLeavesTheNextCallAlone() = joinAgainBeforeTheSystemAnswers(answer = false)
+
+    @Test
+    fun aLateYesIsNotTakenForTheNextCall() = joinAgainBeforeTheSystemAnswers(answer = true)
 
     @Test
     fun leavingDuringThePhoneCallEndsTheWait() {
