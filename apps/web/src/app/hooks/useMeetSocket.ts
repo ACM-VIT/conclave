@@ -1037,6 +1037,7 @@ interface UseMeetSocketOptions {
   setLocalStream: React.Dispatch<React.SetStateAction<MediaStream | null>>;
   selectedVideoInputDeviceId?: string;
   getVideoPublishTrack?: (stream?: MediaStream | null) => MediaStreamTrack | null;
+  hidesRoomRef?: React.RefObject<boolean>;
   onPreferredVideoPublishTrackRejected?: (
     track: MediaStreamTrack,
     reason: string,
@@ -1168,6 +1169,7 @@ export function useMeetSocket({
   setLocalStream,
   selectedVideoInputDeviceId,
   getVideoPublishTrack,
+  hidesRoomRef,
   onPreferredVideoPublishTrackRejected,
   dispatchParticipants,
   setDisplayNames,
@@ -4764,7 +4766,7 @@ export function useMeetSocket({
               refs.processedVideoTrackRef.current = null;
             }
           }
-          if (!videoTrack) {
+          if (!videoTrack && !hidesRoomRef?.current) {
             videoTrack = getFirstLiveTrack(committedStream().getVideoTracks());
           }
           if (videoTrack) {
@@ -4810,7 +4812,9 @@ export function useMeetSocket({
               });
             } catch (err) {
               const rawFallbackTrack =
-                requestedVideoTrack && videoTrack.id === requestedVideoTrack.id
+                !hidesRoomRef?.current &&
+                requestedVideoTrack &&
+                videoTrack.id === requestedVideoTrack.id
                   ? getFirstLiveTrack(
                       committedStream()
                         .getVideoTracks()
@@ -4934,6 +4938,7 @@ export function useMeetSocket({
       activeVideoEffectsCount,
       deviceRef,
       getVideoPublishTrack,
+      hidesRoomRef,
       prepareAudioPublishTrack,
       getPublishNetworkProfile,
       onPreferredVideoPublishTrackRejected,

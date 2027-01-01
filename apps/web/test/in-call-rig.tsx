@@ -37,7 +37,8 @@ export class World {
   joinAnswer: { status: string } | null = null;
   produceRoundTripMs = Number(process.env.IN_CALL_PRODUCE_RTT_MS ?? 0);
   roundTripsInFlight = 0;
-  sent: Array<{ producer: string; source: string | null }> = [];
+  sent: Array<{ producer: string; kind: Kind; source: string | null }> = [];
+  background: "none" | "loading" | "ready" = "none";
   refusals = new Map<string, number>();
   unconnectedTransports = new Set<string>();
   onProduce = () => {};
@@ -373,7 +374,7 @@ export class FakeProducer {
       },
     };
     world.producers.push(this);
-    world.sent.push({ producer: id, source: track?.source ?? null });
+    world.sent.push({ producer: id, kind, source: track?.source ?? null });
   }
 
   pause() {
@@ -395,7 +396,7 @@ export class FakeProducer {
     if (this.closed) throw new Error("closed");
     if (this.world.refuse("replaceTrack")) throw new Error("the rig refused replaceTrack");
     this.track = track;
-    this.world.sent.push({ producer: this.id, source: track?.source ?? null });
+    this.world.sent.push({ producer: this.id, kind: this.kind, source: track?.source ?? null });
   }
 
   async setRtpEncodingParameters() {
@@ -787,6 +788,7 @@ export type RigApi = {
   setVideoEffects: (count: number) => void;
   setCameraSettings: (camera: MediaQualitySettings["camera"]) => void;
   setCameraHeldBack: (isHeldBack: boolean) => void;
+  setBackgroundReady: (isReady: boolean) => void;
 };
 
 const noop = () => {};
@@ -805,12 +807,13 @@ export type InCallRigOptions = {
   picks?: Partial<Record<Kind, string>>;
   requestInviteCode?: (asked: { wasWrong: boolean }) => Promise<string | null>;
   refusesEarlySockets?: boolean;
+  hidesRoom?: boolean;
 };
 export const VIEWER = { id: "viewer", name: "Viewer" };
 
 export const createInCallRig = async (
   world: World,
-  { noiseCancellation = false, picks = {}, requestInviteCode, refusesEarlySockets = false }: InCallRigOptions = {},
+  { noiseCancellation = false, picks = {}, requestInviteCode, refusesEarlySockets = false, hidesRoom = false }: InCallRigOptions = {},
 ) => {
   const askToJoin = async (prepare: boolean) => {
     world.joinRequests.push({ prepare });
@@ -868,7 +871,10 @@ export const createInCallRig = async (
     const [mediaQualitySettings, setMediaQualitySettings] = useState(DEFAULT_MEDIA_QUALITY_SETTINGS);
     const mediaQualitySettingsRef = useRef(mediaQualitySettings);
     const [isCameraHeldBack, setCameraHeldBack] = useState(false);
-    const effectsActive = activeVideoEffectsCount > 0;
+    const [isBackgroundReady, setBackgroundReady] = useState(false);
+    const hidesRoomRef = useRef(hidesRoom);
+    world.background = !hidesRoom ? "none" : isBackgroundReady ? "ready" : "loading";
+    const effectsActive = world.background === "none" ? activeVideoEffectsCount > 0 : isBackgroundReady;
     const rawCamera =
       (state.localStream?.getVideoTracks().find((track) => track.readyState === "live") as unknown as FakeTrack | undefined) ?? null;
     useEffect(() => {
@@ -894,7 +900,8 @@ export const createInCallRig = async (
         refs.localStreamRef.current?.getVideoTracks().find((track) => track.readyState === "live") ??
         null;
       const processed = refs.processedVideoTrackRef.current;
-      return effectsActive && raw && processed?.readyState === "live" ? processed : raw;
+      if (effectsActive && raw && processed?.readyState === "live") return processed;
+      return hidesRoom ? null : raw;
     };
     (getVideoPublishTrackRef as { current: unknown }).current = getVideoPublishTrack;
 
@@ -921,7 +928,9 @@ export const createInCallRig = async (
         webcamCodecPolicyRef: refs.webcamCodecPolicyRef,
         dataSaverMode: false,
         activeVideoEffectsCount,
-        shouldUsePreferredVideoPublishTrack: effectsActive,
+        shouldUsePreferredVideoPublishTrack: effectsActive || hidesRoom,
+        hidesRoomRef,
+        isAwaitingBackground: world.background === "loading" && !state.isCameraOff && rawCamera !== null,
         getVideoPublishTrackRef,
         socketRef: refs.socketRef,
         deviceRef: refs.deviceRef,
@@ -958,6 +967,7 @@ export const createInCallRig = async (
         displayNameInput: "Viewer",
         selectedVideoInputDeviceId,
         getVideoPublishTrack,
+        hidesRoomRef,
         videoQualityRef: refs.videoQualityRef,
         mediaQualitySettingsRef,
         activeVideoEffectsCount,
@@ -1009,6 +1019,7 @@ export const createInCallRig = async (
         setMediaQualitySettings(next);
       },
       setCameraHeldBack,
+      setBackgroundReady,
     };
     return null;
   }
@@ -1114,6 +1125,11 @@ export const unwanted = (world: World, rig: RigApi): string[] => {
       .filter(([, producer]) => producer.kind === "audio" && !producer.paused)
       .forEach(([id]) => problems.push(`microphone is off but the SFU has audio producer ${id} live`));
   }
+  if (world.background !== "none") {
+    world.sent
+      .filter(({ kind, source }) => kind === "video" && (source === "device" || source === "clone"))
+      .forEach(({ producer }) => problems.push(`camera producer ${producer} sent the room the background hides`));
+  }
   world.contexts
     .filter((context) => context.state !== "closed")
     .forEach((context, index) => {
@@ -1145,7 +1161,7 @@ export const notLive = (world: World, rig: RigApi): string[] => {
   if (intents.audio.chosen && sending("audio").length !== 1) {
     problems.push(`the microphone is on but ${sending("audio").length} audio producers are sending`);
   }
-  if (intents.video.chosen && sending("video").length !== 1) {
+  if (intents.video.chosen && world.background !== "loading" && sending("video").length !== 1) {
     problems.push(`the camera is on but ${sending("video").length} camera producers are sending`);
   }
   return problems;

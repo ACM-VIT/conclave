@@ -4,7 +4,7 @@ import { useSharedVoiceStart, type VoiceKey } from "./hooks/useSharedVoiceStart"
 
 import { VOICE_ASSISTANT_COMPANIES } from "@conclave/meeting-core/ai-consent";
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useHotkey } from "@tanstack/react-hotkeys";
 import { AudioLines, NotebookText } from "lucide-react";
 import { isDevicePublishing, retryFailedMediaDevices } from "./lib/media-retry";
@@ -80,6 +80,7 @@ import { useMeetTts } from "./hooks/useMeetTts";
 import { useOwnVoice } from "./hooks/useOwnVoice";
 import { mayUseOwnVoice } from "./lib/own-voice";
 import { useWebcamReceiverCapacityProof } from "./hooks/useWebcamReceiverCapacityProof";
+import { useAwaitedBackground } from "./hooks/useAwaitedBackground";
 import { useWeakUplinkCamera } from "./hooks/useWeakUplinkCamera";
 import { useWebcamTopLayerDemand } from "./hooks/useWebcamTopLayerDemand";
 import { selectActiveWebcamReceiverCapacityProof } from "./lib/webcam-receiver-capacity-proof";
@@ -271,6 +272,12 @@ const getMeetVideoEffectsDebugSnapshot = (effects: VideoEffectsState) => {
   };
 };
 
+const BACKGROUND_FAILED: MeetError = {
+  code: "UNKNOWN",
+  device: "camera",
+  message: "Your background didn't load, so your camera is off",
+  recoverable: true,
+};
 const hasLiveVideoTrack = (stream: MediaStream | null | undefined) =>
   Boolean(stream?.getVideoTracks().some((track) => track.readyState === "live"));
 
@@ -764,6 +771,17 @@ export default function MeetsClient({
     },
     [],
   );
+  const hidesRoom = videoEffects.background !== "none";
+  const hidesRoomRef = useRef(hidesRoom);
+  useLayoutEffect(() => {
+    hidesRoomRef.current = hidesRoom;
+  }, [hidesRoom]);
+  const isAwaitingBackground =
+    hidesRoom &&
+    connectionState === "joined" &&
+    !isCameraOff &&
+    hasLiveVideoTrack(localStream) &&
+    !videoEffectsBridgeState.processedTrackReady;
   const getVideoPublishTrackRef = useRef<
     ((stream?: MediaStream | null) => MediaStreamTrack | null) | null
   >(null);
@@ -1274,6 +1292,7 @@ export default function MeetsClient({
 
   const handlePreferredVideoPublishTrackRejected = useCallback(
     (track: MediaStreamTrack, reason: string) => {
+      if (hidesRoomRef.current) return;
       const processedTrack = refs.processedVideoTrackRef.current;
       if (!processedTrack || processedTrack.id !== track.id) return;
 
@@ -1357,6 +1376,8 @@ export default function MeetsClient({
     dataSaverMode: effectiveDataSaverMode,
     activeVideoEffectsCount,
     shouldUsePreferredVideoPublishTrack: shouldPublishProcessedVideo,
+    hidesRoomRef,
+    isAwaitingBackground,
     getVideoPublishTrackRef,
     onPreferredVideoPublishTrackRejected:
       handlePreferredVideoPublishTrackRejected,
@@ -1604,6 +1625,16 @@ export default function MeetsClient({
   const videoEffectsDebugStats = shouldRunVideoEffects
     ? videoEffectsBridgeState.debugStats
     : null;
+  const isBackgroundKeepingCameraBack = useAwaitedBackground({
+    isAwaiting: isAwaitingBackground,
+    hasFailed: Boolean(videoEffectsError),
+    videoProducerRef: refs.videoProducerRef,
+    onFailed: () => {
+      void toggleCamera();
+      setMediaError(BACKGROUND_FAILED);
+    },
+  });
+  const isCameraUnseen = isCameraHeldBack || isBackgroundKeepingCameraBack;
   const processedSourceIsLocalPreview =
     !hasLiveVideoTrack(localStream) &&
     !devCameraStream &&
@@ -1817,6 +1848,7 @@ export default function MeetsClient({
         });
         refs.processedVideoTrackRef.current = null;
       }
+      if (hidesRoom) return null;
 
       logMeetVideo("select_publish_track_raw", {
         processedTrack: getMeetTrackDebugSnapshot(processedTrack),
@@ -1832,6 +1864,7 @@ export default function MeetsClient({
       return rawTrack;
     },
     [
+      hidesRoom,
       processedSourceIsLocalPreview,
       processedTrackVersion,
       processedTrackReady,
@@ -2233,6 +2266,7 @@ export default function MeetsClient({
           refs.processedVideoTrackRef.current = null;
         }
         if (publishTrackSwitchRef.current.sequence !== sequence) return;
+        if (hidesRoomRef.current) return;
         const rawFallbackTrack = getRawVideoPublishTrack(publishStream);
         if (!rawFallbackTrack || rawFallbackTrack.readyState !== "live") {
           warnMeetVideo("replace_track_raw_fallback_unavailable", {
@@ -2497,6 +2531,7 @@ export default function MeetsClient({
     setLocalStream,
     selectedVideoInputDeviceId,
     getVideoPublishTrack,
+    hidesRoomRef,
     onPreferredVideoPublishTrackRejected:
       handlePreferredVideoPublishTrackRejected,
     dispatchParticipants,
@@ -3000,7 +3035,7 @@ export default function MeetsClient({
       activeSpeakerId: effectiveActiveSpeakerId,
       currentUserId: userId,
       isCameraOff,
-      isCameraHeldBack,
+      isCameraHeldBack: isCameraUnseen,
       isMuted,
       isMicrophoneUnmuteDisabled: isParticipantMicrophoneActivationBlocked,
       isCameraEnableDisabled: isParticipantCameraActivationBlocked,
@@ -3469,7 +3504,7 @@ export default function MeetsClient({
         onDevCameraStreamChange={setDevCameraStream}
         onPrejoinMediaCommit={handlePrejoinMediaCommit}
         isCameraOff={isCameraOff}
-        isCameraHeldBack={isCameraHeldBack}
+        isCameraHeldBack={isCameraUnseen}
         isMuted={isMuted}
         isMicrophoneStarting={isMicrophoneStarting}
         isHandRaised={isHandRaised}
