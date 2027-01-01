@@ -619,6 +619,18 @@ enum MeetingNoticePolicy {
         }
     }
 
+    static let passingNewsMillis = 5_000.0
+
+    static func isPassingNews(_ kind: String) -> Bool {
+        switch kind {
+        case NoticeKind.joined, NoticeKind.left, NoticeKind.handRaised, NoticeKind.routeChanged, NoticeKind.rateLimited,
+             NoticeKind.linkCopied, NoticeKind.blockedExplanation:
+            return true
+        default:
+            return false
+        }
+    }
+
     static func suspendsToastLane(style: PanelHostStyle) -> Bool {
         style == PanelHostStyle.sheet || style == PanelHostStyle.overlay || style == PanelHostStyle.bottomSheet
     }
@@ -714,7 +726,7 @@ final class MeetingNoticeCenter {
         recomputeBanner(nowMillis: nowMillis)
     }
 
-    func setToastLaneSuspended(_ suspended: Bool) {
+    func setToastLaneSuspended(_ suspended: Bool, nowMillis: Double) {
         if suspended == isToastLaneSuspended { return }
         isToastLaneSuspended = suspended
         if suspended {
@@ -725,6 +737,10 @@ final class MeetingNoticeCenter {
                 enforceQueueLimit()
             }
         } else {
+            dropToasts { notice in
+                MeetingNoticePolicy.isPassingNews(notice.kind)
+                    && nowMillis - (postedAt[notice.id] ?? nowMillis) > MeetingNoticePolicy.passingNewsMillis
+            }
             promote()
         }
     }

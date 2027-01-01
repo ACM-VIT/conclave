@@ -1005,7 +1005,7 @@ final class StagePresenter {
 
     func setToastLaneSuspended(_ suspended: Bool) {
         if suspended == notices.isToastLaneSuspended { return }
-        notices.setToastLaneSuspended(suspended)
+        notices.setToastLaneSuspended(suspended, nowMillis: now())
         publishNotices()
     }
 

@@ -321,20 +321,35 @@ struct STG5NoticePolicyTests {
     @Test func aCompactSheetQueuesTheJoinToastWhileTheBannerStays() {
         let center = MeetingNoticeCenter()
         _ = center.applyState(host(pending: ["w1"]), nowMillis: 0)
-        center.setToastLaneSuspended(true)
+        center.setToastLaneSuspended(true, nowMillis: 20)
         _ = center.post(join("a", "Avery"), nowMillis: 10)
         #expect(center.toast == nil && center.queue.count == 1)
         #expect(center.banner?.kind == NoticeKind.knock)
-        center.setToastLaneSuspended(false)
+        center.setToastLaneSuspended(false, nowMillis: 30)
         #expect(center.toast?.name == "Avery")
 
-        center.setToastLaneSuspended(true)
+        center.setToastLaneSuspended(true, nowMillis: 20)
         #expect(center.toast == nil && center.queue.first?.name == "Avery")
-        center.setToastLaneSuspended(false)
+        center.setToastLaneSuspended(false, nowMillis: 30)
         #expect(center.toast?.name == "Avery")
 
         #expect(MeetingNoticePolicy.suspendsToastLane(style: .sheet) && MeetingNoticePolicy.suspendsToastLane(style: .overlay))
         #expect(!MeetingNoticePolicy.suspendsToastLane(style: .inspector) && !MeetingNoticePolicy.suspendsToastLane(style: .sidePane))
+    }
+
+    @Test func closingTheChatDropsOldArrivalsAndKeepsWhatStillMatters() {
+        let center = MeetingNoticeCenter()
+        _ = center.applyState(host(pending: ["w1"]), nowMillis: 0)
+        center.setToastLaneSuspended(true, nowMillis: 0)
+        _ = center.post(join("a", "Avery"), nowMillis: 1_000)
+        _ = center.post(StageEvent.make(kind: StageEventKind.userLeft, userId: "b", name: "Ben"), nowMillis: 2_000)
+        _ = center.post(StageEvent.make(kind: StageEventKind.hostMutedYou, userId: "", name: ""), nowMillis: 3_000)
+        _ = center.post(join("z", "Zed"), nowMillis: 58_000)
+        center.setToastLaneSuspended(false, nowMillis: 60_000)
+        let shown = ([center.toast].compactMap { $0 } + center.queue).map(\.kind)
+        #expect(Set(shown) == [NoticeKind.hostMutedYou, NoticeKind.joined])
+        #expect(([center.toast].compactMap { $0 } + center.queue).contains { $0.name == "Zed" })
+        #expect(center.banner?.kind == NoticeKind.knock)
     }
 
     @Test func chatPreviewsDropWhileChatIsOpenAndCoalesceSenders() {
