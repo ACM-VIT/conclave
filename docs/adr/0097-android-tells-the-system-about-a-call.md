@@ -36,7 +36,7 @@ Everything runs on the call audio thread, so `CallAudioRouter` reads the state w
 
 **A phone call makes the app step out.** When the call is put on hold and a phone call is on, the app hangs up its system call and keeps the Conclave call on hold. It asks for audio focus and accepts a late answer. The answer comes when the last other call is over. Then the app registers again and takes the call off hold. A hold without another call, for example from a car, stays registered until the car or the Resume button ends it.
 
-**On hold, nothing is sent and nothing is heard.** The microphone goes through the mute the app already has, so others see it, and the capture is shut as well. Received audio and the page of a shared activity are silent. Afterwards an open microphone opens again and a muted one stays muted. A host who mutes the person during the hold wins.
+**On hold, nothing is sent and nothing is heard.** The microphone goes through the mute the app already has, so others see it, and the capture is shut as well. Received audio and the page of a shared activity are silent. Afterwards an open microphone opens again and a muted one stays muted. A host who mutes the person wins, during the hold or right after it.
 
 **Hanging up is the Leave command.** A watch sends the same command as the notification's button. A system call that ends is forgotten in the same step, so nothing can end it twice.
 
@@ -47,7 +47,7 @@ Everything runs on the call audio thread, so `CallAudioRouter` reads the state w
 - The manifest gains `MANAGE_OWN_CALLS`, a normal permission without a prompt.
 - The system decides the first route and what happens when a headset comes or goes. Bluetooth works without the Bluetooth permission.
 - While the system has the call, other audio focus requests are refused or delayed. WebView plays on with a delayed answer since version 150. An older one could pause the video of Watch together for everyone, so a phone with an older WebView does not register its calls and keeps the audio code it had.
-- The library offers no way to show the app's own mute on a watch. A mute from a watch is taken over, and only the watch or the person undoes it.
+- The library offers no way to show the app's own mute on a watch. A mute from a watch is taken over, and only the watch or the person undoes it. After a phone call only the person can, because Android reports "not muted" on its own when a call is answered or ends.
 - A call in another app that does not use Telecom no longer pauses Conclave, because that app cannot get the focus.
 
 ## Alternatives considered

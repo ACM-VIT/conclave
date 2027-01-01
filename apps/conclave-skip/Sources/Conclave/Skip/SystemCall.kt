@@ -132,7 +132,6 @@ internal class SystemCall(
     private fun end() {
         session = 0
         isOnHold = false
-        isMutedBySystem = false
         otherCalls.stopWaiting()
         hangUpLeg()
         enter(if (audio == null) SystemCallState.Absent else SystemCallState.Over)
@@ -170,6 +169,7 @@ internal class SystemCall(
         leg?.watching?.cancel()
         leg = null
         route = null
+        isMutedBySystem = false
     }
 
     private fun enter(next: SystemCallState) {
@@ -239,6 +239,7 @@ internal class SystemCall(
         override fun putOnHold() {
             if (!isCurrent || state == SystemCallState.Held) return
             isOnHold = true
+            isMutedBySystem = false
             enter(SystemCallState.Held)
             command(SystemCallCommandKind.hold, session)
             lookForOtherCall.run()
@@ -268,7 +269,7 @@ internal class SystemCall(
                 command(SystemCallCommandKind.mute, session)
             } else if (!isMuted && isMutedBySystem) {
                 isMutedBySystem = false
-                command(SystemCallCommandKind.unmute, session)
+                if (!otherCalls.isOn()) command(SystemCallCommandKind.unmute, session)
             }
         }
     }

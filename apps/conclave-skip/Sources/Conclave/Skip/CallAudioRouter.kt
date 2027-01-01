@@ -294,7 +294,9 @@ internal class CallAudioRouter(
     }
 
     private fun followInput(request: CallAudioRouteRequest, reading: CallAudioRouteReading, inputId: String?): String {
-        val input = CallRouteDevices.captureInput(
+        val isLeftToSystem = reading.isSystemRoute &&
+            (inputId == null || reading.inputs.none { CallRouteDevices.matches(inputId, it, CallRouteDirection.input) && CallRouteDevices.canApply(it) })
+        val input = if (isLeftToSystem) null else CallRouteDevices.captureInput(
             inputs = reading.inputs,
             routeDevices = CallRouteDevices.applicable(CallRouteDevices.sorted(reading.routeDevices)),
             selectedInputId = inputId,

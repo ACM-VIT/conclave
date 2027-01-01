@@ -112,6 +112,15 @@ class SystemCallTests {
         return made
     }
 
+    private fun builtInMicrophone(id: Int): AudioDeviceInfo {
+        val made = device(id, AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)
+        val port = AudioDeviceInfo::class.java.getDeclaredField("mPort").apply { isAccessible = true }.get(made)
+        Class.forName("android.media.AudioPort").getDeclaredField("mRole").apply { isAccessible = true }.setInt(port, 1)
+        val inputType = Class.forName("android.media.AudioSystem").getDeclaredField("DEVICE_IN_BUILTIN_MIC").apply { isAccessible = true }.getInt(null)
+        Class.forName("android.media.AudioDevicePort").getDeclaredField("mType").apply { isAccessible = true }.setInt(port, inputType)
+        return made
+    }
+
     private fun endpoint(name: String, type: Int) = CallEndpointCompat(name, type, ParcelUuid(UUID.randomUUID()))
 
     private fun field(name: String) = WebRTCClient::class.java.getDeclaredField(name).apply { isAccessible = true }
@@ -497,6 +506,48 @@ class SystemCallTests {
         assertEquals(listOf(SystemCallCommandKind.mute), commands)
     }
 
+    private fun muteFromAWatch() {
+        joinInSystem(isMuted = false)
+        call.isMuted.value = true
+        pass(seconds = 0)
+        be(MeetingPhaseKind.inCall, isMuted = true)
+        assertEquals(listOf(SystemCallCommandKind.mute), commands)
+        commands.clear()
+    }
+
+    @Test
+    fun aMuteFromAWatchOutlivesAPhoneCall() {
+        muteFromAWatch()
+        answerPhoneCall()
+        pass(seconds = 2)
+        endPhoneCall()
+
+        assertEquals(2, line.calls.size)
+        assertEquals(SystemCallState.Active, systemCall.state)
+        assertEquals(listOf(SystemCallCommandKind.hold, SystemCallCommandKind.resume), commands)
+    }
+
+    @Test
+    fun aMuteFromAWatchOutlivesAShortHold() {
+        muteFromAWatch()
+        call.events.putOnHold()
+        call.events.takenOffHold()
+        call.isMuted.value = false
+        pass(seconds = 0)
+
+        assertEquals(listOf(SystemCallCommandKind.hold, SystemCallCommandKind.resume), commands)
+    }
+
+    @Test
+    fun anAnsweredPhoneCallDoesNotUndoAMuteFromAWatch() {
+        muteFromAWatch()
+        manager.mode = AudioManager.MODE_IN_CALL
+        call.isMuted.value = false
+        pass(seconds = 0)
+
+        assertEquals(emptyList<SystemCallCommandKind>(), commands)
+    }
+
     @Test
     fun aMuteOfOnesOwnIsNotUndoneByAWatch() {
         joinInSystem(isMuted = true)
@@ -506,6 +557,26 @@ class SystemCallTests {
         pass(seconds = 0)
 
         assertEquals(emptyList<SystemCallCommandKind>(), commands)
+    }
+
+    @Test
+    fun theSystemPicksTheMicrophoneUntilThePersonDoes() {
+        val ownMicrophone = builtInMicrophone(3)
+        audio.setInputDevices(listOf(ownMicrophone))
+        shadowOf(RuntimeEnvironment.getApplication()).denyPermissions(android.Manifest.permission.BLUETOOTH_CONNECT)
+        devices(speaker, phone, headset)
+        joinInSystem(isMuted = false)
+        systemRoute(headsetEndpoint, speakerEndpoint, phoneEndpoint, headsetEndpoint)
+        assertEquals("${CallRouteDevices.key(headset)}|default", routeInUse())
+
+        media.selectAudioInput(CallRouteDevices.selectionId(ownMicrophone, CallRouteDirection.input))
+        pass()
+        assertEquals("${CallRouteDevices.key(headset)}|${CallRouteDevices.key(ownMicrophone)}", routeInUse())
+    }
+
+    private fun routeInUse(): String {
+        val router = WebRTCClient::class.java.getDeclaredMethod("getCallAudioRouter").apply { isAccessible = true }.invoke(media)
+        return CallAudioRouter::class.java.getDeclaredField("lastSignature").apply { isAccessible = true }.get(router) as String
     }
 
     @Test
