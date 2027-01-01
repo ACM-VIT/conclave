@@ -571,6 +571,7 @@ function AnswerInput({
         aria-label="Answer"
         autoComplete="off"
         spellCheck={false}
+        className="text-[15px]"
         style={{
           flex: 1,
           minWidth: 0,
@@ -579,7 +580,6 @@ function AnswerInput({
           background: "rgba(3, 10, 20, 0.55)",
           color: color.text,
           padding: "11px 16px",
-          fontSize: 15,
           fontFamily: "inherit",
           outline: "none",
           opacity: disabled ? 0.5 : 1,
