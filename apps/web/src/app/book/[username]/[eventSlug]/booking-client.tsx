@@ -34,7 +34,7 @@ const DISPLAY_FONT = { fontFamily: "'PolySans Bulky Wide', sans-serif" };
 const FIELD =
   "h-11 w-full rounded-xl border border-white/10 bg-white/[0.03] px-3.5 text-[14px] text-[#fafafa] outline-none transition-colors placeholder:text-[#fafafa]/30 focus:border-[#F95F4A]/55 focus:bg-white/[0.05] disabled:cursor-not-allowed disabled:opacity-50";
 const PRIMARY =
-  "inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#F95F4A] px-4 text-[14px] font-semibold text-white transition hover:brightness-[1.07] active:translate-y-px disabled:cursor-not-allowed disabled:opacity-55";
+  "inline-flex h-11 w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#F95F4A] px-4 text-[14px] font-semibold text-white transition hover:brightness-[1.07] active:translate-y-px disabled:cursor-not-allowed disabled:opacity-55";
 const GHOST =
   "inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-4 text-[14px] font-medium text-[#fafafa]/80 transition-colors hover:border-white/20 hover:bg-white/[0.08] hover:text-[#fafafa] disabled:cursor-not-allowed disabled:opacity-50";
 const ICON_BTN =
@@ -392,7 +392,7 @@ export default function BookingClient({ username, eventSlug }: Props) {
             </a>
           </div>
           <div className="mt-5 grid gap-2 sm:grid-cols-3">
-            <a href={confirmation.meetingLink} className={PRIMARY}>
+            <a href={confirmation.meetingLink} className={`${PRIMARY} sm:px-3`}>
               <Video className="h-4 w-4" />
               Open room
             </a>
