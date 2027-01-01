@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AuthorityProvider } from "@conclave/apps-sdk";
 import type { AuthoritySocket } from "@conclave/apps-sdk/authority";
 import { QaPanel } from "../src/app/components/qa/QaPanel";
+import { useConnectionRequest } from "../src/app/hooks/useConnectionRequest";
 import { useReconnectHold } from "../src/app/hooks/useHeldThroughReconnect";
 import { useMeetingQa } from "../src/app/hooks/useMeetingQa";
 import type { ConnectionState, WebinarQaEntry } from "../src/app/lib/types";
@@ -58,10 +59,12 @@ function Webinar({
     hold,
     currentUserId: "host#1",
   });
+  const asking = useConnectionRequest(qa.connection);
   return (
     <QaPanel
       draft={question}
       onDraftChange={setQuestion}
+      asking={asking}
       audience="webinar"
       entries={qa.entries}
       qaEnabled

@@ -24,11 +24,12 @@ const entry = (overrides: Partial<WebinarQaEntry>): WebinarQaEntry => ({
 type CallProps = Partial<ComponentProps<typeof QaPanel>> & { isPanelOpen?: boolean };
 
 function Call({ isPanelOpen = true, ...props }: CallProps) {
-  const { questionDraft, setQuestionDraft } = useMeetingDrafts(true);
+  const { questionDraft, setQuestionDraft, askingQuestion } = useMeetingDrafts({ isJoined: true, qaConnection: props.connection });
   return isPanelOpen ? (
     <QaPanel
       draft={questionDraft}
       onDraftChange={setQuestionDraft}
+      asking={askingQuestion}
       audience="meeting"
       entries={[]}
       qaEnabled
@@ -264,4 +265,19 @@ it("keeps a half-written question while the panel is closed, until it is asked",
   await render({ onSubmit, isPanelOpen: false });
   await render({ onSubmit });
   expect(typed()).toBe("");
+});
+
+it("asks a question once when the panel is reopened before the answer", async () => {
+  const answer = later<{ ok: boolean }>();
+  const onSubmit = vi.fn(() => answer.promise);
+  await render({ onSubmit });
+  await typeQuestion("Who keeps the slides?");
+  await act(async () => sendButton().click());
+  await render({ onSubmit, isPanelOpen: false });
+  await render({ onSubmit });
+  await act(async () => sendButton().click());
+  expect(onSubmit).toHaveBeenCalledTimes(1);
+
+  await act(async () => answer.settle({ ok: true }));
+  expect(container.querySelector<HTMLTextAreaElement>('[data-testid="qa-input"]')!.value).toBe("");
 });

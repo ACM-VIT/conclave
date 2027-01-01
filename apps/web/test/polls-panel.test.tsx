@@ -45,10 +45,11 @@ const tallied = (yes: number, no: number): Pick<PollItem, "results" | "voterCoun
 type CallProps = Partial<PollsPanelProps> & { isJoined?: boolean; isPanelOpen?: boolean };
 
 function Call({ isJoined = true, isPanelOpen = true, ...props }: CallProps) {
-  const { pollDraft, setPollDraft } = useMeetingDrafts(isJoined);
+  const { pollDraft, setPollDraft, launchingPoll } = useMeetingDrafts({ isJoined, pollsConnection: props.connection });
   const full: PollsPanelProps = {
     draft: pollDraft,
     onDraftChange: setPollDraft,
+    launching: launchingPoll,
     polls: [],
     isHost: false,
     canVote: true,
@@ -345,5 +346,24 @@ it("keeps a half-written poll while the panel is closed, until it is launched or
   await write();
   await render({ isJoined: false, isPanelOpen: false });
   await render(host);
+  expect(byTestId("poll-composer")).toBeNull();
+});
+
+it("launches a poll once when the host reopens the panel before the answer", async () => {
+  const answer = later<{ ok: true }>();
+  const onCreate = vi.fn(() => answer.promise);
+  await render({ isHost: true, onCreate });
+  await click(byTestId("poll-start"));
+  await type(byTestId("poll-question-input") as HTMLInputElement, "Lunch?");
+  const [first, second] = container.querySelectorAll<HTMLInputElement>('[data-testid="poll-option-input"]');
+  await type(first, "Tacos");
+  await type(second, "Ramen");
+  await click(byTestId("poll-launch"));
+  await render({ isHost: true, onCreate, isPanelOpen: false });
+  await render({ isHost: true, onCreate });
+  await click(byTestId("poll-launch"));
+  expect(onCreate).toHaveBeenCalledTimes(1);
+
+  await act(async () => answer.settle({ ok: true }));
   expect(byTestId("poll-composer")).toBeNull();
 });

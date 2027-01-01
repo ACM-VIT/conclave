@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 type Pending = { key: string; connection: unknown };
 
+export type ConnectionRequest = ReturnType<typeof useConnectionRequest>;
+
 export function useConnectionRequest(connection: unknown) {
   const [pending, setPending] = useState<Pending | null>(null);
   const connectionRef = useRef(connection);

@@ -15,7 +15,7 @@ import {
   type PollResultRow,
 } from "@conclave/apps-sdk/polls/web";
 import PanelNoticeSlot from "../PanelNoticeSlot";
-import { useConnectionRequest } from "../../hooks/useConnectionRequest";
+import { useConnectionRequest, type ConnectionRequest } from "../../hooks/useConnectionRequest";
 import type { PollDraft } from "../../hooks/useMeetingDrafts";
 import PanelHeader from "../PanelHeader";
 
@@ -31,6 +31,7 @@ const quietButtonClass =
 export type PollsPanelProps = {
   draft: PollDraft | null;
   onDraftChange: Dispatch<SetStateAction<PollDraft | null>>;
+  launching: ConnectionRequest;
   polls: PollItem[];
   isHost: boolean;
   /** Whether this viewer may vote at all. */
@@ -56,6 +57,7 @@ const EMPTY_POLL: PollDraft = { question: "", options: ["", ""], allowMultiple: 
 export function PollsPanel({
   draft,
   onDraftChange,
+  launching,
   polls,
   isHost,
   canVote,
@@ -104,8 +106,8 @@ export function PollsPanel({
           <PollComposer
             draft={draft}
             onDraftChange={onDraftChange}
+            launching={launching}
             waiting={waiting}
-            connection={connection}
             onLaunch={onCreate}
           />
         ) : null}
@@ -145,23 +147,22 @@ export function PollsPanel({
 function PollComposer({
   draft,
   onDraftChange,
+  launching,
   onLaunch,
   waiting,
-  connection,
 }: {
   draft: PollDraft;
   onDraftChange: Dispatch<SetStateAction<PollDraft | null>>;
+  launching: ConnectionRequest;
   onLaunch: (draft: {
     question: string;
     options: string[];
     choiceMode: PollChoiceMode;
   }) => Promise<PollActionResult>;
   waiting: boolean;
-  connection: unknown;
 }) {
   const { question, options, allowMultiple } = draft;
   const change = (part: Partial<PollDraft>) => onDraftChange({ ...draft, ...part });
-  const launching = useConnectionRequest(connection);
   const isLaunching = launching.busy !== null;
   const [error, setError] = useState<string | null>(null);
 

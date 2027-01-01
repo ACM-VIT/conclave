@@ -17,7 +17,7 @@ import type {
   WebinarQaStatus,
 } from "../../lib/types";
 import PanelNoticeSlot from "../PanelNoticeSlot";
-import { useConnectionRequest } from "../../hooks/useConnectionRequest";
+import { useConnectionRequest, type ConnectionRequest } from "../../hooks/useConnectionRequest";
 import PanelHeader from "../PanelHeader";
 
 const ICON_STROKE = 1.75;
@@ -122,6 +122,7 @@ const COPY: Record<QaAudience, { audience: string; placeholder: string; off: str
 export function QaPanel({
   draft,
   onDraftChange,
+  asking,
   audience,
   entries,
   qaEnabled,
@@ -136,6 +137,7 @@ export function QaPanel({
 }: {
   draft: string;
   onDraftChange: Dispatch<SetStateAction<string>>;
+  asking: ConnectionRequest;
   audience: QaAudience;
   entries: WebinarQaEntry[];
   qaEnabled: boolean;
@@ -155,7 +157,6 @@ export function QaPanel({
   waiting?: boolean;
   connection?: unknown;
 }) {
-  const asking = useConnectionRequest(connection);
   const moderating = useConnectionRequest(connection);
   const isSending = asking.busy !== null;
   const busyEntryId = moderating.busy;

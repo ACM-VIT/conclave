@@ -699,7 +699,6 @@ export default function MeetsMainContent({
   const onSubmitWebinarQuestion = meetingQa.onSubmit;
   const onUpvoteWebinarQuestion = meetingQa.onUpvote;
   const onModerateWebinarQuestion = meetingQa.onModerate;
-  const { pollDraft, setPollDraft, questionDraft, setQuestionDraft } = useMeetingDrafts(isJoined);
   const [isGamesOpen, setIsGamesOpen] = useState(false);
   const [isAppsOpen, setIsAppsOpen] = useState(false);
   const [activityPanel, setActivityPanel] = useState<"polls" | "qa" | null>(
@@ -1627,6 +1626,8 @@ export default function MeetsMainContent({
     isWebinarAttendee,
     onPollStarted: handlePollStarted,
   });
+  const { pollDraft, setPollDraft, launchingPoll, questionDraft, setQuestionDraft, askingQuestion } =
+    useMeetingDrafts({ isJoined, pollsConnection: polls.connection, qaConnection: meetingQa.connection });
   const authorityRuntime = useAuthorityRuntime();
   const isPollsAvailable = polls.isAvailable;
   const isPollsOpen = activityPanel === "polls" && isPollsAvailable;
@@ -2522,6 +2523,7 @@ export default function MeetsMainContent({
             <QaPanel
               draft={questionDraft}
               onDraftChange={setQuestionDraft}
+              asking={askingQuestion}
               audience="webinar"
               entries={webinarQaEntries}
               qaEnabled={isWebinarQaEnabled}
@@ -2810,6 +2812,7 @@ export default function MeetsMainContent({
         <PollsPanel
           draft={pollDraft}
           onDraftChange={setPollDraft}
+          launching={launchingPoll}
           polls={polls.polls}
           isHost={polls.canManage}
           canVote={polls.canVote}
@@ -2829,6 +2832,7 @@ export default function MeetsMainContent({
         <QaPanel
           draft={questionDraft}
           onDraftChange={setQuestionDraft}
+          asking={askingQuestion}
           audience="meeting"
           entries={webinarQaEntries}
           qaEnabled
