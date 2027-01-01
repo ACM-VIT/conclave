@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { headers as nextHeaders } from "next/headers";
 import { WebinarCardLoading } from "../../components/WebinarCard";
 import { buildWebinarPath, webinarSlugFromPath } from "@/lib/meeting-links";
-import { meetingAppBanner } from "@/lib/native-app-links";
+import { meetingAppBanner, storeAppPath } from "@/lib/native-app-links";
 import { canonicalizeSfuClientId } from "@/lib/sfu-client-id";
 import {
   resolveSfuClientId,
@@ -83,12 +83,9 @@ const lookupScheduledWebinar = async (
 
 export async function generateMetadata({ params, searchParams }: WebinarRoomPageProps): Promise<Metadata> {
   const { code } = await params;
-  return meetingAppBanner(
-    buildWebinarPath({
-      slug: webinarSlugFromPath(decodeURIComponent(code)),
-      clientId: await resolveWebinarClientId(searchParams),
-    }),
-  );
+  const clientId = await resolveWebinarClientId(searchParams);
+  const slug = webinarSlugFromPath(decodeURIComponent(code));
+  return meetingAppBanner(storeAppPath(buildWebinarPath({ slug, clientId }), clientId));
 }
 
 export default function WebinarRoomPage({ params, searchParams }: WebinarRoomPageProps) {
