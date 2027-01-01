@@ -27,6 +27,7 @@ import {
   isSupportedChatImageType,
 } from "../lib/chat-images";
 import { replaceEmojiShortcodesInMessage } from "../lib/emoji-shortcodes";
+import { mergeChatHistory } from "../lib/chat-history";
 import { unconfirmedMessageId } from "../lib/public-chat";
 import {
   peopleCalled,
@@ -174,6 +175,7 @@ export function useMeetChat({
     });
   const isChatOpenRef = useRef(false);
   const chatMessagesRef = useRef<ChatMessage[]>([]);
+  const clearedMessageIdsRef = useRef<Set<string>>(new Set());
   const currentMeetingRef = useRef(new AbortController());
   const assistantApiKeyRef = useRef("");
   const assistantModelChosenRef = useRef(false);
@@ -815,7 +817,19 @@ export function useMeetChat({
     [currentUserId, isObserverMode, setChatMessages, socketRef],
   );
 
+  const applyChatHistory = useCallback(
+    (history: ChatMessage[]) => {
+      setChatMessages((current) =>
+        mergeChatHistory(current, history, clearedMessageIdsRef.current),
+      );
+    },
+    [setChatMessages],
+  );
+
   const clearChat = useCallback(() => {
+    for (const { id } of chatMessagesRef.current) {
+      clearedMessageIdsRef.current.add(id);
+    }
     setChatMessages([]);
     setChatOverlayMessages([]);
     setUnreadCount(0);
@@ -857,6 +871,15 @@ export function useMeetChat({
 
       return new Promise((resolve) => {
         const loseMessage = () => {
+          const received = chatMessagesRef.current.find(
+            (message) =>
+              (message as LocalRenderChatMessage).clientRenderKey ===
+              optimisticMessage.id,
+          );
+          if (received) {
+            resolve(received);
+            return;
+          }
           setChatMessages((prev) =>
             prev.filter((message) => message.id !== optimisticMessage.id),
           );
@@ -1236,6 +1259,7 @@ export function useMeetChat({
   return {
     chatMessages,
     setChatMessages,
+    applyChatHistory,
     chatOverlayMessages,
     setChatOverlayMessages,
     isChatOpen,

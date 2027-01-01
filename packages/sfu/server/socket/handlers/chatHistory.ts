@@ -1,9 +1,12 @@
-import type { Socket } from "socket.io";
+import type { Client } from "../../../config/classes/Client.js";
 import type { Room } from "../../../config/classes/Room.js";
 import type { ChatHistorySnapshot } from "../../../types.js";
 
-export const emitChatHistorySnapshot = (socket: Socket, room: Room): void => {
-  socket.emit("chatHistorySnapshot", {
+const readsPublicChat = (client: Client): boolean => !client.isObserver;
+
+export const emitChatHistorySnapshot = (client: Client, room: Room): void => {
+  if (!readsPublicChat(client)) return;
+  client.socket.emit("chatHistorySnapshot", {
     messages: room.getChatHistorySnapshot(),
     roomId: room.id,
   } satisfies ChatHistorySnapshot);
