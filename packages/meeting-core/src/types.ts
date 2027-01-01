@@ -30,7 +30,6 @@ export type ParticipantConnectionStatus =
   | {
       state: "reconnecting";
       reason?: string;
-      graceMs?: number;
       updatedAt?: number;
     }
   | {

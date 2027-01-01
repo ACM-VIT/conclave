@@ -247,10 +247,6 @@ export function participantReducer(
       if (!participant && !action.status) return state;
 
       const previous = participant?.connectionStatus;
-      const previousGraceMs =
-        previous?.state === "reconnecting" ? previous.graceMs : undefined;
-      const nextGraceMs =
-        action.status?.state === "reconnecting" ? action.status.graceMs : undefined;
       const previousDowntimeMs =
         previous?.state === "reconnected" ? previous.downtimeMs : undefined;
       const nextDowntimeMs =
@@ -260,7 +256,6 @@ export function participantReducer(
       if (
         previous?.state === action.status?.state &&
         previous?.reason === action.status?.reason &&
-        previousGraceMs === nextGraceMs &&
         previousDowntimeMs === nextDowntimeMs
       ) {
         return state;

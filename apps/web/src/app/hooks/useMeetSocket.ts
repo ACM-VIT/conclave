@@ -433,8 +433,6 @@ const withDeadline = <T,>(promise: Promise<T>, ms: number): Promise<T> =>
 const NOT_ASKED: SenderPacketsReading = { asked: false };
 const PATH_NOT_CARRYING: PathProbeResult = { probe: "not-carrying", evidence: null };
 type CarriedMediaReading = "carried" | "not-carried" | "unread";
-const PARTICIPANT_RECONNECTING_STATUS_FALLBACK_MS = 30000;
-const PARTICIPANT_RECONNECTING_STATUS_BUFFER_MS = 5000;
 const PARTICIPANT_RECONNECTED_STATUS_MS = 4500;
 const PRODUCER_CLOSE_REPLACEMENT_GRACE_MS = 1500;
 const STALE_REPLACEMENT_CLEANUP_DELAY_MS = 5000;
@@ -1318,9 +1316,6 @@ export function useMeetSocket({
   >(new Map());
   const videoStallRecoveryTimeoutsRef = useRef<Map<string, number>>(new Map());
   const participantConnectionStatusTimeoutsRef = useRef<Map<string, number>>(
-    new Map(),
-  );
-  const participantConnectionStatusExpiresAtRef = useRef<Map<string, number>>(
     new Map(),
   );
   const visibleParticipantReconnectingIdsRef = useRef<Set<string>>(new Set());
@@ -2305,7 +2300,6 @@ export function useMeetSocket({
           window.clearTimeout(timeoutId);
         }
         participantConnectionStatusTimeoutsRef.current.clear();
-        participantConnectionStatusExpiresAtRef.current.clear();
         visibleParticipantReconnectingIdsRef.current.clear();
       }
       if (!preserveMeetingState) {
@@ -2865,7 +2859,6 @@ export function useMeetSocket({
     (targetUserId: string) => {
       const timeoutId =
         participantConnectionStatusTimeoutsRef.current.get(targetUserId);
-      participantConnectionStatusExpiresAtRef.current.delete(targetUserId);
       if (!timeoutId) return;
       window.clearTimeout(timeoutId);
       participantConnectionStatusTimeoutsRef.current.delete(targetUserId);
@@ -2876,7 +2869,6 @@ export function useMeetSocket({
   const clearParticipantConnectionStatus = useCallback(
     (targetUserId: string) => {
       clearParticipantConnectionStatusTimer(targetUserId);
-      participantConnectionStatusExpiresAtRef.current.delete(targetUserId);
       visibleParticipantReconnectingIdsRef.current.delete(targetUserId);
       dispatchParticipants({
         type: "UPDATE_CONNECTION_STATUS",
@@ -2921,17 +2913,6 @@ export function useMeetSocket({
     ],
   );
 
-  const clearExpiredParticipantConnectionStatuses = useCallback(() => {
-    const now = Date.now();
-    for (const [
-      targetUserId,
-      expiresAt,
-    ] of participantConnectionStatusExpiresAtRef.current) {
-      if (expiresAt > now) continue;
-      clearParticipantConnectionStatus(targetUserId);
-    }
-  }, [clearParticipantConnectionStatus]);
-
   const applyParticipantConnectionStatus = useCallback(
     (targetUserId: string, status: ParticipantConnectionStatus) => {
       if (shouldIgnoreDepartedParticipant(targetUserId)) return;
@@ -2956,34 +2937,14 @@ export function useMeetSocket({
         status,
       });
 
-      const clearStatus = () => {
-        participantConnectionStatusTimeoutsRef.current.delete(targetUserId);
-        participantConnectionStatusExpiresAtRef.current.delete(targetUserId);
-        visibleParticipantReconnectingIdsRef.current.delete(targetUserId);
-        dispatchParticipants({
-          type: "UPDATE_CONNECTION_STATUS",
-          userId: targetUserId,
-          status: null,
-        });
-      };
-      const timeoutMs =
-        status.state === "reconnected"
-          ? PARTICIPANT_RECONNECTED_STATUS_MS
-          : Math.max(
-              1000,
-              (typeof status.graceMs === "number"
-                ? status.graceMs
-                : PARTICIPANT_RECONNECTING_STATUS_FALLBACK_MS) +
-                PARTICIPANT_RECONNECTING_STATUS_BUFFER_MS -
-                Math.max(0, Date.now() - (status.updatedAt ?? Date.now())),
-            );
-
-      participantConnectionStatusExpiresAtRef.current.set(
+      if (status.state === "reconnecting") return;
+      participantConnectionStatusTimeoutsRef.current.set(
         targetUserId,
-        Date.now() + timeoutMs,
+        window.setTimeout(
+          () => clearParticipantConnectionStatus(targetUserId),
+          PARTICIPANT_RECONNECTED_STATUS_MS,
+        ),
       );
-      const timeoutId = window.setTimeout(clearStatus, timeoutMs);
-      participantConnectionStatusTimeoutsRef.current.set(targetUserId, timeoutId);
     },
     [
       clearParticipantConnectionStatus,
@@ -6728,7 +6689,10 @@ export function useMeetSocket({
             adaptivelyPaused:
               adaptivelyPausedConsumerProducerIdsRef.current.has(producerId),
             producerPausedHere:
-              producerPausedStateRef.current.get(producerId) === true,
+              producerPausedStateRef.current.get(producerId) === true ||
+              visibleParticipantReconnectingIdsRef.current.has(
+                producerMapRef.current.get(producerId)?.userId ?? "",
+              ),
             server: consumerTelemetryRef.current.get(producerId),
           }),
         });
@@ -9111,7 +9075,6 @@ export function useMeetSocket({
                 roomId?: string;
                 state?: ParticipantConnectionStatus["state"];
                 reason?: string;
-                graceMs?: number;
                 downtimeMs?: number;
                 updatedAt?: number;
               }) => {
@@ -9129,10 +9092,6 @@ export function useMeetSocket({
                   reason:
                     typeof payload.reason === "string"
                       ? payload.reason
-                      : undefined,
-                  graceMs:
-                    typeof payload.graceMs === "number"
-                      ? payload.graceMs
                       : undefined,
                   downtimeMs:
                     typeof payload.downtimeMs === "number"
@@ -10928,7 +10887,6 @@ export function useMeetSocket({
 
       foregroundRecoveryTimeoutRef.current = window.setTimeout(() => {
         foregroundRecoveryTimeoutRef.current = null;
-        clearExpiredParticipantConnectionStatuses();
         requestForegroundScreenShareKeyFrames();
         recoverActiveMeeting("foreground");
       }, FOREGROUND_RECOVERY_DELAY_MS);
@@ -10982,7 +10940,6 @@ export function useMeetSocket({
       }
     };
   }, [
-    clearExpiredParticipantConnectionStatuses,
     recoverActiveMeeting,
     requestForegroundScreenShareKeyFrames,
   ]);
