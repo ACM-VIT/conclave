@@ -13,7 +13,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { Switch } from "@conclave/ui-tokens/web";
 import type {
   CalendarConnectionSummary,
@@ -1041,19 +1041,21 @@ function EventEditor({
 
   const sentRef = useRef<Partial<SchedulingEventType>>({});
 
-  useEffect(() => {
+  const takeSaved = useEffectEvent((saved: SchedulingEventType) => {
     const sent = sentRef.current;
     sentRef.current = {};
-    setDraft((current) => {
-      const next = { ...eventType };
-      const keepIfTypedSince = <Key extends keyof SchedulingEventType>(key: Key) => {
-        if (current[key] !== sent[key]) next[key] = current[key];
-      };
-      for (const key of Object.keys(sent) as Array<keyof SchedulingEventType>) keepIfTypedSince(key);
-      return next;
-    });
-    setFollowsTitle((current) => current && addressFollowsTitle(eventType));
-  }, [eventType]);
+    const stillFollowsTitle = followsTitle && addressFollowsTitle(saved);
+    const next = { ...saved };
+    const keepIfTypedSince = <Key extends keyof SchedulingEventType>(key: Key) => {
+      if (draft[key] !== sent[key]) next[key] = draft[key];
+    };
+    for (const key of Object.keys(sent) as Array<keyof SchedulingEventType>) keepIfTypedSince(key);
+    if (followsTitle && !stillFollowsTitle) next.slug = saved.slug;
+    setDraft(next);
+    setFollowsTitle(stillFollowsTitle);
+  });
+
+  useEffect(() => takeSaved(eventType), [eventType]);
 
   const updates = {
     title: draft.title,

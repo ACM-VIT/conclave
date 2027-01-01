@@ -379,4 +379,16 @@ describe("closing the editor", () => {
     expect(container.querySelector('[role="dialog"]')).toBeNull();
     expect(container.querySelector('[role="alert"]')?.textContent).toBe("Could not save.");
   });
+
+  it("keeps the address that was just published when the title was typed on meanwhile", async () => {
+    await press("New event type");
+    await type("Title", "Product Review");
+    await press("Accept bookings");
+    const release = hold();
+    await press("Save changes");
+    await type("Title", "Product Review (weekly)");
+    await release();
+    expect(field("Title").value).toBe("Product Review (weekly)");
+    expect(container.querySelector("h2 + p")?.textContent).toBe("/book/amara/product-review");
+  });
 });
