@@ -16,7 +16,6 @@ function baseProps(overrides: Partial<ControlsBarProps> = {}): ControlsBarProps 
     isMuted: false,
     isCameraOff: false,
     isScreenSharing: false,
-    activeScreenShareId: null,
     isChatOpen: false,
     unreadCount: 0,
     isHandRaised: false,
@@ -55,15 +54,6 @@ describe("buildPaletteActions", () => {
     );
   });
 
-  it("disables screen share while someone else presents", () => {
-    const actions = buildPaletteActions(
-      baseProps({ activeScreenShareId: "someone-else", isScreenSharing: false }),
-      noDevices,
-    );
-    const share = actions.find((a) => a.id === "screen-share");
-    expect(share?.disabled).toBe(true);
-  });
-
   it("disables new video publishing in audio-only mode", () => {
     const actions = buildPaletteActions(
       baseProps({ isAudioOnly: true }),
@@ -81,7 +71,6 @@ describe("buildPaletteActions", () => {
       baseProps({
         isAudioOnly: true,
         isScreenSharing: true,
-        activeScreenShareId: "local-screen",
       }),
       noDevices,
     );

@@ -54,7 +54,6 @@ export interface ControlsBarProps {
   isCameraEnableDisabled?: boolean;
   isAudioOnly?: boolean;
   isScreenSharing: boolean;
-  activeScreenShareId: string | null;
   isChatOpen: boolean;
   isTranscriptOpen?: boolean;
   isAiSettingsOpen?: boolean;
@@ -212,9 +211,7 @@ function canManageDevPlayground(p: ControlsBarProps): boolean {
 }
 
 export function buildControlsConfig(p: ControlsBarProps): ControlsConfig {
-  const canStartScreenShare = !p.activeScreenShareId || p.isScreenSharing;
-  const screenShareDisabled =
-    !canStartScreenShare || Boolean(p.isAudioOnly && !p.isScreenSharing);
+  const screenShareDisabled = Boolean(p.isAudioOnly && !p.isScreenSharing);
   const appsPanelOwnsApps = Boolean(p.onToggleApps);
 
   const sideControls: ControlDescriptor[] = [];
@@ -321,8 +318,6 @@ export function buildControlsConfig(p: ControlsBarProps): ControlsConfig {
     icon: Monitor,
     label: p.isAudioOnly && !p.isScreenSharing
       ? "Screen sharing disabled in audio-only mode"
-      : !canStartScreenShare
-      ? "Someone else is presenting"
       : p.isScreenSharing
         ? "Stop sharing"
         : "Share screen",

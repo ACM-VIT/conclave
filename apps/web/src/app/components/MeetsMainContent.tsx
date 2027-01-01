@@ -2081,7 +2081,6 @@ export default function MeetsMainContent({
     isCameraEnableDisabled: isParticipantCameraActivationBlocked,
     isAudioOnly: viewSettings.audioOnlyMode,
     isScreenSharing,
-    activeScreenShareId,
     isChatOpen,
     isTranscriptOpen,
     isTranscriptLive: transcript.isLive,

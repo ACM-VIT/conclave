@@ -1,6 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 import { createCoalescedRunner } from "../lib/coalesced-run";
 import {
   holdJoinInfo,
@@ -1084,7 +1092,7 @@ interface UseMeetSocketOptions {
   setIsReactionsDisabled: (value: boolean) => void;
   setIsParticipantUnmuteAllowed: (value: boolean) => void;
   setIsParticipantVideoAllowed: (value: boolean) => void;
-  setActiveScreenShareId: (value: string | null) => void;
+  setActiveScreenShareId: Dispatch<SetStateAction<string | null>>;
   setActiveSpeakerId: React.Dispatch<React.SetStateAction<string | null>>;
   setServerActiveSpeakerAvailable: (value: boolean) => void;
   setNetworkManagedVideoQuality: (value: VideoQuality) => void;
@@ -3602,11 +3610,10 @@ export function useMeetSocket({
           });
 
           if (info.kind === "video" && info.type === "screen") {
-            setActiveScreenShareId(
-              preservePendingScreenShare && pendingReplacementProducerId
-                ? pendingReplacementProducerId
-                : null,
-            );
+            setActiveScreenShareId((active) => {
+              if (active && active !== producerId && active !== pendingReplacementProducerId) return active;
+              return preservePendingScreenShare ? pendingReplacementProducerId : null;
+            });
           }
 
           if (!hasPendingReplacement) {
@@ -9407,6 +9414,7 @@ export function useMeetSocket({
                       payload.reason?.trim() ||
                       "Your media was changed by host moderation.",
                     recoverable: true,
+                    isNotice: enforced.every(({ type }) => type === "screen"),
                   });
                 }
               },

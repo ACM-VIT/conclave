@@ -18,7 +18,6 @@ const buildProps = (isMuted: boolean): ControlsBarProps => ({
   isMuted,
   isCameraOff: false,
   isScreenSharing: false,
-  activeScreenShareId: null,
   isChatOpen: false,
   unreadCount: 0,
   isHandRaised: false,

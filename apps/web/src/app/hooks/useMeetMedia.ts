@@ -51,6 +51,8 @@ import {
   clearMediaDeviceError,
   createMediaDeviceError,
   createMeetError,
+  isScreenShareTaken,
+  SOMEONE_ELSE_PRESENTING,
   mergeMediaDeviceError,
   type MediaDeviceFailures,
 } from "../lib/utils";
@@ -6302,7 +6304,7 @@ export function useMeetMedia({
     screenShareStreamRef,
   ]);
 
-  const toggleScreenShare = useCallback(async () => {
+  const toggleScreenShare = useCallback(async (takeOverFrom?: string) => {
     if (isObserverMode) return;
     if (isScreenSharing) {
       const producer = screenProducerRef.current;
@@ -6347,12 +6349,8 @@ export function useMeetMedia({
 
     if (screenSharePublishingDisabledRef.current) return;
 
-    if (activeScreenShareId) {
-      setMeetError({
-        code: "UNKNOWN",
-        message: "Someone else is already sharing their screen",
-        recoverable: true,
-      });
+    if (activeScreenShareId && !takeOverFrom) {
+      setMeetError(SOMEONE_ELSE_PRESENTING);
       return;
     }
 
@@ -6458,6 +6456,7 @@ export function useMeetMedia({
         networkProfile: screenNetworkProfile,
         preferredCodec: preferredScreenShareCodec,
         publishSettings: screenPublishSettings,
+        takeOverFrom,
       });
 
       if (screenSharePublishingDisabledRef.current) {
@@ -6478,6 +6477,7 @@ export function useMeetMedia({
       screenProducerRef.current = producer;
       setIsScreenSharing(true);
       setActiveScreenShareId(producer.id);
+      setMeetError((current) => (current?.isNotice ? null : current));
       screenShareStarted = true;
       producer.on("transportclose", () => {
         if (screenProducerRef.current?.id === producer.id) {
@@ -6616,7 +6616,7 @@ export function useMeetMedia({
       if ((err as Error).name === "NotAllowedError") {
         console.info("[Meets] Screen share cancelled by user");
       } else {
-        logCallError("[Meets] Error starting screen share", err);
+        if (!isScreenShareTaken(err)) logCallError("[Meets] Error starting screen share", err);
         setMeetError(createMeetError(err, "MEDIA_ERROR"));
       }
     } finally {

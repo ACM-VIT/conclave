@@ -4,6 +4,7 @@ import type {
   RtpCodecCapability,
 } from "mediasoup-client/types";
 import { produceConfirmed } from "./join-media";
+import { isScreenShareTaken } from "./utils";
 import type { Producer, ProducerType, Transport, VideoQuality } from "./types";
 import type { WebcamCodecPolicy } from "./types";
 import {
@@ -243,6 +244,7 @@ type ProduceScreenShareTrackOptions = {
   networkProfile: WebcamProducerNetworkProfile;
   preferredCodec?: RtpCodecCapability;
   publishSettings?: ResolvedScreenSharePublishSettings;
+  takeOverFrom?: string;
 };
 
 export type WebcamProducerNetworkProfile =
@@ -295,6 +297,7 @@ export async function applyWebcamTrackNetworkProfile(
 type ScreenProducerAppData = {
   type: ProducerType;
   networkProfile: WebcamProducerNetworkProfile;
+  takeOverFrom?: string;
 };
 
 type WebcamEncodingCap = {
@@ -1381,6 +1384,7 @@ export async function produceScreenShareTrack({
   networkProfile,
   preferredCodec,
   publishSettings,
+  takeOverFrom,
 }: ProduceScreenShareTrackOptions): Promise<Producer> {
   const encoding = buildScreenShareEncodingForNetworkProfile(
     networkProfile,
@@ -1398,54 +1402,27 @@ export async function produceScreenShareTrack({
     appData: {
       type: "screen" as ProducerType,
       networkProfile,
+      ...(takeOverFrom ? { takeOverFrom } : {}),
     } satisfies ScreenProducerAppData,
   });
 
-  try {
-    return await transport.produce(buildOptions(encoding, preferredCodec));
-  } catch (primaryError) {
-    if (!preferredCodec) {
-      console.warn(
-        "[Meets] Screen-share temporal scalability produce failed, retrying without scalability mode:",
-        primaryError,
-      );
-      return transport.produce(
-        buildOptions(withoutScreenShareScalabilityMode(encoding), undefined),
-      );
+  const withoutLayers = withoutScreenShareScalabilityMode(encoding);
+  const codecs = preferredCodec ? [preferredCodec, undefined] : [undefined];
+  const attempts = codecs.flatMap((codec) => [
+    buildOptions(encoding, codec),
+    buildOptions(withoutLayers, codec),
+  ]);
+  let failure: unknown;
+  for (const options of attempts) {
+    try {
+      return await transport.produce(options);
+    } catch (error) {
+      if (isScreenShareTaken(error)) throw error;
+      failure = error;
+      console.warn("[Meets] Screen share was not published with this codec and layers:", error);
     }
-
-    console.warn(
-      "[Meets] Preferred screen-share codec with temporal scalability failed, retrying the same codec without scalability mode:",
-      primaryError,
-    );
   }
-
-  try {
-    return await transport.produce(
-      buildOptions(
-        withoutScreenShareScalabilityMode(encoding),
-        preferredCodec,
-      ),
-    );
-  } catch (preferredCodecError) {
-    console.warn(
-      "[Meets] Preferred screen-share codec failed without temporal scalability, retrying router default codec:",
-      preferredCodecError,
-    );
-  }
-
-  try {
-    return await transport.produce(buildOptions(encoding, undefined));
-  } catch (defaultCodecError) {
-    console.warn(
-      "[Meets] Screen-share temporal scalability produce failed on router default codec, retrying without scalability mode:",
-      defaultCodecError,
-    );
-  }
-
-  return transport.produce(
-    buildOptions(withoutScreenShareScalabilityMode(encoding), undefined),
-  );
+  throw failure;
 }
 
 export async function produceWebcamTrackWithRawTrackFallback<T>({

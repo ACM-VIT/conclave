@@ -37,6 +37,7 @@ import { JoinCardLoading } from "./components/JoinCardLoading";
 import { WebinarCardLoading } from "./components/WebinarCard";
 import MeetingOutcomeScreen from "./components/MeetingOutcomeScreen";
 import AiConsentDialog from "./components/AiConsentDialog";
+import PresentInsteadDialog from "./components/PresentInsteadDialog";
 import GameAnswersConsent from "./components/games/GameAnswersConsent";
 import InCallNoticeCard from "./components/InCallNoticeCard";
 import PersonSafetyProvider from "./components/PersonSafety";
@@ -122,6 +123,7 @@ import {
   PRODUCER_TRANSPORT_PROFILE_ACK_TIMEOUT_MS,
 } from "./lib/producer-transport-network-profile";
 import { useMirrorMyVideo } from "./hooks/useMirrorMyVideo";
+import { usePresentInstead } from "./hooks/usePresentInstead";
 import { useScreenWakeLock } from "./hooks/useScreenWakeLock";
 import { useMeetingAddress } from "./hooks/useMeetingAddress";
 import { joinCardPhase, meetingOwnsMedia, type EntryAction } from "./lib/join-card";
@@ -216,6 +218,7 @@ const VIDEO_EFFECTS_OFF_STATE: VideoEffectsBridgeState = {
   debugStats: null,
 };
 
+const NOTICE_SHOWN_MS = 10000;
 const MEDIA_BLOCKED_ALERT: MeetError = {
   code: "NETWORK_BLOCKED",
   message: NETWORK_BLOCKED_MESSAGE,
@@ -2349,9 +2352,16 @@ export default function MeetsClient({
     },
   );
 
-  useHotkey(HOTKEYS.toggleScreenShare.keys, () => {
-    void toggleScreenShare();
-  }, {
+  const presenterId = useMemo(() => {
+    if (isScreenSharing || !activeScreenShareId) return null;
+    for (const { userId: id, screenShareProducerId } of participants.values()) {
+      if (screenShareProducerId === activeScreenShareId && !isSystemUserId(id)) return id;
+    }
+    return null;
+  }, [activeScreenShareId, isScreenSharing, participants]);
+  const presentInstead = usePresentInstead({ presenterId, toggleScreenShare });
+
+  useHotkey(HOTKEYS.toggleScreenShare.keys, presentInstead.shareScreen, {
     enabled: connectionState === "joined",
     requireReset: true,
     ignoreInputs: true,
@@ -2824,6 +2834,15 @@ export default function MeetsClient({
     meetError,
     mediaPathHealth: socket.mediaPathHealth,
   });
+  useEffect(() => {
+    if (!meetError?.isNotice || !isDocumentVisible) return;
+    const timer = window.setTimeout(
+      () => setMeetError((current) => (current === meetError ? null : current)),
+      NOTICE_SHOWN_MS,
+    );
+    return () => window.clearTimeout(timer);
+  }, [isDocumentVisible, meetError, setMeetError]);
+
   const reconnectPhase = socket.reconnectPhase;
   const getMeetingConfig = socket.getMeetingConfig;
   const getWebinarConfig = socket.getWebinarConfig;
@@ -3328,6 +3347,12 @@ export default function MeetsClient({
                 </GameAnswersConsent>
               </PersonSafetyProvider>
               <AiConsentDialog request={aiConsentRequest} answer={answerAiConsent} />
+              {presenterId && presentInstead.isAsking ? (
+                <PresentInsteadDialog
+                  presenterName={resolveDisplayName(presenterId)}
+                  answer={presentInstead.answer}
+                />
+              ) : null}
             </MeetVolumeProvider>
           </AuthorityProvider>
         </GameProvider>
@@ -3500,7 +3525,7 @@ export default function MeetsClient({
         reactionOptions={reactionOptions}
         toggleMute={toggleMute}
         toggleCamera={toggleCamera}
-        toggleScreenShare={toggleScreenShare}
+        toggleScreenShare={presentInstead.shareScreen}
         toggleChat={toggleChat}
         toggleHandRaised={toggleHandRaised}
         sendReaction={sendReaction}

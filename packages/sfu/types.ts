@@ -142,6 +142,7 @@ export interface ProduceData {
   appData: {
     type: "webcam" | "screen";
     paused?: boolean;
+    takeOverFrom?: string;
     webcamReceiverCapacityTransition?: {
       fromProducerId: string;
       nonce: string;

@@ -33,6 +33,7 @@ import {
   shouldExplicitlyRequestConsumerKeyFrame,
 } from "../../mediaPolicy.js";
 import { emitWebinarFeedChanged } from "../../webinarNotifications.js";
+import { closeClientProducers, toDisplayName } from "../../admin/controlPlane.js";
 import type { ConnectionContext } from "../context.js";
 import { RATE_LIMITS, takeToken } from "../rateLimit.js";
 import { respond } from "./ack.js";
@@ -62,6 +63,14 @@ class ConsumerGenerationDisplacedError extends Error {
     this.name = "ConsumerGenerationDisplacedError";
   }
 }
+
+const SCREEN_SHARE_TAKEN = "Screen is already being shared";
+
+const findOtherPresenter = (room: Room, client: Client): string | null => {
+  const shareId = room.screenShareProducerId;
+  const presenter = shareId ? room.getProducerInfoById(shareId)?.producerUserId : undefined;
+  return presenter && presenter !== client.id ? presenter : null;
+};
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   Boolean(value && typeof value === "object" && !Array.isArray(value));
@@ -781,14 +790,14 @@ export const registerMediaHandlers = (context: ConnectionContext): void => {
               room.getProducerInfoById(existingScreenShare);
             if (!existingScreenShareInfo) {
               room.clearScreenShareProducer(existingScreenShare);
-            } else if (existingScreenShareInfo.producerUserId !== currentClient.id) {
-              respond(callback, { error: "Screen is already being shared" });
-              return;
-            } else {
+            } else if (existingScreenShareInfo.producerUserId === currentClient.id) {
               room.replaceScreenShareProducerForUser(
                 existingScreenShare,
                 currentClient.id,
               );
+            } else if (existingScreenShareInfo.producerUserId !== appData.takeOverFrom) {
+              respond(callback, { error: SCREEN_SHARE_TAKEN });
+              return;
             }
           }
         } else if (isScreenShareAudio) {
@@ -890,16 +899,12 @@ export const registerMediaHandlers = (context: ConnectionContext): void => {
         // participant can have started sharing meanwhile (both passed the
         // check), or this user's screen video can have ended; re-check before
         // claiming the room's single share slot or advertising screen audio.
+        const otherPresenter = isScreenShareVideo
+          ? findOtherPresenter(room, currentClient)
+          : null;
         const screenShareConflictError = (() => {
-          if (isScreenShareVideo) {
-            const currentShareId = room.screenShareProducerId;
-            const currentShareInfo = currentShareId
-              ? room.getProducerInfoById(currentShareId)
-              : null;
-            return currentShareInfo &&
-              currentShareInfo.producerUserId !== currentClient.id
-              ? "Screen is already being shared"
-              : null;
+          if (otherPresenter && (producer.closed || otherPresenter !== appData.takeOverFrom)) {
+            return SCREEN_SHARE_TAKEN;
           }
           if (isScreenShareAudio) {
             return currentClient.getProducer("video", "screen")
@@ -1011,6 +1016,16 @@ export const registerMediaHandlers = (context: ConnectionContext): void => {
           });
         }
 
+        if (otherPresenter) {
+          closeClientProducers({
+            io,
+            state,
+            room,
+            userId: otherPresenter,
+            selector: { types: ["screen"] },
+            reason: `${toDisplayName(room, currentClient.id)} is presenting now`,
+          });
+        }
         if (isScreenShareVideo) {
           room.setScreenShareProducer(producer.id);
         }

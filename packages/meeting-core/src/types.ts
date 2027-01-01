@@ -644,6 +644,7 @@ export interface MeetError {
   /** Set where the cause is known, so reports need not read `message`. */
   reason?: MeetFailureReason;
   device?: MeetMediaDevice;
+  isNotice?: boolean;
   causes?: Partial<Record<"camera" | "microphone", MeetMediaDeviceCause>>;
 }
 

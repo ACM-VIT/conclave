@@ -333,7 +333,7 @@ const toParticipantRole = (room: Room, client: Client): ParticipantRole => {
   return hostUserId === client.id ? "host" : "admin";
 };
 
-const toDisplayName = (room: Room, userId: string): string => {
+export const toDisplayName = (room: Room, userId: string): string => {
   return room.getDisplayNameForUser(userId) || UNNAMED_PARTICIPANT;
 };
 

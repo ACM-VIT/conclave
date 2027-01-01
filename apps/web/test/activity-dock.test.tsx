@@ -30,7 +30,6 @@ const baseProps: ControlsBarProps = {
   isMuted: true,
   isCameraOff: true,
   isScreenSharing: false,
-  activeScreenShareId: null,
   isChatOpen: false,
   unreadCount: 0,
   isHandRaised: false,
