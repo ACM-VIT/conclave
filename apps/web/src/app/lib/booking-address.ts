@@ -3,15 +3,17 @@ import type { SchedulingEventType } from "@/lib/scheduling";
 const FOLLOWS_TITLE_PREFIX = "conclave:booking-address-follows-title:";
 const ADDRESS_MAX_LENGTH = 80;
 
-export const slugify = (value: string): string =>
+export const slugWhileTyping = (value: string): string =>
   value
     .normalize("NFKD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-/, "")
-    .slice(0, ADDRESS_MAX_LENGTH)
-    .replace(/-$/, "");
+    .slice(0, ADDRESS_MAX_LENGTH);
+
+export const slugify = (value: string): string =>
+  slugWhileTyping(value).replace(/-$/, "");
 
 export const addressFollowsTitle = (eventType: SchedulingEventType): boolean => {
   if (eventType.isActive) return false;

@@ -29,6 +29,7 @@ import {
   addressForTitle,
   recordAddressFollowsTitle,
   slugify,
+  slugWhileTyping,
 } from "../lib/booking-address";
 import { readResponseError } from "../lib/utils";
 
@@ -448,7 +449,7 @@ export default function ScheduleClient({ user: _user }: Props) {
                   <input
                     defaultValue={dashboard.profile.username}
                     onChange={(event) => {
-                      event.target.value = slugify(event.target.value);
+                      event.target.value = slugWhileTyping(event.target.value);
                     }}
                     onBlur={(event) => {
                       const username = slugify(event.target.value);
@@ -1062,9 +1063,12 @@ function EventEditor({
                         setFollowsTitle(false);
                         setDraft((current) => ({
                           ...current,
-                          slug: slugify(event.target.value),
+                          slug: slugWhileTyping(event.target.value),
                         }));
                       }}
+                      onBlur={() =>
+                        setDraft((current) => ({ ...current, slug: slugify(current.slug) }))
+                      }
                     />
                   </label>
                   <div className="grid grid-cols-2 gap-3">

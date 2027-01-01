@@ -152,7 +152,8 @@ describe("the address of a booking link", () => {
   it("stays as typed once someone has typed it", async () => {
     await press("New event type");
     await press("Advanced");
-    await type("Link slug", "chat-with-amara");
+    await type("Link slug", "chat-");
+    await type("Link slug", `${field("Link slug").value}with amara`);
     await type("Title", "Product Review");
     await saveAndClose();
     await press("Edit");
