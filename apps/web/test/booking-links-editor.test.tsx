@@ -189,7 +189,12 @@ describe("saving a booking link", () => {
     expect(container.querySelector('[role="alert"]')?.textContent).toBe("Could not save.");
     expect(field("Title").value).toBe("Product Review");
 
+    await type("Title", "New event type");
+    expect(save()?.textContent).toBe("Saved");
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+
     failure = null;
+    await type("Title", "Product Review");
     await press("Save changes");
     expect(save()?.textContent).toBe("Saved");
     expect(container.querySelector('[role="alert"]')).toBeNull();

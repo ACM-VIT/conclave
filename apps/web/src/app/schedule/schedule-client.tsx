@@ -458,8 +458,9 @@ export default function ScheduleClient({ user: _user }: Props) {
                       event.target.value = slugWhileTyping(event.target.value);
                     }}
                     onBlur={(event) => {
-                      const username = slugify(event.target.value);
-                      if (username && username !== dashboard.profile.username)
+                      const username = slugify(event.target.value) || dashboard.profile.username;
+                      event.target.value = username;
+                      if (username !== dashboard.profile.username)
                         void updateProfile({ username });
                     }}
                     className="min-w-0 flex-1 truncate bg-transparent outline-none"
@@ -676,6 +677,7 @@ export default function ScheduleClient({ user: _user }: Props) {
           calendarConnected={calendarConnected}
           working={workingKeys.has(editing.id)}
           error={error}
+          onEdit={() => setError(null)}
           onClose={() => showEditor(null)}
           onDelete={async () => {
             startWork(editing.id);
@@ -935,6 +937,7 @@ function EventEditor({
   calendarConnected,
   working,
   error,
+  onEdit,
   onClose,
   onSave,
   onDelete,
@@ -944,11 +947,16 @@ function EventEditor({
   calendarConnected: boolean;
   working: boolean;
   error: string | null;
+  onEdit: () => void;
   onClose: () => void;
   onSave: (updates: Partial<SchedulingEventType>, followsTitle: boolean) => void;
   onDelete: () => void;
 }) {
   const [draft, setDraft] = useState(eventType);
+  const editDraft: typeof setDraft = (next) => {
+    onEdit();
+    setDraft(next);
+  };
   const [followsTitle, setFollowsTitle] = useState(() => addressFollowsTitle(eventType));
   const [showAdvanced, setShowAdvanced] = useState(false);
 
@@ -1005,7 +1013,7 @@ function EventEditor({
                 value={draft.title}
                 onChange={(event) => {
                   const title = event.target.value;
-                  setDraft((current) => ({
+                  editDraft((current) => ({
                     ...current,
                     title,
                     slug: followsTitle ? addressForTitle(title, eventType) : current.slug,
@@ -1020,7 +1028,7 @@ function EventEditor({
                 placeholder="What is this meeting about?"
                 value={draft.description}
                 onChange={(event) =>
-                  setDraft((current) => ({ ...current, description: event.target.value }))
+                  editDraft((current) => ({ ...current, description: event.target.value }))
                 }
               />
             </label>
@@ -1033,7 +1041,7 @@ function EventEditor({
                     key={duration}
                     type="button"
                     onClick={() =>
-                      setDraft((current) => ({ ...current, durationMinutes: duration }))
+                      editDraft((current) => ({ ...current, durationMinutes: duration }))
                     }
                     className={`h-10 rounded-lg border text-[13px] font-medium transition-colors ${
                       draft.durationMinutes === duration
@@ -1060,7 +1068,7 @@ function EventEditor({
                 label="Accept bookings"
                 checked={draft.isActive}
                 onChange={(checked) =>
-                  setDraft((current) => ({ ...current, isActive: checked }))
+                  editDraft((current) => ({ ...current, isActive: checked }))
                 }
               />
             </div>
@@ -1085,7 +1093,7 @@ function EventEditor({
                       value={draft.slug}
                       onChange={(event) => {
                         setFollowsTitle(false);
-                        setDraft((current) => ({
+                        editDraft((current) => ({
                           ...current,
                           slug: slugWhileTyping(event.target.value),
                         }));
@@ -1101,7 +1109,7 @@ function EventEditor({
                       value={draft.minimumNoticeMinutes}
                       options={NOTICE_OPTIONS}
                       onChange={(value) =>
-                        setDraft((current) => ({ ...current, minimumNoticeMinutes: value }))
+                        editDraft((current) => ({ ...current, minimumNoticeMinutes: value }))
                       }
                     />
                     <EditorSelect
@@ -1109,7 +1117,7 @@ function EventEditor({
                       value={draft.bookingWindowDays}
                       options={WINDOW_OPTIONS}
                       onChange={(value) =>
-                        setDraft((current) => ({ ...current, bookingWindowDays: value }))
+                        editDraft((current) => ({ ...current, bookingWindowDays: value }))
                       }
                     />
                     <EditorSelect
@@ -1117,7 +1125,7 @@ function EventEditor({
                       value={draft.bufferBeforeMinutes}
                       options={BUFFER_OPTIONS}
                       onChange={(value) =>
-                        setDraft((current) => ({ ...current, bufferBeforeMinutes: value }))
+                        editDraft((current) => ({ ...current, bufferBeforeMinutes: value }))
                       }
                     />
                     <EditorSelect
@@ -1125,7 +1133,7 @@ function EventEditor({
                       value={draft.bufferAfterMinutes}
                       options={BUFFER_OPTIONS}
                       onChange={(value) =>
-                        setDraft((current) => ({ ...current, bufferAfterMinutes: value }))
+                        editDraft((current) => ({ ...current, bufferAfterMinutes: value }))
                       }
                     />
                   </div>
