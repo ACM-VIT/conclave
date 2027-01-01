@@ -281,3 +281,63 @@ describe("cancelling a booking", () => {
     expect(upcoming()).toEqual(["Omar"]);
   });
 });
+
+describe("closing the editor", () => {
+  it("asks before it drops changes that are not saved", async () => {
+    eventTypes = [draft("first", "Product Review", "product-review")];
+    await close();
+    await open();
+    await press("Edit");
+    await type("Title", "Design Review");
+    await press("Close");
+    await press("Keep editing");
+    expect(field("Title").value).toBe("Design Review");
+
+    await press("Close");
+    await press("Discard");
+    expect(container.querySelector("h2")).toBeNull();
+    expect(container.querySelector("h3")?.textContent).toBe("Product Review");
+  });
+
+  it("leaves no draft behind when nothing was typed into a new one", async () => {
+    await press("New event type");
+    await press("Close");
+    await close();
+    await open();
+    expect(listedLinks()).toEqual([]);
+
+    await press("New event type");
+    await type("Title", "Product Review");
+    await press("Close");
+    await press("Discard");
+    await press("Edit");
+    await press("Close");
+    await close();
+    await open();
+    expect(listedLinks()).toEqual(["/book/amara/new-event-type"]);
+  });
+
+  it("waits for a save in progress, and keeps the text when it fails", async () => {
+    eventTypes = [draft("first", "Product Review", "product-review")];
+    await close();
+    await open();
+    await press("Edit");
+    await type("Title", "Design Review");
+    failure = "Could not save.";
+    await act(async () => {
+      button("Save changes").click();
+      button("Close").click();
+    });
+    await press("Keep editing");
+    expect(field("Title").value).toBe("Design Review");
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe("Could not save.");
+
+    failure = null;
+    await act(async () => {
+      button("Save changes").click();
+      button("Close").click();
+    });
+    expect(container.querySelector("h2")).toBeNull();
+    expect(container.querySelector("h3")?.textContent).toBe("Design Review");
+  });
+});

@@ -223,8 +223,10 @@ export default function ScheduleClient({ user: _user }: Props) {
   const [copied, setCopied] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState<Booking | null>(null);
   const [editing, setEditing] = useState<SchedulingEventType | null>(null);
+  const [newDraftId, setNewDraftId] = useState<string | null>(null);
   const showEditor = useCallback((eventType: SchedulingEventType | null) => {
     setError(null);
+    setNewDraftId(null);
     setEditing(eventType);
   }, []);
 
@@ -321,12 +323,25 @@ export default function ScheduleClient({ user: _user }: Props) {
           ? { ...current, eventTypes: [...current.eventTypes, data.eventType] }
           : current,
       );
+      setNewDraftId(data.eventType.id);
       setEditing(data.eventType);
     } catch (createError) {
       setError((createError as Error).message || "Could not create event type");
     } finally {
       finishWork("create-event");
     }
+  }, []);
+
+  const dropUntouchedDraft = useCallback((id: string) => {
+    setDashboard((current) =>
+      current
+        ? { ...current, eventTypes: current.eventTypes.filter((eventType) => eventType.id !== id) }
+        : current,
+    );
+    void fetch(`/api/scheduling/event-types/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+      keepalive: true,
+    }).catch(() => undefined);
   }, []);
 
   const patchEventType = useCallback(
@@ -704,7 +719,13 @@ export default function ScheduleClient({ user: _user }: Props) {
           working={workingKeys.has(editing.id)}
           error={error}
           onEdit={() => setError(null)}
-          onClose={() => showEditor(null)}
+          onClose={() => {
+            showEditor(null);
+            if (editing.id === newDraftId && editing.updatedAt === editing.createdAt) {
+              dropUntouchedDraft(editing.id);
+            }
+          }}
+          onDiscard={() => showEditor(null)}
           onDelete={async () => {
             startWork(editing.id);
             setError(null);
@@ -1015,6 +1036,7 @@ function EventEditor({
   error,
   onEdit,
   onClose,
+  onDiscard,
   onSave,
   onDelete,
 }: {
@@ -1025,6 +1047,7 @@ function EventEditor({
   error: string | null;
   onEdit: () => void;
   onClose: () => void;
+  onDiscard: () => void;
   onSave: (updates: Partial<SchedulingEventType>, followsTitle: boolean) => void;
   onDelete: () => void;
 }) {
@@ -1035,7 +1058,7 @@ function EventEditor({
   };
   const [followsTitle, setFollowsTitle] = useState(() => addressFollowsTitle(eventType));
   const [showAdvanced, setShowAdvanced] = useState(false);
-  const [question, setQuestion] = useState<"delete" | null>(null);
+  const [question, setQuestion] = useState<"delete" | "discard" | null>(null);
 
   useEffect(() => {
     setDraft(eventType);
@@ -1057,17 +1080,26 @@ function EventEditor({
     (key) => updates[key] === eventType[key],
   );
 
+  const requestClose = useCallback(() => {
+    if (isSaved) onClose();
+    else setQuestion("discard");
+  }, [isSaved, onClose]);
+
+  useEffect(() => {
+    if (question === "discard" && isSaved) onClose();
+  }, [question, isSaved, onClose]);
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") requestClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [requestClose]);
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-sm">
-      <button type="button" aria-label="Close" onClick={onClose} className="flex-1 cursor-default" />
+      <button type="button" aria-label="Close" onClick={requestClose} className="flex-1 cursor-default" />
       <section className="flex h-full w-full max-w-[420px] flex-col border-l border-white/10 bg-[#0c0c0e]">
         <div className="flex items-center justify-between gap-3 border-b border-white/10 px-5 py-4">
           <div className="min-w-0">
@@ -1076,7 +1108,7 @@ function EventEditor({
               /book/{username}/{draft.slug || "…"}
             </p>
           </div>
-          <button type="button" onClick={onClose} className={ICON_BTN} aria-label="Close">
+          <button type="button" onClick={requestClose} className={ICON_BTN} aria-label="Close">
             <X className="h-4 w-4" />
           </button>
         </div>
@@ -1258,6 +1290,15 @@ function EventEditor({
           </button>
         </div>
       </section>
+      {question === "discard" && !working && !isSaved ? (
+        <ConfirmDialog
+          title="Discard your changes?"
+          decline="Keep editing"
+          accept="Discard"
+          onClose={() => setQuestion(null)}
+          onAccept={onDiscard}
+        />
+      ) : null}
       {question === "delete" ? (
         <ConfirmDialog
           title="Delete this booking link?"
