@@ -386,6 +386,8 @@ final class MeetingState {
         }
     }
     private(set) var departedNames: [String: String] = [:]
+    private var departedOrder: [String] = []
+    nonisolated static let maxDepartedNames = 500
     var voiceAssistantSeats: [String] = [] {
         didSet {
             if oldValue != voiceAssistantSeats { onStageInputChanged?() }
@@ -1260,8 +1262,8 @@ final class MeetingState {
     }
 
     func knownDisplayName(for id: String) -> String? {
-        let known = Self.normalizedDisplayName(displayNames[id]) ?? Self.normalizedDisplayName(participants[id]?.displayName)
-            ?? aliasedDisplayName(for: id) ?? departedName(for: id)
+        let known = departedName(for: id) ?? Self.normalizedDisplayName(displayNames[id])
+            ?? Self.normalizedDisplayName(participants[id]?.displayName) ?? aliasedDisplayName(for: id)
         guard let name = known else { return nil }
         return MeetingDisplayNamePresentation.formatted(name)
     }
@@ -1271,23 +1273,32 @@ final class MeetingState {
     }
 
     func keepNames(ofDeparting ids: Set<String>) {
-        for id in ids {
-            let name = rawDisplayName(for: id)
-            if name != Self.fallbackDisplayName(for: id) { departedNames[id] = name }
+        for id in ids.sorted() {
+            guard Self.hasSessionSuffix(id) || participants[id] != nil, let name = exactKnownName(for: id) else { continue }
+            if departedNames[id] != nil { departedOrder.removeAll { $0 == id } }
+            departedNames[id] = name
+            departedOrder.append(id)
+        }
+        while departedOrder.count > Self.maxDepartedNames {
+            departedNames.removeValue(forKey: departedOrder.removeFirst())
         }
     }
 
     func forgetNames() {
         displayNames.removeAll()
         departedNames.removeAll()
+        departedOrder.removeAll()
+    }
+
+    private func exactKnownName(for id: String) -> String? {
+        for candidate in [displayNames[id], participants[id]?.displayName] {
+            if let name = Self.normalizedDisplayName(candidate), !Self.isGenericGuestDisplayName(name) { return name }
+        }
+        return nil
     }
 
     private func departedName(for id: String) -> String? {
-        if let name = departedNames[id] { return name }
-        let userKey = Self.userKeyPart(for: id)
-        guard !userKey.isEmpty else { return nil }
-        for (departedId, name) in departedNames where Self.userKeyPart(for: departedId) == userKey { return name }
-        return nil
+        participants[id] == nil ? departedNames[id] : nil
     }
 
     var mergedRemoteParticipants: [Participant] {
@@ -1302,6 +1313,7 @@ final class MeetingState {
         if let systemName = Self.systemDisplayName(for: normalized) {
             return systemName
         }
+        if let name = departedName(for: normalized) { return name }
         let exactSnapshotName = Self.normalizedDisplayName(displayNames[normalized])
         if let displayName = exactSnapshotName,
            !Self.isGenericGuestDisplayName(displayName) {
@@ -1317,7 +1329,6 @@ final class MeetingState {
            !Self.isGenericGuestDisplayName(displayName) {
             return displayName
         }
-        if let name = departedName(for: normalized) { return name }
         let fallbackName = Self.fallbackDisplayName(for: normalized)
         if let displayName = exactSnapshotName {
             return Self.shouldUseGenericDisplayName(displayName)
