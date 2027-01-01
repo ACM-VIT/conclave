@@ -11,6 +11,7 @@ People talked on a muted microphone, or on one that gave no sound, until somebod
 - A clone of the track has its own `enabled`. In Chrome and WebKit the clone hears while the original stays disabled, and no light changes, because the capture never stopped. Firefox turns its recording light off when every track of the device is disabled, and an enabled clone turns it on again ([`MediaManager.cpp`](https://searchfox.org/mozilla-central/source/dom/media/MediaManager.cpp)).
 - A loud sound is not talk. Keyboards, music and the other people's voices out of the loudspeaker are all loud.
 - A dead headset, a headset with its own mute switch and a microphone muted in the system give samples that are exactly zero, or a `muted` track. A working microphone does not: recordings of rooms at -60, -72 and -84 dBFS, and one of single least significant bits, came out of Chrome's own processing without one zero sample.
+- A headset plugged in during a call was ignored. Chrome keeps an open "default" microphone on the device that was the default when it opened, and ends the track only when that device goes ([`media_devices_manager.cc`](https://source.chromium.org/chromium/chromium/src/+/main:content/browser/renderer_host/media/media_devices_manager.cc)). Its `default` entry names the current device by `groupId`. WebKit has no such entry and lists the system's device first. Speakers on the system default move by themselves in every browser.
 
 ## Decision
 
@@ -20,6 +21,10 @@ People talked on a muted microphone, or on one that gave no sound, until somebod
 4. **The note comes once per talk.** It stays for six seconds and comes back after a minute without muted talk or after the next mute. A person who closes it does not see it again during that mute.
 5. **A live microphone is reported when it gives nothing at all.** `watchSilentMicrophone` reports five seconds of exact zeros, or two seconds of a `muted` track, and takes the report back at the first sound. A quiet person is never reported. The notice opens the microphone picker in Settings.
 6. **A noise gate is not a fault.** Some microphones and noise filters cut the pauses between words to zero. A microphone that came back from three short silences by itself is not reported for silence again on this page.
+7. **Without a pick, the microphone follows the system.** At a `devicechange`, `settleMicrophone` in `useMeetMedia` compares the open track with the system's device and opens the microphone again when they differ. It moves once per system change, so a browser that reports another device than it opened cannot start a loop. A muted microphone moves and stays muted.
+8. **A pick stays until the person changes it.** A device that appears is offered by name for 20 seconds. Accepting moves the microphone and the speaker, each only if the person had picked one. Nothing is offered to a person who follows the system.
+9. **An unplugged pick is a pause, not a new choice.** The call goes on with the system's device and takes the pick again when it is back, unless the person chose something else meanwhile. Speakers already did this.
+10. **Firefox gets the offer instead of the move.** It may ask for permission again for another microphone, and a question nobody caused is worse than an offer.
 
 ## Consequences
 
@@ -29,6 +34,7 @@ People talked on a muted microphone, or on one that gave no sound, until somebod
 - On a phone or computer that joined muted without opening the microphone, there is no note until the first unmute.
 - A headset that sends faint noise while its own switch is on mute cannot be told from a quiet room and is not reported.
 - A person who joins with a noise gate and says nothing for five seconds sees the notice until their first word.
+- A device change that arrives during a reconnect or while another one is handled is looked at afterwards. Before, it was dropped.
 - Revisit when browsers ship the Media Session `voiceactivity` action for muted microphones everywhere.
 
 ## Alternatives considered
@@ -37,6 +43,8 @@ People talked on a muted microphone, or on one that gave no sound, until somebod
 - **A level threshold:** rejected. Typing and music are as loud as talk.
 - **RNNoise alone:** rejected. It takes music with a melody for speech. Pitch alone took one of 40 typing recordings for speech. Together they took none.
 - **The call's audio context and noise filter:** rejected. Both follow the sent track, which is silent, and the context runs at the device's rate while RNNoise needs 48 kHz.
+- **Following the system by opening a microphone at every `devicechange`:** rejected. Cameras and screens raise the event too, and every opening is a short gap in the person's voice.
+- **Moving a person who picked a device to the new one:** rejected. A monitor or a dock with a microphone would take the call away from the headset they chose.
 
 ## Code
 
@@ -46,4 +54,6 @@ People talked on a muted microphone, or on one that gave no sound, until somebod
 - `apps/web/src/app/hooks/useMutedTalkNote.ts`
 - `apps/web/src/app/lib/silent-microphone.ts`: `watchSilentMicrophone`
 - `apps/web/src/app/hooks/useSilentMicrophone.ts`
-- `apps/web/test/talk-detector.test.ts`, `apps/web/test/muted-talk-note.test.tsx`, `apps/web/test/silent-microphone.test.tsx`
+- `apps/web/src/app/hooks/useMeetMedia.ts`: `settleDevices`, `settleMicrophone`, `switchMicrophone`
+- `apps/web/src/app/lib/device-changes.ts`
+- `apps/web/test/in-call-device-changes.test.tsx`, `apps/web/test/talk-detector.test.ts`, `apps/web/test/muted-talk-note.test.tsx`, `apps/web/test/silent-microphone.test.tsx`

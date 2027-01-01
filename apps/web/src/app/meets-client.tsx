@@ -6,7 +6,7 @@ import { VOICE_ASSISTANT_COMPANIES } from "@conclave/meeting-core/ai-consent";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useHotkey } from "@tanstack/react-hotkeys";
-import { AudioLines, NotebookText } from "lucide-react";
+import { AudioLines, Headphones, NotebookText } from "lucide-react";
 import { isDevicePublishing, retryFailedMediaDevices } from "./lib/media-retry";
 import { fillEmptySlots } from "./lib/media-acquisition";
 import { deviceClaims } from "./lib/device-claim";
@@ -1309,6 +1309,9 @@ export default function MeetsClient({
     handleAudioInputDeviceChange,
     handleVideoInputDeviceChange,
     handleAudioOutputDeviceChange,
+    connectedDeviceOffer,
+    switchToConnectedDevice,
+    dismissConnectedDevice,
     updateVideoQualityRef,
     runCameraTrackOperation,
     replaceWebcamProducerTopology,
@@ -1347,6 +1350,7 @@ export default function MeetsClient({
     setMediaError,
     selectedAudioInputDeviceId,
     setSelectedAudioInputDeviceId,
+    selectedAudioOutputDeviceId,
     setSelectedAudioOutputDeviceId,
     selectedVideoInputDeviceId,
     setSelectedVideoInputDeviceId,
@@ -3528,6 +3532,17 @@ export default function MeetsClient({
         sendChat={sendChat}
         askAssistant={askAssistant}
         confirmAiUse={confirmAiUse}
+        connectedDeviceNotice={
+          connectedDeviceOffer ? (
+            <InCallNoticeCard
+              icon={Headphones}
+              title={`${connectedDeviceOffer.label} connected`}
+              actionLabel="Switch"
+              onAction={switchToConnectedDevice}
+              onDismiss={dismissConnectedDevice}
+            />
+          ) : null
+        }
         liveNotesNotice={
           liveNotesNotice.isShown ? (
             <InCallNoticeCard

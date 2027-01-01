@@ -278,6 +278,7 @@ interface MeetsMainContentProps {
   sendChat: (content: string, options?: SendChatMessageOptions) => Promise<void>;
   askAssistant: (content: string) => Promise<AssistantOutcome>;
   confirmAiUse: ConfirmAiUse;
+  connectedDeviceNotice: ReactNode;
   liveNotesNotice: ReactNode;
   voiceAssistantNotice: ReactNode;
   sendChatGif: (gif: ChatGifAttachment) => void;
@@ -572,6 +573,7 @@ export default function MeetsMainContent({
   sendChat,
   askAssistant,
   confirmAiUse,
+  connectedDeviceNotice,
   liveNotesNotice,
   voiceAssistantNotice,
   sendChatGif,
@@ -2231,6 +2233,7 @@ export default function MeetsMainContent({
               onDismiss={silentMicrophone.dismiss}
             />
           </InCallNotice>
+          <InCallNotice show={Boolean(connectedDeviceNotice)}>{connectedDeviceNotice}</InCallNotice>
           <InCallNotice show={!isWebinarAttendee && participantAudioBlocked}>
             <InCallNoticeCard
               tone="warning"

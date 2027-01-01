@@ -33,6 +33,8 @@ export class World {
   pending: Array<{ hold: Hold; release: () => void }> = [];
   failCaptures: Kind[] = [];
   unpluggedDevices = new Set<string>();
+  extraDevices: Array<{ kind: string; deviceId: string; label: string; groupId: string }> = [];
+  systemMicrophoneGroup: string | undefined;
   joinRefusal: string | null = null;
   joinAnswer: { status: string } | null = null;
   produceRoundTripMs = Number(process.env.IN_CALL_PRODUCE_RTT_MS ?? 0);
@@ -79,7 +81,8 @@ export class World {
   }
 
   track(kind: Kind, source: string, deviceId = "default") {
-    const track = new FakeTrack(this, this.nextId(`${source}-${kind}`), kind, source, deviceId);
+    const groupId = kind === "audio" && deviceId === "default" ? this.systemMicrophoneGroup : undefined;
+    const track = new FakeTrack(this, this.nextId(`${source}-${kind}`), kind, source, deviceId, groupId);
     this.tracks.push(track);
     return track;
   }
@@ -116,6 +119,7 @@ export class FakeTrack {
     readonly kind: Kind,
     readonly source: string,
     readonly deviceId: string,
+    readonly groupId?: string,
   ) {}
 
   stop() {
@@ -138,7 +142,7 @@ export class FakeTrack {
   }
 
   getSettings() {
-    if (this.kind === "audio") return { deviceId: this.deviceId, sampleRate: 48000, channelCount: 1 };
+    if (this.kind === "audio") return { deviceId: this.deviceId, groupId: this.groupId, sampleRate: 48000, channelCount: 1 };
     return this.world.cameraRefusesConstraints
       ? { deviceId: this.deviceId, width: 160, height: 90, frameRate: 10 }
       : { deviceId: this.deviceId, width: 1280, height: 720, frameRate: 30 };
@@ -760,10 +764,11 @@ export const installMediaWorld = (world: World) => {
     }),
     getDisplayMedia: vi.fn(async () => new FakeStream([world.track("video", "screen")]) as unknown as MediaStream),
     enumerateDevices: vi.fn(async () => [
-      { kind: "audioinput", deviceId: "default", label: "Mic", groupId: "g1" },
+      { kind: "audioinput", deviceId: "default", label: "Mic", groupId: world.systemMicrophoneGroup ?? "g1" },
       { kind: "audioinput", deviceId: "mic-2", label: "Mic 2", groupId: "g2" },
       { kind: "videoinput", deviceId: "default", label: "Camera", groupId: "g3" },
       { kind: "videoinput", deviceId: "cam-2", label: "Camera 2", groupId: "g4" },
+      ...world.extraDevices,
     ].filter(({ deviceId }) => !world.unpluggedDevices.has(deviceId))),
     addEventListener: vi.fn((type: string, listener: () => void) => {
       if (type === "devicechange") world.deviceListeners.add(listener);
@@ -787,7 +792,7 @@ export type RigApi = {
   state: RigState;
   media: ReturnType<typeof useMeetMedia>;
   socket: ReturnType<typeof useMeetSocket>;
-  selected: Partial<Record<Kind, string>>;
+  selected: Partial<Record<Kind | "speaker", string>>;
   switchDevice: (kind: Kind, deviceId: string) => Promise<void>;
   setNoiseCancellation: (enabled: boolean) => void;
   setVideoEffects: (count: number) => void;
@@ -867,6 +872,7 @@ export const createInCallRig = async (
     const [activeVideoEffectsCount, setVideoEffects] = useState(0);
     const [selectedAudioInputDeviceId, setSelectedAudioInputDeviceId] = useState(picks.audio);
     const [selectedVideoInputDeviceId, setSelectedVideoInputDeviceId] = useState(picks.video);
+    const [selectedAudioOutputDeviceId, setSelectedAudioOutputDeviceId] = useState<string>();
     const ensureProducerTransportRef = useRef<(() => Promise<unknown>) | null>(null);
     const republishScreenShareRef = useRef(null);
     const getVideoPublishTrackRef = useRef(null);
@@ -916,7 +922,8 @@ export const createInCallRig = async (
         cameraEnableDisabled: false,
         selectedAudioInputDeviceId,
         setSelectedAudioInputDeviceId,
-        setSelectedAudioOutputDeviceId: noop,
+        selectedAudioOutputDeviceId,
+        setSelectedAudioOutputDeviceId,
         selectedVideoInputDeviceId,
         setSelectedVideoInputDeviceId,
         isNoiseCancellationEnabled,
@@ -1001,7 +1008,7 @@ export const createInCallRig = async (
       state,
       media,
       socket: socketApi,
-      selected: { audio: selectedAudioInputDeviceId, video: selectedVideoInputDeviceId },
+      selected: { audio: selectedAudioInputDeviceId, video: selectedVideoInputDeviceId, speaker: selectedAudioOutputDeviceId },
       switchDevice: (kind, deviceId) => {
         if (kind === "audio") return media.handleAudioInputDeviceChange(deviceId);
         setSelectedVideoInputDeviceId(deviceId);
