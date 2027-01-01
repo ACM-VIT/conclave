@@ -19,7 +19,7 @@ A page cannot refuse Back. It can only own the history entry that Back lands on.
 
 The extra entry carries a mark in `history.state`, which survives a reload. That is how a reloaded page knows it has to step off.
 
-In Chrome a step back cancels a page load that has already started (measured with Chrome 2027-01-02; Firefox did not do this, WebKit only within the same task). `beforeunload` fires before the step could run, so once it has fired the hook leaves the history alone.
+In Chrome a step back cancels a page load that has already started (measured with Chrome 2027-01-02; Firefox did not do this, WebKit only within the same task). `beforeunload` fires before the step could run, so once it has fired the hook leaves the history alone. A page the browser brings back from memory (`pageshow` with `persisted`) starts over.
 
 ## Consequences
 
@@ -27,6 +27,7 @@ In Chrome a step back cancels a page load that has already started (measured wit
 - Leaving to the page before the meeting takes two presses during a call and one press otherwise.
 - Forward after a call opens the meeting page again.
 - Back from the card of a meeting started on the home page loads the home page, also while joining or waiting.
+- A webinar viewer who is let in without a tap, and has not touched the page since, can still lose the page with Back in Chrome. Opening the webinar again lets them straight back in. Any touch ends this.
 - Code that reads or replaces `history.state` during a call has to keep the mark.
 
 ## Alternatives considered

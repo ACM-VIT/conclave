@@ -37,16 +37,26 @@ export function useBackLeavesCall({ isInCall, onLeave }: UseBackLeavesCallOption
     else if (!isCallEntry(event.state)) onLeave();
   });
 
+  const handleRestore = useEffectEvent(() => {
+    isPageClosingRef.current = false;
+    matchEntryToCall();
+  });
+
   useEffect(() => {
     const onPopState = (event: PopStateEvent) => handlePopState(event);
     const onBeforeUnload = () => {
       isPageClosingRef.current = true;
     };
+    const onPageShow = ({ persisted }: PageTransitionEvent) => {
+      if (persisted) handleRestore();
+    };
     window.addEventListener("popstate", onPopState);
     window.addEventListener("beforeunload", onBeforeUnload, { capture: true });
+    window.addEventListener("pageshow", onPageShow);
     return () => {
       window.removeEventListener("popstate", onPopState);
       window.removeEventListener("beforeunload", onBeforeUnload, { capture: true });
+      window.removeEventListener("pageshow", onPageShow);
     };
   }, []);
 

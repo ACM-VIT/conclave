@@ -93,3 +93,14 @@ it("does not step back over another page that is already loading", async () => {
   await show(false);
   expect(stepBack).not.toHaveBeenCalled();
 });
+
+it("still leaves the call on Back when the browser restored the page from memory", async () => {
+  await show(false);
+  window.dispatchEvent(new Event("beforeunload"));
+  window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+
+  await show(true);
+  await pressBack();
+  expect(onLeave).toHaveBeenCalledOnce();
+  expect(address()).toBe(ROOM);
+});
