@@ -53,3 +53,13 @@ it("says a message is private before it is sent", async () => {
   await write("Can everyone hear me?");
   expect(container.textContent).not.toContain("Private to Tara");
 });
+
+it("drops the complaint about a file once the next message is sent", async () => {
+  const picker = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+  Object.defineProperty(picker, "files", { value: [new File(["minutes"], "minutes.pdf", { type: "application/pdf" })] });
+  await act(async () => void picker.dispatchEvent(new Event("change", { bubbles: true })));
+  await vi.waitFor(() => expect(container.querySelector('[role="alert"]')).not.toBeNull());
+  await write("I will mail it instead");
+  await send();
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+});

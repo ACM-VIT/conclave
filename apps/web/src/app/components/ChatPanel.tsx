@@ -576,6 +576,7 @@ function ChatPanel({
       const [firstUrl] = extractEmbedUrls(chatInput, 1);
       const suppressEmbeds = Boolean(firstUrl) && firstUrl === dismissedEmbedUrl;
       onSend(chatInput, suppressEmbeds ? { suppressEmbeds: true } : undefined);
+      setImageUploadError(null);
       onInputChange("");
       setDismissedEmbedUrl(null);
     }
@@ -584,6 +585,7 @@ function ChatPanel({
   const handleSendGif = (gif: ChatGifAttachment) => {
     if (isChatDisabled) return;
     onSendGif(gif);
+    setImageUploadError(null);
     onInputChange("");
     setDismissedEmbedUrl(null);
   };
