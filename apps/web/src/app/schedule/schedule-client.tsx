@@ -13,7 +13,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Switch } from "@conclave/ui-tokens/web";
 import type {
   CalendarConnectionSummary,
@@ -1037,9 +1037,20 @@ function EventEditor({
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [question, setQuestion] = useState<"delete" | "discard" | null>(null);
 
+  const sentRef = useRef<Partial<SchedulingEventType>>({});
+
   useEffect(() => {
-    setDraft(eventType);
-    setFollowsTitle(addressFollowsTitle(eventType));
+    const sent = sentRef.current;
+    sentRef.current = {};
+    setDraft((current) => {
+      const next = { ...eventType };
+      const keepIfTypedSince = <Key extends keyof SchedulingEventType>(key: Key) => {
+        if (current[key] !== sent[key]) next[key] = current[key];
+      };
+      for (const key of Object.keys(sent) as Array<keyof SchedulingEventType>) keepIfTypedSince(key);
+      return next;
+    });
+    setFollowsTitle((current) => current && addressFollowsTitle(eventType));
   }, [eventType]);
 
   const updates = {
@@ -1058,13 +1069,10 @@ function EventEditor({
   );
 
   const requestClose = useCallback(() => {
+    if (working) return;
     if (isSaved) onClose();
     else setQuestion("discard");
-  }, [isSaved, onClose]);
-
-  useEffect(() => {
-    if (question === "discard" && isSaved) onClose();
-  }, [question, isSaved, onClose]);
+  }, [working, isSaved, onClose]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -1085,7 +1093,7 @@ function EventEditor({
               /book/{username}/{draft.slug || "…"}
             </p>
           </div>
-          <button type="button" onClick={requestClose} className={ICON_BTN} aria-label="Close">
+          <button type="button" onClick={requestClose} disabled={working} className={ICON_BTN} aria-label="Close">
             <X className="h-4 w-4" />
           </button>
         </div>
@@ -1240,7 +1248,10 @@ function EventEditor({
           ) : null}
           <button
             type="button"
-            onClick={() => onSave(updates, followsTitle)}
+            onClick={() => {
+              sentRef.current = updates;
+              onSave(updates, followsTitle);
+            }}
             disabled={working || isSaved}
             className={`${PRIMARY} h-11 flex-1`}
           >
@@ -1259,6 +1270,7 @@ function EventEditor({
               if (addressFollowsTitle(eventType)) onDelete();
               else setQuestion("delete");
             }}
+            disabled={working}
             className={`${ICON_BTN} h-11 w-11`}
             aria-label="Delete event type"
             title="Delete event type"
@@ -1267,7 +1279,7 @@ function EventEditor({
           </button>
         </div>
       </section>
-      {question === "discard" && !working && !isSaved ? (
+      {question === "discard" ? (
         <ConfirmDialog
           title="Discard your changes?"
           decline="Keep editing"

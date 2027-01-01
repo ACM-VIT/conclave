@@ -336,27 +336,28 @@ describe("closing the editor", () => {
     expect(container.querySelector("h3")?.textContent).toBe("Product Review");
   });
 
-  it("waits for a save in progress, and keeps the text when it fails", async () => {
+  it("stays open while a save runs, with what was typed meanwhile", async () => {
     eventTypes = [draft("first", "Product Review", "product-review")];
     await close();
     await open();
     await press("Edit");
     await type("Title", "Design Review");
-    failure = "Could not save.";
-    await act(async () => {
-      button("Save changes").click();
-      button("Close").click();
-    });
-    await press("Keep editing");
-    expect(field("Title").value).toBe("Design Review");
-    expect(container.querySelector('[role="alert"]')?.textContent).toBe("Could not save.");
-
-    failure = null;
-    await act(async () => {
-      button("Save changes").click();
-      button("Close").click();
-    });
-    expect(container.querySelector("h2")).toBeNull();
+    let release = hold();
+    await press("Save changes");
+    await escape();
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+    await type("Title", "Design Review (weekly)");
+    await release();
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+    expect(field("Title").value).toBe("Design Review (weekly)");
     expect(container.querySelector("h3")?.textContent).toBe("Design Review");
+
+    failure = "Could not save.";
+    release = hold();
+    await press("Save changes");
+    await escape();
+    await release();
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe("Could not save.");
   });
 });
