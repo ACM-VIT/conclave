@@ -3427,7 +3427,7 @@ final class MeetingViewModel {
             }
         } else {
             state.participants.removeAll()
-            state.displayNames.removeAll()
+            state.forgetNames()
             state.voiceAssistantSeats = []
             state.pendingUsers.removeAll()
         }
@@ -4781,6 +4781,7 @@ final class MeetingViewModel {
                 where state.isRemoteParticipantUserId(userId) &&
                     !participantId(userId, isRepresentedIn: snapshotRemoteUserIds, stableKeys: snapshotRemoteUserKeys) &&
                     !hasActiveProducerPresenceEvidence(for: userId) {
+                state.keepNames(ofDeparting: [userId])
                 nextNames.removeValue(forKey: userId)
             }
         }
@@ -4810,15 +4811,16 @@ final class MeetingViewModel {
         }
         closeRemoteParticipantMedia(userId, aliasIds: explicitAliasIds)
         markRemoteParticipantDeparted(userId)
-        for aliasId in scopedAliasIds {
-            state.participants.removeValue(forKey: aliasId)
-        }
         let displaySourceIds = explicitAliasIds == nil
             ? scopedAliasIds.union([userId, stateId])
             : scopedAliasIds
         let displayAliasIds = Set(
             displaySourceIds.flatMap { displayNameAliasIds(for: $0) }
         )
+        state.keepNames(ofDeparting: displayAliasIds.union(scopedAliasIds))
+        for aliasId in scopedAliasIds {
+            state.participants.removeValue(forKey: aliasId)
+        }
         for aliasId in displayAliasIds {
             state.displayNames.removeValue(forKey: aliasId)
         }
@@ -10762,7 +10764,7 @@ final class MeetingViewModel {
 
         people.resetParticipantAudio()
         state.participants.removeAll()
-        state.displayNames.removeAll()
+        state.forgetNames()
         state.voiceAssistantSeats = []
         state.pendingUsers.removeAll()
         state.hasInitialPresenceSnapshot = false
@@ -13442,6 +13444,10 @@ final class MeetingViewModel {
             values.append(entry.key)
             values.append(entry.value)
         }
+        for entry in state.departedNames {
+            values.append(entry.key)
+            values.append(entry.value)
+        }
         for id in state.participants.keys {
             values.append(id)
         }
@@ -13869,7 +13875,7 @@ final class MeetingViewModel {
         }
         entries.append(contentsOf: present)
         var absent: [String] = []
-        for userId in state.displayNames.keys {
+        for userId in Set(state.displayNames.keys).union(state.departedNames.keys) {
             if seen.contains(userId) || state.isLocalIdentityUserId(userId) { continue }
             absent.append(userId)
         }

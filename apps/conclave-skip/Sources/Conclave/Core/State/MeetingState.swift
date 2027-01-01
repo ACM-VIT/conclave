@@ -385,6 +385,7 @@ final class MeetingState {
             if isBrowserActive { onActivityInputChanged?() }
         }
     }
+    private(set) var departedNames: [String: String] = [:]
     var voiceAssistantSeats: [String] = [] {
         didSet {
             if oldValue != voiceAssistantSeats { onStageInputChanged?() }
@@ -1260,13 +1261,33 @@ final class MeetingState {
 
     func knownDisplayName(for id: String) -> String? {
         let known = Self.normalizedDisplayName(displayNames[id]) ?? Self.normalizedDisplayName(participants[id]?.displayName)
-            ?? aliasedDisplayName(for: id)
+            ?? aliasedDisplayName(for: id) ?? departedName(for: id)
         guard let name = known else { return nil }
         return MeetingDisplayNamePresentation.formatted(name)
     }
 
     func chatDisplayName(for id: String) -> String {
         rawDisplayName(for: id).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    func keepNames(ofDeparting ids: Set<String>) {
+        for id in ids {
+            let name = rawDisplayName(for: id)
+            if name != Self.fallbackDisplayName(for: id) { departedNames[id] = name }
+        }
+    }
+
+    func forgetNames() {
+        displayNames.removeAll()
+        departedNames.removeAll()
+    }
+
+    private func departedName(for id: String) -> String? {
+        if let name = departedNames[id] { return name }
+        let userKey = Self.userKeyPart(for: id)
+        guard !userKey.isEmpty else { return nil }
+        for (departedId, name) in departedNames where Self.userKeyPart(for: departedId) == userKey { return name }
+        return nil
     }
 
     var mergedRemoteParticipants: [Participant] {
@@ -1296,6 +1317,7 @@ final class MeetingState {
            !Self.isGenericGuestDisplayName(displayName) {
             return displayName
         }
+        if let name = departedName(for: normalized) { return name }
         let fallbackName = Self.fallbackDisplayName(for: normalized)
         if let displayName = exactSnapshotName {
             return Self.shouldUseGenericDisplayName(displayName)

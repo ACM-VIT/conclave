@@ -410,6 +410,22 @@ struct ChatViewModelWiringTests {
         #expect(viewModel.chat.timeline.rowIds.contains("s-9"))
     }
 
+    @Test func whoReactedStillHasANameAfterTheyLeave() async {
+        let viewModel = joinedViewModel()
+        let avery = "avery@example.com#w1"
+        viewModel.state.participants[avery] = Participant(id: avery, displayName: "Avery Lee")
+        viewModel.state.displayNames = [avery: "Avery Lee"]
+        viewModel.state.chatMessages = [
+            ChatMessage(id: "s-1", userId: "local@example.com#local-session", displayName: "Local", content: "hi", roomId: "room-a",
+                        reactions: [ChatMessageReaction(emoji: "👍", userIds: [avery])]),
+        ]
+        #expect(viewModel.chat.reactors(rowId: "s-1", emoji: "👍").map(\.name) == ["Avery Lee"])
+        viewModel.socketManager.onUserLeft?(UserLeftNotification(userId: avery, roomId: "room-a"))
+        #expect(await settle { viewModel.state.participants[avery] == nil })
+        #expect(viewModel.chat.reactors(rowId: "s-1", emoji: "👍").map(\.name) == ["Avery Lee"])
+        #expect(!viewModel.chat.composer.recipients.contains { $0.userId == avery })
+    }
+
     @Test func isChatOpenFollowsTheNativeChatPanelOnScreen() {
         let viewModel = joinedViewModel()
         viewModel.state.unreadChatCount = 4
