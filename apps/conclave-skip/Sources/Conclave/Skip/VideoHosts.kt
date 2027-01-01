@@ -269,6 +269,7 @@ internal class SurfaceVideoHost(
         renderer.viewWidth = width
         startAtExpectedSize()
         sizeBufferOnceSettled()
+        if (!surfaceLive) post { invalidate() }
     }
 
     private fun startAtExpectedSize() {

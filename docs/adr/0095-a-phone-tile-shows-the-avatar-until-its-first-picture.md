@@ -22,6 +22,7 @@ Every person on the stage has one `TilePicture`. It says whether the tile still 
 - **It counts turns.** Turning the camera off or losing the track begins a new turn. The tile then attaches the track again and forgets the old picture, and a report from an earlier turn is ignored. Without this, a camera turned off and on within one screen update would keep its track, never report again and stay an avatar.
 - **iPhone:** the wait ends three refreshes at 30 per second after the first picture arrived. The timer runs once and only while a tile waits.
 - **Android:** the wait ends when the first buffer was handed to the screen, which the renderer already reported for tiles with their own surface. Tiles that use a texture report it too now.
+- **Android asks for one more frame.** A tile's surface is made just before a frame is drawn, and the avatar on top leaves nothing to redraw. Without that frame the picture waited for something else on the screen to move, which took up to eight seconds.
 - The own iPhone tile does not wait again when only its track is gone, because it still shows the last picture.
 - The small call window on Android follows the same rule. The one on the iPhone already waited for a picture of its own.
 
