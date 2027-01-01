@@ -79,6 +79,7 @@ private struct EntryTransitionAnchorRecorder: ViewModifier {
 private struct EntryExpansion: ViewModifier {
     let onCovered: () -> Void
     @State private var start: CGRect?
+    @State private var isMoving = false
     @State private var expanded = false
     @State private var revealed = false
     @State private var finished = false
@@ -95,6 +96,7 @@ private struct EntryExpansion: ViewModifier {
                 if let start, !finished {
                     EntryExpansionShape(start: start, expanded: expanded)
                         .opacity(revealed ? 0 : 1)
+                        .opacity(isMoving ? 1 : 0)
                 }
             }
 
@@ -114,6 +116,7 @@ private struct EntryExpansion: ViewModifier {
             onCovered()
             return
         }
+        isMoving = true
         withAnimation(ConclaveMotion.entryExpand) {
             expanded = true
         }

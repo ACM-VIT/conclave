@@ -19,6 +19,8 @@ ADR 0094 did this on the web. The phones differ in three ways. Two user interfac
 
 **Being let in changes nothing on the card.** The words for asking stay until the call opens. If that takes more than two seconds the card says so. No state has a minimum time on screen.
 
+**The card does not change while the call opens over it.** Building the call page holds the iPhone's main thread for about 0.3 s, and the card is what people look at in that time. So the presenter keeps the card's last words while the call is the root. The window takes the call's dark appearance only once the call covers the card, and the growing shape is drawn only when it starts to move. Without this the card turned dark, lost its preview and offered "Join" again just before the call.
+
 **Cancel wins.** The socket closes at once, but tidying up takes a moment, and in that moment an answer already on its way would start a second join. `onJoinApproved` and `onJoinRejected` do nothing once the person has left.
 
 **The microphone and camera keep the person's choice until there has been a call.** A choice made while a join is running is written down when the next join starts or the entry ends (`settlePendingEntryMediaIntent`). An entry that ends before the call leaves both switches as they were (`keepsEntryMedia`), whoever ended it. That includes a host who ends the meeting or sends the person to another room. After a call both are off, as before.

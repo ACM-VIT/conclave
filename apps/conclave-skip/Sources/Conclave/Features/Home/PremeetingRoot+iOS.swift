@@ -77,7 +77,7 @@ struct NativeAppRoot<InterimCall: View>: View {
                              interimIsStage: interimIsStage, onCovered: callDidCoverPremeeting,
                              interimCall: interimCall)
         }
-        .modifier(ConclaveAppAppearance(isCall: premeeting.root.root == .call))
+        .modifier(ConclaveAppAppearance(isCall: !showsPremeeting, isCallOpening: premeeting.root.root == .call && showsPremeeting))
         .onChange(of: premeeting.root.root) { _, kind in
             if kind != .call && callCoversPremeeting {
                 callCoversPremeeting = false

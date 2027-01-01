@@ -1307,6 +1307,35 @@ final class PremeetingPresenter {
         republishHome()
     }
 
+    private func isUnderTheCall(_ target: PremeetingRouteTarget) -> Bool {
+        root.root == .call && target.intent != .promotion
+    }
+
+    private func cardLeftUnderTheCall(_ target: PremeetingRouteTarget) -> EntryCard? {
+        guard isUnderTheCall(target), let status = lobbyStatus, status.routeId == target.routeId else { return nil }
+        return status.card
+    }
+
+    private func entryCard(for target: PremeetingRouteTarget, mode: LobbyMode, issue: LobbyIssue) -> EntryCard {
+        EntryCardPolicy.card(EntryCardInputs.make(
+            intent: target.intent,
+            mode: mode,
+            issue: issue,
+            serverText: issue == .failedServerText
+                ? MeetingErrorClassifier.cleanServerText(mode == .failed ? inputs.outcomeServerText : inputs.noticeText) : "",
+            roomLabel: target.title.isEmpty ? target.roomId : target.title,
+            needsName: needsName(for: target),
+            needsInviteCode: formIssue.needsInviteCode,
+            isSignedIn: inputs.isSignedIn,
+            isOffline: inputs.isNetworkOffline,
+            isCheckingCode: isStarting,
+            isSlow: slowNoticeShown,
+            isReconnecting: root.showsReconnecting
+                || !inputs.serverRestartText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            waitingFor: inputs.waitingFor
+        ))
+    }
+
     private func refreshLobby() {
 
         refreshWebinar()
@@ -1331,23 +1360,7 @@ final class PremeetingPresenter {
             intent: target.intent,
             mode: mode,
             issue: issue,
-            card: EntryCardPolicy.card(EntryCardInputs.make(
-                intent: target.intent,
-                mode: mode,
-                issue: issue,
-                serverText: issue == .failedServerText
-                    ? MeetingErrorClassifier.cleanServerText(mode == .failed ? inputs.outcomeServerText : inputs.noticeText) : "",
-                roomLabel: target.title.isEmpty ? target.roomId : target.title,
-                needsName: needsName(for: target),
-                needsInviteCode: formIssue.needsInviteCode,
-                isSignedIn: inputs.isSignedIn,
-                isOffline: inputs.isNetworkOffline,
-                isCheckingCode: isStarting,
-                isSlow: slowNoticeShown,
-                isReconnecting: root.showsReconnecting
-                    || !inputs.serverRestartText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                waitingFor: inputs.waitingFor
-            ))
+            card: cardLeftUnderTheCall(target) ?? entryCard(for: target, mode: mode, issue: issue)
         ))
         refreshMediaSnapshot()
         refreshPresenceSnapshot()
@@ -1560,7 +1573,9 @@ final class PremeetingPresenter {
 
     private func refreshPresenceSnapshot() {
         guard lobbyRouteId != 0, let target = self.target(forRoute: lobbyRouteId) else { return }
-        let mode = root.lobbyMode ?? LobbyMode.editing
+        if isUnderTheCall(target) && lobbyPresence?.routeId == lobbyRouteId { return }
+        var mode = root.lobbyMode ?? LobbyMode.editing
+        if mode == .connecting && inputs.waitingFor != nil { mode = .waiting }
         let kind = LobbyPresencePolicy.kind(hasResult: presenceHasResult, count: presenceCount, intent: target.intent,
                                             mode: mode)
         publishLobbyPresence(LobbyPresenceSnapshot(routeId: lobbyRouteId, kind: kind,
