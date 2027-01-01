@@ -30,7 +30,7 @@ struct S1HomeJoinTests {
             record("maple-goku-tulip", title: "Design Review", daysAgo: 2.0)
         ])
         let rows = presenter.home.recents
-        #expect(presenter.home.rejoin == nil)
+        #expect(presenter.home.card == nil)
         #expect(rows.map { $0.title } == ["lily-zoro-iris", "Design Review"])
         #expect(rows[1].relativeTime == PremeetingTimeFormatting.relative(millis: Self.now - 2.0 * Self.day - Self.hour,
                                                                           nowMillis: Self.now))

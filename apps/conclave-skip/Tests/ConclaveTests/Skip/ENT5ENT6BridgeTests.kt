@@ -1,11 +1,7 @@
 package conclave.module
 
-import androidx.compose.ui.geometry.Rect
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -32,56 +28,34 @@ class ENT5ENT6BridgeTests {
             hasBeenAdmittedThisSession = true, currentRoomId = room, rejoinRoomId = rejoin))
     }
 
-    @Test fun waitingAndFailurePoliciesMatchSwift() {
-        assertEquals(WaitingKind.locked, WaitingKindPolicy.classify(waitingMessage = "This meeting is locked.",
-            isNetworkOffline = false, serverRestartText = "", isReconnecting = false))
-        assertEquals(WaitingKind.noHost, WaitingKindPolicy.classify(waitingMessage = "No one to let you in.",
-            isNetworkOffline = false, serverRestartText = "", isReconnecting = false))
-        assertEquals(WaitingKind.offline, WaitingKindPolicy.classify(waitingMessage = "This meeting is locked.",
-            isNetworkOffline = true, serverRestartText = "Restarting", isReconnecting = true))
-        assertEquals(WaitingKind.serverRestarting, WaitingKindPolicy.classify(waitingMessage = "",
-            isNetworkOffline = false, serverRestartText = "Restarting", isReconnecting = true))
+    @Test fun failureAndSlowNoticePoliciesMatchSwift() {
         assertEquals(LobbyIssue.failedNetwork, EntryFailurePolicy.issue(category = "offline", diagnosticCode = "", serverText = ""))
         assertEquals(LobbyIssue.failedMedia, EntryFailurePolicy.issue(category = "serverUnreachable", diagnosticCode = "media.transport", serverText = ""))
         assertEquals(LobbyIssue.failedServerBusy, EntryFailurePolicy.issue(category = "serverBusy", diagnosticCode = "http.503", serverText = ""))
         assertEquals(LobbyIssue.failedServerText, EntryFailurePolicy.issue(category = "", diagnosticCode = "", serverText = "Webinar is full."))
         assertEquals(LobbyIssue.failedUnknown, EntryFailurePolicy.issue(category = "", diagnosticCode = "", serverText = "xhr poll error"))
-        assertTrue(EntrySlowNoticePolicy.runs(mode = LobbyMode.connecting, isLobbyVisible = true, alreadyShown = false))
-        assertFalse(EntrySlowNoticePolicy.runs(mode = LobbyMode.connecting, isLobbyVisible = false, alreadyShown = false))
-        assertFalse(EntryPresentation.native.armsLegacyOverlay)
-        assertTrue(EntryPresentation.legacyOverlay.armsLegacyOverlay)
+        assertEquals(LobbyIssue.askedTooOften, EntryFailurePolicy.issue(category = "", diagnosticCode = "",
+            serverText = "You can ask again in a few minutes."))
+        assertTrue(EntrySlowNoticePolicy.runs(isJoining = true, isLobbyVisible = true, alreadyShown = false))
+        assertFalse(EntrySlowNoticePolicy.runs(isJoining = true, isLobbyVisible = false, alreadyShown = false))
+        assertFalse(EntrySlowNoticePolicy.runs(isJoining = false, isLobbyVisible = true, alreadyShown = false))
     }
 
-    @Test fun transitionPolicyAnchorsAndTransformFollowS10Section8() {
-        assertEquals(EntryTransitionStyle.expand, EntryTransitionPolicy.style(entersCall = true, expandsIntoCall = true,
-            hasCardFrame = true, prefersCrossFade = false))
-        assertEquals(EntryTransitionStyle.crossFade, EntryTransitionPolicy.style(entersCall = true, expandsIntoCall = false,
-            hasCardFrame = true, prefersCrossFade = false))
-        assertEquals(EntryTransitionStyle.crossFade, EntryTransitionPolicy.style(entersCall = true, expandsIntoCall = true,
-            hasCardFrame = true, prefersCrossFade = true))
-        val anchors = EntryTransitionAnchors()
-        assertNull(anchors.bounds(forRoute = 3))
-        anchors.record(3, Rect(16f, 120f, 344f, 560f))
-        assertEquals(Rect(16f, 120f, 344f, 560f), anchors.bounds(forRoute = 3))
-        assertNull(anchors.bounds(forRoute = 4))
-        anchors.clear()
-        assertNull(anchors.bounds(forRoute = 3))
-        assertEquals(1, anchors.recordCount)
-        assertNotNull(entryRootTransform(entersCall = true, expands = true, reduceMotion = false))
-        assertNotNull(entryRootTransform(entersCall = false, expands = false, reduceMotion = true))
-    }
-
-    @Test fun theTranspiledPresenterRunsTheEntryStates() {
+    @Test fun theTranspiledPresenterRunsTheWholeWaitOnOneCard() {
         val commands = mutableListOf<PremeetingCommand>()
         val presenter = presenter(commands)
         presenter.apply(PremeetingInputs.make(callSession = 1, phase = MeetingPhaseKind.entering, roomLabel = room,
-            currentRoomId = room, isNetworkOffline = true))
+            currentRoomId = room, accountName = "Avery", isNetworkOffline = true))
+        val route = presenter.lobbyStatus?.routeId
         assertEquals(LobbyMode.connecting, presenter.lobbyStatus?.mode)
-        assertEquals(LobbyIssue.offline, presenter.lobbyStatus?.issue)
+        assertEquals(EntryCardTitle.offline, presenter.lobbyStatus?.card?.title)
         assertEquals(0, presenter.liveTaskCount)
-        presenter.apply(PremeetingInputs.make(callSession = 1, phase = MeetingPhaseKind.waiting,
-            noticeText = "A host is available to let you in.", roomLabel = room, currentRoomId = room))
-        assertEquals(WaitingKind.hostAvailable, presenter.lobbyStatus?.waitingKind)
+        presenter.apply(PremeetingInputs.make(callSession = 1, phase = MeetingPhaseKind.waiting, roomLabel = room,
+            currentRoomId = room, accountName = "Avery", waitingFor = WaitingFor(hostPresent = true, hostName = "Samuel")))
+        assertEquals(EntryCardTitle.askingToJoin, presenter.lobbyStatus?.card?.title)
+        assertEquals(EntryCardDetail.hostCanLetIn, presenter.lobbyStatus?.card?.detail)
+        assertEquals("Samuel", presenter.lobbyStatus?.card?.detailText)
+        assertEquals(EntryCardButton.cancel, presenter.lobbyStatus?.card?.button)
         presenter.requestStopAsking()
         assertTrue(presenter.isStopAskingPresented)
         presenter.keepWaiting()
@@ -90,96 +64,60 @@ class ENT5ENT6BridgeTests {
         presenter.stopAsking()
         assertEquals(listOf(PremeetingCommand.leave), commands)
         presenter.apply(PremeetingInputs.make(callSession = 1, phase = MeetingPhaseKind.outcome, outcomeId = 2,
-            outcomeKind = MeetingTerminalOutcomeKind.joinFailed, roomLabel = room, currentRoomId = room,
+            outcomeKind = MeetingTerminalOutcomeKind.joinFailed, roomLabel = room, currentRoomId = room, accountName = "Avery",
             joinFailureCategory = "serverBusy", joinFailureCode = "http.503"))
         assertEquals(LobbyMode.failed, presenter.lobbyStatus?.mode)
-        assertEquals(LobbyIssue.failedServerBusy, presenter.lobbyStatus?.issue)
+        assertEquals(EntryCardDetail.serverBusy, presenter.lobbyStatus?.card?.detail)
+        assertEquals(route, presenter.lobbyStatus?.routeId)
         assertFalse(presenter.isStopAskingPresented)
     }
 
-    @Test fun theOutcomeModelAndRejoinRunThroughTheTranspiledPresenter() {
+    @Test fun aLostCallBecomesAHomeCardAndRejoinsThroughTheTranspiledPresenter() {
         val commands = mutableListOf<PremeetingCommand>()
         val presenter = presenter(commands)
         inCall(presenter, rejoin = room)
         presenter.apply(PremeetingInputs.make(callSession = 1, phase = MeetingPhaseKind.outcome, outcomeId = 7,
             outcomeKind = MeetingTerminalOutcomeKind.connectionLost, roomLabel = room, hasBeenAdmittedThisSession = true,
             currentRoomId = room, rejoinRoomId = room))
-        val outcome = presenter.outcome
-        assertNotNull(outcome)
-        assertEquals(OutcomeAction.rejoin, outcome!!.primary)
-        assertEquals(OutcomeAction.backHome, outcome.secondary)
-        assertEquals(listOf(PremeetingKey.HomeKey, PremeetingKey.OutcomeKey(7)),
-            PremeetingBackStack.from(presenter.path.toList(), presenter.outcome))
-        presenter.performOutcomeAction(OutcomeAction.rejoin)
-        assertEquals(listOf(PremeetingCommand.rejoinLastMeeting), commands)
-        assertNull(presenter.outcome)
+        assertEquals(PremeetingRootDecision.home, presenter.root)
+        assertEquals(HomeCardKind.lostConnection, presenter.home.card?.kind)
+        assertEquals(room, presenter.home.card?.roomLabel)
+        assertEquals(listOf(PremeetingKey.HomeKey), PremeetingBackStack.from(presenter.path.toList()))
+        presenter.rejoin()
+        assertEquals(listOf(PremeetingCommand.dismissOutcome, PremeetingCommand.rejoinLastMeeting), commands)
+        assertTrue(PremeetingBackStack.from(presenter.path.toList()).last() is PremeetingKey.LobbyKey)
         assertEquals(LobbyIntent.rejoin, presenter.lobbyStatus?.intent)
         assertEquals(1, presenter.rejoinCommandCount)
 
-        val bare = presenter()
-        inCall(bare)
-        bare.apply(PremeetingInputs.make(callSession = 1, phase = MeetingPhaseKind.outcome, outcomeId = 8,
-            outcomeKind = MeetingTerminalOutcomeKind.serverDisconnected, roomLabel = room, hasBeenAdmittedThisSession = true,
-            currentRoomId = room))
-        assertEquals(OutcomeAction.backHome, bare.outcome?.primary)
-        assertEquals(OutcomeAction.none, bare.outcome?.secondary)
         assertEquals(RejoinContextDecision.clear, RejoinContextPolicy.decision(kind = MeetingTerminalOutcomeKind.removed,
             entryOrigin = MeetingEntryOrigin.recovery, hasBeenAdmittedThisSession = true))
         assertEquals(RejoinContextDecision.keep, RejoinContextPolicy.decision(kind = MeetingTerminalOutcomeKind.left,
             entryOrigin = MeetingEntryOrigin.initial, hasBeenAdmittedThisSession = false))
     }
 
-    @Test fun androidCachesAndResourceNamesCoverEveryState() {
-        val presenter = presenter()
-        presenter.apply(PremeetingInputs.make(callSession = 1, phase = MeetingPhaseKind.waiting, roomLabel = room,
-            currentRoomId = room, serverRestartText = "Conclave is updating. Hang on for a moment."))
-        val snapshot = presenter.lobbyStatus
-        assertNotNull(snapshot)
-        val cache = LobbyUiCache()
-        val ui = cache.status(snapshot!!)
-        assertEquals(WaitingKind.serverRestarting, ui.waitingKind)
-        assertEquals("Conclave is updating. Hang on for a moment.", ui.waitingText)
-        assertFalse(ui.showsSlowNotice)
-        assertSame(ui, cache.status(snapshot))
-        assertEquals("pm_fail_network", entryFailureBodyName(LobbyIssue.failedNetwork))
-        assertEquals("pm_fail_unknown", entryFailureBodyName(LobbyIssue.failedServerText))
-        assertEquals("pm_couldnt_rejoin", OutcomeUi.titleName(OutcomeVariant.rejoinFailed))
-        assertEquals("pm_disconnected_title", OutcomeUi.titleName(OutcomeVariant.serverDisconnected))
-        assertEquals("ds_try_again", OutcomeUi.actionName(OutcomeAction.tryAgain))
-        assertEquals("pm_back_home", OutcomeUi.actionName(OutcomeAction.backHome))
-        val failed = OutcomeModel(id = 1, variant = OutcomeVariant.rejoinFailed, primary = OutcomeAction.tryAgain,
-            secondary = OutcomeAction.backHome, serverDetail = "", failure = LobbyIssue.failedMedia)
-        assertEquals("pm_fail_media", OutcomeUi.bodyName(failed))
-        val withText = OutcomeModel(id = 2, variant = OutcomeVariant.rejoinFailed, primary = OutcomeAction.tryAgain,
-            secondary = OutcomeAction.backHome, serverDetail = "Webinar is full.", failure = LobbyIssue.failedServerText)
-        assertEquals("", OutcomeUi.bodyName(withText))
-        assertEquals("“Bye”", OutcomeUi.quoted("Bye"))
+    @Test fun entryAndHomeCardFixturesRunThroughTheTranspiledSession() {
+        with(PremeetingFixtureState.waitingOffline) {
+            assertEquals(EntryCardTitle.offline, it.lobbyStatus?.card?.title)
+            assertEquals(EntryCardDetail.keepsPlace, it.lobbyStatus?.card?.detail)
+        }
+        with(PremeetingFixtureState.homeRejoin) {
+            assertEquals(HomeCardKind.left, it.home.card?.kind)
+            it.rejoin()
+            assertEquals(EntryCardButton.joining, it.lobbyStatus?.card?.button)
+            assertEquals(PremeetingFixtureScript.rejoinMicOn, it.lobbyMedia?.micIntentOn)
+        }
+        with(PremeetingFixtureState.outcomeRejoinFailed) {
+            assertEquals(HomeCardKind.lostConnection, it.home.card?.kind)
+        }
     }
 
-    @Test fun entryAndOutcomeFixturesRunThroughTheTranspiledSession() {
-        val waiting = PremeetingFixtureSession(state = PremeetingFixtureState.waitingOffline)
-        waiting.start()
+    private fun with(state: PremeetingFixtureState, check: (PremeetingPresenter) -> Unit) {
+        val session = PremeetingFixtureSession(state = state)
+        session.start()
         try {
-            assertEquals(WaitingKind.offline, waiting.premeeting.lobbyStatus?.waitingKind)
+            check(session.premeeting)
         } finally {
-            waiting.stop()
-        }
-        val rejoin = PremeetingFixtureSession(state = PremeetingFixtureState.homeRejoin)
-        rejoin.start()
-        try {
-            rejoin.premeeting.rejoin()
-            assertEquals(LobbyMode.connecting, rejoin.premeeting.lobbyStatus?.mode)
-            assertEquals(PremeetingFixtureScript.rejoinMicOn, rejoin.premeeting.lobbyMedia?.micIntentOn)
-        } finally {
-            rejoin.stop()
-        }
-        val failed = PremeetingFixtureSession(state = PremeetingFixtureState.outcomeRejoinFailed)
-        failed.start()
-        try {
-            assertEquals(OutcomeVariant.rejoinFailed, failed.premeeting.outcome?.variant)
-            assertEquals(OutcomeAction.tryAgain, failed.premeeting.outcome?.primary)
-        } finally {
-            failed.stop()
+            session.stop()
         }
     }
 }

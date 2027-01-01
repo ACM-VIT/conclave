@@ -126,7 +126,7 @@ class CallForegroundService : Service() {
                 return if (isRunning) START_STICKY else START_NOT_STICKY
             }
             ACTION_UPDATE, ACTION_START -> {
-                val next = CallNotificationModel.fromIntent(intent) ?: model ?: lastModel
+                val next = CallNotificationBridge.newest(CallNotificationModel.fromIntent(intent)) ?: model ?: lastModel
                 show(next, intent.getBooleanExtra(EXTRA_FIXTURE, false), forced = intent.action == ACTION_START)
                 if (isRunning) return START_STICKY
                 releaseCallWakeLock()

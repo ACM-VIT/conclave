@@ -105,19 +105,60 @@ struct ENT9WebinarLandingTests {
         }
     }
 
-    @Test func tagsUseTheWordAndLiveNeedsTheStart() {
+    @Test func theCardSaysOneThingAndOffersOneButtonInEveryState() {
         let now = Self.t0
-        #expect(WebinarLandingPolicy.tag(status: .openNow, answer: Self.live(), nowMillis: now) == .live)
-        #expect(WebinarLandingPolicy.tag(status: .openNow, answer: WebinarLookupAnswer.unscheduled, nowMillis: now) == .live)
-        let window = Self.scheduled(startsIn: 120000.0, earlyMinutes: 10)
-        #expect(WebinarLandingPolicy.tag(status: .openNow, answer: window, nowMillis: now) == .startsSoon, "the early entry window")
-        #expect(WebinarLandingPolicy.tag(status: .early, answer: window, nowMillis: now) == .startsSoon)
-        #expect(WebinarLandingPolicy.tag(status: .waitingForHost, answer: Self.live(), nowMillis: now) == .startsSoon)
-        #expect(WebinarLandingPolicy.tag(status: .ended, answer: nil, nowMillis: now) == .ended)
-        #expect(WebinarLandingPolicy.tag(status: .cancelled, answer: nil, nowMillis: now) == .ended)
-        for status in [WebinarLandingStatus.loading, .failed, .locked, .full, .unavailable] {
-            #expect(WebinarLandingPolicy.tag(status: status, answer: Self.live(), nowMillis: now) == .none, "\(status)")
+        let live = Self.live()
+        func card(_ status: WebinarLandingStatus, _ answer: WebinarLookupAnswer?,
+                  failure: WebinarLandingFailure = .none) -> WebinarCard? {
+            WebinarLandingPolicy.card(status: status, answer: answer, failure: failure, nowMillis: now)
         }
+        let window = Self.scheduled(startsIn: 120000.0, earlyMinutes: 10)
+        #expect(card(.loading, nil) == nil, "nothing is claimed before the server answers")
+        #expect(card(.early, window) == WebinarCard(title: .startsIn, detail: .opensBefore, button: .addToCalendar))
+        #expect(card(.early, Self.scheduled(startsIn: 120000.0, earlyMinutes: 0))
+                == WebinarCard(title: .startsIn, detail: .opensAtStart, button: .addToCalendar))
+        #expect(card(.openNow, live) == WebinarCard(title: .live, detail: .listenOnly, button: .startWatching))
+        #expect(card(.openNow, WebinarLookupAnswer.unscheduled)?.title == .live)
+        #expect(card(.openNow, window)?.title == .startingSoon, "the early entry window is not live yet")
+        for joining in [WebinarLandingStatus.joining, .almostThere] {
+            #expect(card(joining, live) == WebinarCard(title: .live, detail: .listenOnly, button: .joining), "\(joining): only the button changes")
+        }
+        #expect(card(.waitingForHost, live) == WebinarCard(title: .startingSoon, detail: .hostGettingReady, button: .leave))
+        #expect(card(.ended, nil) == WebinarCard(title: .ended, detail: .askForRecording, button: .home))
+        #expect(card(.cancelled, nil) == WebinarCard(title: .cancelled, detail: .askForUpdate, button: .home))
+        #expect(card(.locked, live) == WebinarCard(title: .locked, detail: .noOneElse, button: .home))
+        #expect(card(.full, live) == WebinarCard(title: .full, detail: .noRoom, button: .home))
+        #expect(card(.unavailable, live) == WebinarCard(title: .notAvailable, detail: .checkLink, button: .home))
+        #expect(card(.failed, live, failure: .lookup) == WebinarCard(title: .couldNotLoad, detail: .checkConnection, button: .tryAgain))
+        #expect(card(.failed, live, failure: .join) == WebinarCard(title: .couldNotJoin, detail: .checkConnection, button: .tryAgain))
+    }
+
+    @Test func theLegalLineShowsOnlyWhereTheButtonJoins() {
+        func card(_ status: WebinarLandingStatus, failure: WebinarLandingFailure = .none) -> WebinarCard? {
+            WebinarLandingPolicy.card(status: status, answer: Self.live(), failure: failure, nowMillis: Self.t0)
+        }
+        for status in [WebinarLandingStatus.openNow, .joining, .almostThere] {
+            #expect(card(status)?.asksAgreement == true, "\(status)")
+        }
+        #expect(card(.failed, failure: .join)?.asksAgreement == true)
+        #expect(card(.failed, failure: .lookup)?.asksAgreement == false)
+        for status in [WebinarLandingStatus.early, .waitingForHost, .ended, .cancelled, .locked, .full, .unavailable] {
+            #expect(card(status)?.asksAgreement == false, "\(status)")
+        }
+    }
+
+    @Test func aChangeOfWordsIsReadOutAndACountdownIsNot() throws {
+        func card(_ status: WebinarLandingStatus) throws -> WebinarCard {
+            try #require(WebinarLandingPolicy.card(status: status, answer: Self.live(), failure: .none, nowMillis: Self.t0))
+        }
+        #expect(try card(.openNow).announces(after: card(.early)))
+        #expect(try card(.openNow).announces(after: nil), "the first result after loading is spoken")
+        #expect(try card(.ended).announces(after: nil))
+        #expect(try !card(.early).announces(after: nil))
+        #expect(try card(.waitingForHost).announces(after: card(.joining)))
+        #expect(try card(.ended).announces(after: card(.waitingForHost)))
+        #expect(try !card(.joining).announces(after: card(.openNow)), "the words are the same, the button says it is joining")
+        #expect(try !card(.early).announces(after: card(.openNow)), "a countdown would talk every second")
     }
 
     @Test func attendeeJoinFailuresMapToTheirStates() {
@@ -175,23 +216,10 @@ struct ENT9WebinarLandingTests {
         }
     }
 
-    @Test func actionsRefetchAndAnnouncementsFollowTheStateTable() {
+    @Test func onlyWaitingStatesAskTheServerAgain() {
         for status in WebinarLandingStatus.allCases {
-            let action = WebinarLandingPolicy.action(status)
-            switch status {
-            case .openNow:
-                #expect(action == .startWatching)
-            case .failed:
-                #expect(action == .tryAgain)
-            case .locked, .full, .unavailable, .ended, .cancelled:
-                #expect(action == .backHome, "\(status)")
-            case .loading, .early, .joining, .almostThere, .waitingForHost:
-                #expect(action == WebinarLandingAction.none, "\(status)")
-            }
             #expect(WebinarLandingPolicy.refetches(status) == [.loading, .early, .openNow, .waitingForHost].contains(status), "\(status)")
             #expect(WebinarLandingPolicy.isJoining(status) == (status == .joining || status == .almostThere))
-            #expect(WebinarLandingPolicy.showsTopBar(status) == [.loading, .early, .openNow, .failed].contains(status), "\(status)")
-            #expect(WebinarLandingPolicy.announces(status) == [.openNow, .waitingForHost, .ended, .cancelled].contains(status))
         }
     }
 
@@ -244,7 +272,7 @@ struct ENT9WebinarLandingTests {
         presenter.webinarDidAppear(routeId: routeId)
         #expect(await ent9Settle { presenter.webinar?.status == .openNow })
         #expect(presenter.webinar?.title == "Design Systems Week" && presenter.webinar?.hostName == "ACM-VIT")
-        #expect(presenter.webinar?.tag == .live && presenter.webinar?.action == .startWatching)
+        #expect(presenter.webinar?.card?.title == .live && presenter.webinar?.card?.button == .startWatching)
         #expect(presenter.webinar?.needsName == false && presenter.webinar?.isPrimaryEnabled == true)
         #expect(presenter.webinar?.nameLimit == 40)
         try? await Task.sleep(nanoseconds: 30_000_000)
@@ -255,7 +283,7 @@ struct ENT9WebinarLandingTests {
         let request = hooks.joins.first
         #expect(request?.slug == Self.slug && request?.displayName == "Avery" && request?.isGuest == true)
         #expect(request?.webinarInviteCode == nil && request?.title == "Design Systems Week")
-        #expect(presenter.webinar?.status == .joining && presenter.webinar?.action == WebinarLandingAction.none)
+        #expect(presenter.webinar?.status == .joining && presenter.webinar?.card?.button == .joining)
         presenter.apply(Self.inputs(phase: .entering))
         #expect(presenter.path.last?.kind == .webinarLanding, "no lobby covers the landing while entering")
         #expect(presenter.webinar?.status == .joining)
@@ -291,13 +319,13 @@ struct ENT9WebinarLandingTests {
         presenter.apply(Self.inputs(phase: .outcome, outcomeId: 1, outcomeKind: .joinFailed, serverText: "Webinar is locked.",
                                     category: MeetingErrorCategory.lockedByHost.rawValue, code: "message.locked"))
         #expect(presenter.path.last?.kind == .webinarLanding && presenter.lobbyStatus == nil, "no failed lobby is pushed")
-        #expect(presenter.webinar?.status == .locked && presenter.webinar?.action == .backHome)
+        #expect(presenter.webinar?.card?.title == .locked && presenter.webinar?.card?.button == .home)
 
         presenter.apply(Self.inputs(callSession: 2, phase: .entering))
         presenter.apply(Self.inputs(callSession: 2, phase: .outcome, outcomeId: 2, outcomeKind: .joinFailed,
                                     category: MeetingErrorCategory.serverUnreachable.rawValue, code: "url.unreachable"))
         #expect(presenter.webinar?.status == .failed && presenter.webinar?.failure == .join)
-        #expect(presenter.webinar?.action == .tryAgain)
+        #expect(presenter.webinar?.card?.title == .couldNotJoin && presenter.webinar?.card?.button == .tryAgain)
         presenter.retryWebinar()
         #expect(hooks.joins.count == 2)
         #expect(presenter.webinar?.status == .joining, "Try Again shows Getting You In before the session moves")
@@ -319,7 +347,7 @@ struct ENT9WebinarLandingTests {
         presenter.apply(Self.inputs(phase: .entering))
         presenter.apply(Self.inputs(phase: .outcome, outcomeId: 1, outcomeKind: .joinFailed, serverText: "Webinar is not live.",
                                     category: "unknown", code: "message.unrecognized"))
-        #expect(presenter.webinar?.status == .waitingForHost && presenter.webinar?.tag == .startsSoon)
+        #expect(presenter.webinar?.status == .waitingForHost && presenter.webinar?.card?.title == .startingSoon)
         #expect(presenter.webinarTaskCount >= 1, "the refetch keeps running while waiting for the host")
         clock.now += 10.0
         #expect(await ent9Settle { hooks.joins.count == 2 }, "the refetch that reads open retries the join")
@@ -356,7 +384,7 @@ struct ENT9WebinarLandingTests {
         presenter.apply(Self.inputs(callSession: 3, phase: .entering))
         presenter.apply(Self.inputs(callSession: 3, phase: .home, notice: .formError,
                                     noticeText: "No room found. Double-check the code and try again."))
-        #expect(presenter.webinar?.status == .unavailable && presenter.webinar?.action == .backHome)
+        #expect(presenter.webinar?.card?.title == .notAvailable && presenter.webinar?.card?.button == .home)
     }
 
     @Test func theLookupSaysWhenAnInviteCodeIsNeededUnlessTheLinkCarriesOne() async {
@@ -394,8 +422,8 @@ struct ENT9WebinarLandingTests {
         let hooks = ENT9HookRecorder()
         let clock = ENT9Clock()
         let presenter = await openAnswered(Self.scheduled(startsIn: 60000.0, earlyMinutes: 0), hooks: hooks, clock: clock)
-        #expect(presenter.webinar?.status == .early && presenter.webinar?.tag == .startsSoon)
-        #expect(presenter.webinar?.startsAtMillis == Self.t0 + 60000.0 && presenter.webinar?.action == WebinarLandingAction.none)
+        #expect(presenter.webinar?.status == .early && presenter.webinar?.card?.title == .startsIn)
+        #expect(presenter.webinar?.startsAtMillis == Self.t0 + 60000.0 && presenter.webinar?.card?.button == .addToCalendar)
         #expect(presenter.webinarTaskCount == 2)
         let revision = presenter.webinar?.revision ?? 0
         presenter.webinarSceneDidChange(isActive: false)
@@ -411,7 +439,7 @@ struct ENT9WebinarLandingTests {
         let hooks = ENT9HookRecorder()
         let presenter = await openAnswered(WebinarLookupAnswer.lookupFailed, hooks: hooks)
         #expect(presenter.webinar?.status == .failed && presenter.webinar?.failure == .lookup)
-        #expect(presenter.webinar?.action == .tryAgain && presenter.webinarTaskCount == 0)
+        #expect(presenter.webinar?.card?.button == .tryAgain && presenter.webinarTaskCount == 0)
         hooks.answers = [Self.live()]
         presenter.retryWebinar()
         #expect(await ent9Settle { presenter.webinar?.status == .openNow })
@@ -430,7 +458,7 @@ struct ENT9WebinarLandingTests {
             let hooks = ENT9HookRecorder()
             let presenter = await openAnswered(Self.status(Self.live(), status), hooks: hooks)
             #expect(presenter.webinar?.status.rawValue == status)
-            #expect(presenter.webinar?.tag == .ended && presenter.webinar?.action == .backHome)
+            #expect(presenter.webinar?.card?.title.rawValue == status && presenter.webinar?.card?.button == .home)
             #expect(presenter.webinarTaskCount == 0)
             presenter.webinarBackHome()
             #expect(presenter.path.isEmpty && presenter.webinar == nil)

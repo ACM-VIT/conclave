@@ -198,6 +198,9 @@ enum LobbyProductionHooks {
         hooks.join = { request in
             LobbyProductionHooks.join(request, viewModel: viewModel, appState: appState)
         }
+        hooks.getReady = { request in
+            LobbyProductionHooks.getReady(request, viewModel: viewModel, appState: appState)
+        }
 
         hooks.setEntryMediaIntent = { mic, camera in
             viewModel.setEntryMediaIntent(mic: mic, camera: camera)
@@ -257,6 +260,7 @@ enum LobbyProductionHooks {
             SfuJoinService.resolveClientId()
         }
         presenter.lobbyHooks = hooks
+        presenter.refreshReadiness()
 
         presenter.applyEffects(available: EffectsAvailabilityPolicy.showsPanelEntry(
             EffectsAvailabilityPolicy.production(canShowSystemVideoEffects: false)), active: false)
@@ -296,6 +300,23 @@ enum LobbyProductionHooks {
             camera: MediaPermissionStatusProvider.status(LobbyMediaKind.camera),
             canAskAgainMicrophone: MediaPermissionStatusProvider.canAskAgain(LobbyMediaKind.microphone),
             canAskAgainCamera: MediaPermissionStatusProvider.canAskAgain(LobbyMediaKind.camera)
+        )
+    }
+
+    private static func getReady(_ request: LobbyJoinRequest?, viewModel: MeetingViewModel, appState: AppState) {
+        guard let request else {
+            viewModel.earlyConnections.drop()
+            return
+        }
+        let user = request.isGuest ? nil : appState.currentUser
+        let displayName = request.isGuest ? request.displayName : LobbyJoinCoordinator.accountDisplayName(user)
+        viewModel.getReadyToJoin(
+            roomId: request.roomId,
+            user: LobbyJoinCoordinator.sfuUser(currentUser: user, displayName: displayName),
+            isHost: request.isHost,
+            joinMode: request.joinMode,
+            clientId: request.clientId,
+            allowRoomCreation: request.allowRoomCreation
         )
     }
 

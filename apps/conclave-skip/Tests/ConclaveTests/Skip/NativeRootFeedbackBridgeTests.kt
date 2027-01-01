@@ -202,7 +202,5 @@ class NativeRootFeedbackBridgeTests {
         poll(delivery)
         assertEquals(listOf(FeedbackKind.signInSucceeded, FeedbackKind.sessionExpired), received)
         assertEquals(2, records.count)
-        assertTrue(NativePremeetingFeedbackKinds.delivers(FeedbackKind.stillConnecting))
-        assertNotNull(ConclaveHaptics.constant(FeedbackKind.stillConnecting))
     }
 }

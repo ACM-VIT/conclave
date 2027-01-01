@@ -517,9 +517,7 @@ final class MeetingShellPresenter {
             displayName: inputs.displayName,
             micIntentOn: !inputs.isMuted,
             cameraIntentOn: !inputs.isCameraOff,
-            formError: inputs.joinFormErrorMessage,
-            showsEntryOverlayIntent: inputs.isEnteringMeeting,
-            entryAction: inputs.meetingEntryAction
+            formError: inputs.joinFormErrorMessage
         )
     }
 }

@@ -3,28 +3,28 @@ package conclave.module
 import android.content.Context
 import android.view.KeyboardShortcutGroup
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -42,37 +42,22 @@ internal fun PremeetingHost(
     stage: StagePresenter? = null,
     people: PeoplePresenter? = null,
     activitySession: ActivitySession? = null,
-    interimIsStage: Boolean = false,
     callContent: @Composable () -> Unit,
 ) {
     val systemDark = conclaveUsesDarkAppearance()
     val rootKind = premeeting.root.root
     val inCall = rootKind == PremeetingRootKind.call
     val reduceMotion = rememberReduceMotion()
-    val anchors = remember { EntryTransitionAnchors() }
-    val expandsIntoCall = (usesNativeCallRoot && stage != null) || interimIsStage
-    val expansionStart: Rect? = remember(rootKind) {
-        if (rootKind != PremeetingRootKind.call) {
-            null
-        } else {
-            val bounds = anchors.bounds(forRoute = premeeting.lobbyStatus?.routeId ?: 0)
-            val style = EntryTransitionPolicy.style(entersCall = true, expandsIntoCall = expandsIntoCall,
-                hasCardFrame = bounds != null, prefersCrossFade = reduceMotion)
-            if (style == EntryTransitionStyle.expand) bounds else null
-        }
-    }
-    var expansionDone by remember(rootKind) { mutableStateOf(false) }
     val rootTransition = updateTransition(targetState = rootKind, label = "premeeting.root")
     val callComposed = rootTransition.currentState == PremeetingRootKind.call ||
         rootTransition.targetState == PremeetingRootKind.call
     HostingTheme {
         CallKeepScreenOnEffect()
-        Box(Modifier.fillMaxSize().onGloballyPositioned { anchors.hostOrigin = it.positionInRoot() }) {
+        Box(Modifier.fillMaxSize()) {
             rootTransition.AnimatedContent(
                 modifier = Modifier.fillMaxSize(),
                 transitionSpec = {
-                    entryRootTransform(entersCall = targetState == PremeetingRootKind.call,
-                        expands = expansionStart != null, reduceMotion = reduceMotion)
+                    entryRootTransform(entersCall = targetState == PremeetingRootKind.call, reduceMotion = reduceMotion)
                 },
             ) { kind ->
                 if (kind == PremeetingRootKind.call) {
@@ -82,8 +67,11 @@ internal fun PremeetingHost(
                     } else {
                         callContent()
                     }
+                    if (transition.targetState == EnterExitState.PostExit) {
+                        Box(Modifier.fillMaxSize().background(Color(DesignTokens.androidExtendedStage)))
+                    }
                 } else {
-                    CompositionLocalProvider(LocalEntryTransitionAnchors provides anchors) {
+                    Box(Modifier.fillMaxSize().onTouchDown { premeeting.screenTouched() }) {
                         PremeetingStack(premeeting)
                     }
                 }
@@ -91,16 +79,8 @@ internal fun PremeetingHost(
             if (inCall && usesNativeCallRoot && stage != null && !PipController.chromeHiddenForPip) {
                 PromotionLobbyOverlay(premeeting)
             }
-            val start = expansionStart
-            if (start != null && !expansionDone) {
-                EntryExpansionLayer(start = start, hostOrigin = anchors.hostOrigin, onFinished = {
-                    expansionDone = true
-                    anchors.clear()
-                })
-            }
             val entrySettled = rootTransition.currentState == PremeetingRootKind.call &&
-                rootTransition.targetState == PremeetingRootKind.call &&
-                (expansionStart == null || expansionDone)
+                rootTransition.targetState == PremeetingRootKind.call
             if (usesNativeCallRoot && stage != null) {
                 StageEntryFinishedEffect(settled = entrySettled)
             }
@@ -122,6 +102,14 @@ internal fun PremeetingHost(
     }
 }
 
+private fun Modifier.onTouchDown(action: () -> Unit): Modifier = pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) {
+            if (awaitPointerEvent(PointerEventPass.Initial).type == PointerEventType.Press) action()
+        }
+    }
+}
+
 @Composable
 private fun PremeetingPipOverlay(shell: MeetingShellPresenter, stage: StagePresenter, entrySettled: Boolean) {
     if (!PipController.pipAwaitsCallRoot(entrySettled)) return
@@ -133,12 +121,15 @@ private fun PremeetingPipOverlay(shell: MeetingShellPresenter, stage: StagePrese
 
 @Composable
 private fun PremeetingStack(premeeting: PremeetingPresenter) {
-    val keys = PremeetingBackStack.from(premeeting.path.toList(), premeeting.outcome)
+    val keys = PremeetingBackStack.from(premeeting.path.toList())
+    val reduceMotion = rememberReduceMotion()
     NavDisplay(
         backStack = keys,
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerHighest),
         onBack = { premeetingBack(premeeting) },
-        entryProvider = { key -> NavEntry(key) { _ -> PremeetingPage(premeeting, key) } },
+        entryProvider = { key ->
+            NavEntry(key, metadata = PageMotion.metadata(key, reduceMotion)) { _ -> MovingPage { PremeetingPage(premeeting, key) } }
+        },
     )
     if (premeeting.isJoinSheetPresented) {
         JoinCodeSheet(premeeting)
@@ -154,28 +145,24 @@ private fun StopAskingHost(premeeting: PremeetingPresenter) {
 }
 
 private fun premeetingBack(premeeting: PremeetingPresenter) {
-    if (premeeting.outcome != null) {
-        premeeting.performOutcomeAction(OutcomeAction.backHome)
-        return
-    }
     val top = premeeting.path.last
     if (top != null && top.kind == PremeetingRouteKind.account && !premeeting.account.snapshot.canDismiss) {
         return
     }
     val status = premeeting.lobbyStatus
     if (top != null && top.kind == PremeetingRouteKind.lobby && status != null && status.routeId == top.id) {
-        if (status.mode == LobbyMode.connecting) {
-            premeeting.cancelJoin()
-            return
-        }
         if (status.mode == LobbyMode.waiting) {
             premeeting.requestStopAsking()
+            return
+        }
+        if (status.card.isBusy) {
+            premeeting.cancelJoin()
             return
         }
     }
     val webinar = premeeting.webinar
     if (top != null && top.kind == PremeetingRouteKind.webinarLanding && webinar != null && webinar.routeId == top.id &&
-        WebinarLandingPolicy.isJoining(webinar.status)) {
+        webinar.card?.button == WebinarCardButton.joining) {
         premeeting.cancelJoin()
         return
     }
@@ -196,7 +183,6 @@ private fun PremeetingPage(premeeting: PremeetingPresenter, key: PremeetingKey) 
         )
         is PremeetingKey.LegalKey -> LegalPageScreen(key.page, onBack = { premeetingBack(premeeting) })
         is PremeetingKey.SettingsKey -> AppSettingsScreen(onBack = { premeetingBack(premeeting) })
-        is PremeetingKey.OutcomeKey -> OutcomeScreen(premeeting)
     }
 }
 
@@ -335,7 +321,7 @@ fun PremeetingFixtureHost(stateName: String) {
         }
     }
     Box(Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
-        PremeetingHost(session.shell, session.premeeting, usesNativeCallRoot = false, interimIsStage = true) {
+        PremeetingHost(session.shell, session.premeeting, usesNativeCallRoot = false) {
             HostingTheme(inCall = true) {
                 Box(Modifier.fillMaxSize().background(LocalConclaveExtendedColors.current.stage).testTag("premeeting.fixture.call"))
             }

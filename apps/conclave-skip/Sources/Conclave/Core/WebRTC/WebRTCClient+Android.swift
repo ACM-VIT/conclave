@@ -52,10 +52,12 @@ final class WebRTCClient {
     var currentCameraFacing: LocalCameraFacing { fatalError() }
     var remoteVideoTracks: [String: VideoTrackWrapper] = [:]
     var isConfigured: Bool { fatalError() }
+    var isSendRouteOpening: Bool { fatalError() }
     func hasBrokenTransport() -> Bool { fatalError() }
 
     func prewarmMediaStack() { fatalError() }
-    func configure(socketManager: SocketIOManager, rtpCapabilities: RtpCapabilities, iceServersJSON: String?) { fatalError() }
+    func configure(socketManager: SocketIOManager, rtpCapabilities: RtpCapabilities, iceServersJSON: String?, joinTransports: JoinTransports? = nil) { fatalError() }
+    func confirmTransports() async throws { fatalError() }
     func createTransports() async throws { fatalError() }
     func createReceiveTransport() async throws { fatalError() }
     func restartIce() async -> Bool { fatalError() }
@@ -92,6 +94,8 @@ final class WebRTCClient {
     func refreshLocalVideoProducerForBandwidthProfile(connectionQuality: ConnectionQuality) async { fatalError() }
     func refreshLocalScreenProducerForBandwidthProfile(connectionQuality: ConnectionQuality) async { fatalError() }
     func activateCallAudioSession() { fatalError() }
+
+    func setCallOnHold(_ onHold: Bool) { fatalError() }
     func startProducingAudio() async throws { fatalError() }
     func startProducingVideo() async throws { fatalError() }
     func cleanup(notifyLocalState: Bool = true, preserveCallAudioRouting: Bool = false) async { fatalError() }

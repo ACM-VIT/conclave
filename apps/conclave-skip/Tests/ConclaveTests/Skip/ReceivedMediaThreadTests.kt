@@ -13,6 +13,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -271,6 +272,60 @@ class ReceivedMediaThreadTests {
         val info = (field("consumers").get(media) as Map<*, *>)["consumer-1"]!!
         val isPaused = info.javaClass.getDeclaredField("isProducerPaused").apply { isAccessible = true }
         assertEquals(true, isPaused.getBoolean(info))
+    }
+
+    private fun serverSays(event: String, paused: Boolean = false, producerPaused: Boolean = false) =
+        media.applyConsumerTelemetry(
+            ConsumerTelemetryNotification(
+                event = event,
+                consumerId = "consumer-1",
+                producerId = "producer-1",
+                kind = "video",
+                paused = paused,
+                producerPaused = producerPaused,
+                priority = 1,
+            )
+        )
+
+    @Test
+    fun aPictureIsShownAsSoonAsItsPauseEnds() {
+        assertNull(finish(watchTheCamera()).exceptionOrNull())
+        val picture = media.remoteVideoTrack("ana")!!
+        serverSays("preferences", paused = true)
+        picture.isReceivingFrames = false
+
+        serverSays("preferences", paused = true, producerPaused = true)
+        serverSays("producerResumed", paused = true)
+        assertFalse("shown while it is still paused", picture.isReceivingFrames)
+        serverSays("preferences")
+        assertTrue("covered until the next check", picture.isReceivingFrames)
+
+        picture.isReceivingFrames = false
+        serverSays("preferences")
+        assertFalse("a stuck camera was never paused", picture.isReceivingFrames)
+    }
+
+    private fun receivePictures(wanted: Boolean) = finish(onMain {
+        media.applyRemoteConsumerBandwidthPolicy(
+            focusedUserIds = skip.lib.Set(listOf("ana")),
+            visibleUserIds = skip.lib.Set(listOf("ana")),
+            connectionQuality = ConnectionQuality.good,
+            videoQuality = VideoQuality.standard,
+            receiveVideo = wanted,
+        )
+    })
+
+    @Test
+    fun aPictureIsShownWhenTheAppsOwnPauseIsTheLastToEnd() {
+        assertNull(finish(watchTheCamera()).exceptionOrNull())
+        val picture = media.remoteVideoTrack("ana")!!
+        assertNull(receivePictures(false).exceptionOrNull())
+        picture.isReceivingFrames = false
+
+        serverSays("preferences")
+        assertFalse("the app still wants no pictures", picture.isReceivingFrames)
+        assertNull(receivePictures(true).exceptionOrNull())
+        assertTrue("covered until the next check", picture.isReceivingFrames)
     }
 
     @Test

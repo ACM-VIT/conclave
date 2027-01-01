@@ -224,6 +224,7 @@ final class PipVideoTrackSink {
 final class RendererFrameSizeObserver: NSObject, RTCVideoViewDelegate {
     private(set) var slotId = ""
     private(set) weak var store: RendererFrameSizeStore?
+    @MainActor var onPictureSize: (@MainActor () -> Void)?
 
     @MainActor
     func configure(slotId: String, store: RendererFrameSizeStore?) {
@@ -254,6 +255,7 @@ final class RendererFrameSizeObserver: NSObject, RTCVideoViewDelegate {
 
     @MainActor
     private func report(width: Int, height: Int) {
+        onPictureSize?()
         guard let store, !slotId.isEmpty else { return }
         store.report(slotId: slotId, width: width, height: height)
     }

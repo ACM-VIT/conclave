@@ -205,7 +205,7 @@ class CallNotificationLaneTests {
         )
         presence.apply(CallPresenceInputs.make(callSession = 1, sessionPhase = MeetingPhaseKind.entering))
         apply(muted = true)
-        presence.adapters = CallNotificationBridge.presenceAdapters(presence)
+        presence.adapters = CallNotificationBridge.presenceAdapters(presence, systemCallNobodyTakes())
 
         for (muted in listOf(false, true, false)) apply(muted)
         shadowOf(Looper.getMainLooper()).idle()
@@ -222,7 +222,7 @@ class CallNotificationLaneTests {
             presence.apply(CallPresenceInputs.make(callSession = callSession, sessionPhase = phase, isMuted = muted))
         apply(1, MeetingPhaseKind.entering)
         apply(1, MeetingPhaseKind.inCall)
-        presence.adapters = CallNotificationBridge.presenceAdapters(presence)
+        presence.adapters = CallNotificationBridge.presenceAdapters(presence, systemCallNobodyTakes())
 
         apply(1, MeetingPhaseKind.home)
         val stop = shadowOf(context).nextStartedService
@@ -279,5 +279,26 @@ class CallNotificationLaneTests {
         lane.drain()
 
         assertNull(posted())
+    }
+
+    @Test
+    fun aCallThatOpensBeforeTheServiceStartsIsNotShownAsJoining() {
+        val presence = CallPresence()
+        presence.adapters = CallNotificationBridge.fixtureAdapters(presence)
+        CallNotificationBridge.startGate.reset()
+        service.onStartCommand(Intent(CallForegroundService.ACTION_STOP), 0, 1)
+        lane.drain()
+        val asked = mutableListOf<Intent>()
+        CallNotificationBridge.startServiceForTesting = { asked.add(it) }
+        try {
+            presence.apply(CallPresenceInputs.make(callSession = 1, sessionPhase = MeetingPhaseKind.entering))
+            presence.apply(CallPresenceInputs.make(callSession = 1, sessionPhase = MeetingPhaseKind.inCall))
+            assertEquals(CallNotificationStatusKind.joining.rawValue, CallNotificationModel.fromIntent(asked.single())?.status)
+            service.onStartCommand(asked.single(), 0, 2)
+            assertEquals(CallNotificationStatusKind.none.rawValue, CallForegroundService.lastModel?.status)
+        } finally {
+            CallNotificationBridge.startServiceForTesting = null
+            CallNotificationBridge.fixtureAdapters(CallPresence())
+        }
     }
 }

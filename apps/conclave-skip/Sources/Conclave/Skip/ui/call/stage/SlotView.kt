@@ -521,10 +521,11 @@ private fun StageRendererSlot(
             val mirror = if (isLocal && !isShare) {
                 LocalVideoMirrorPolicy.mirrors(isFront = stage.chrome.isFrontCamera, preference = LocalVideoMirrorPreference.shared.isOn)
             } else false
+            val entry = stage.tileChrome.entry(userId)
             StageLiveVideo(slotId, userId, isLocal, isShare, videoKey, fit, mirror,
-                avatarSeed = stage.tileChrome.entry(userId).model.avatarSeed,
-                isSpotlight = stage.layout.slots.firstOrNull { it.id == slotId }?.role == StageSlotRole.spotlightMain,
-                backing = backing, cornerRadiusPx = cornerRadiusPx)
+                avatarSeed = entry.model.avatarSeed,
+                isSpotlight = stage.kind == StageKind.solo || stage.layout.slots.firstOrNull { it.id == slotId }?.role == StageSlotRole.spotlightMain,
+                backing = backing, cornerRadiusPx = cornerRadiusPx, picture = if (isShare) null else entry.picture)
         }
     }
 }
@@ -534,13 +535,15 @@ internal fun StageLiveVideo(
     slotId: String, userId: String, isLocal: Boolean, isShare: Boolean, videoKey: String, fit: StageVideoFit, mirror: Boolean,
     avatarSeed: String = "", isSpotlight: Boolean = false,
     backing: StageVideoBacking = StageVideoBacking.Texture, cornerRadiusPx: Float = 0f,
+    picture: TilePicture? = null,
 ) {
     val track = remember(videoKey, userId, isLocal, isShare) { stageLiveTrack(userId, isLocal, isShare, videoKey) }
     Box(Modifier.fillMaxSize()) {
         VideoTrackView(track = track, mirror = mirror, fit = fit == StageVideoFit.fit, rendererKey = "stage:$slotId", clearBeforeAttach = false,
-            backing = backing, cornerRadiusPx = cornerRadiusPx)
-        if (!isReceivingStageVideo(userId, isLocal, isShare, videoKey)) {
-            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().background(LocalConclaveExtendedColors.current.tile)) {
+            backing = backing, cornerRadiusPx = cornerRadiusPx, picture = picture)
+        if (picture?.isWaiting == true || !isReceivingStageVideo(userId, isLocal, isShare, videoKey)) {
+            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().testTag("stage.avatar.$slotId")
+                .background(LocalConclaveExtendedColors.current.tile)) {
                 val density = TileChromePolicy.density(width = maxWidth.value.toDouble(), height = maxHeight.value.toDouble(), isSpotlight = isSpotlight)
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     ConclaveAvatar(ConclaveAvatarIdentity.fromSeed(avatarSeed), TileChromePolicy.avatarSize(density).dp)

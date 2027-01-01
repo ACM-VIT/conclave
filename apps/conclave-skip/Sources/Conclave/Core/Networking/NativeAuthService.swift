@@ -33,7 +33,6 @@ enum NativeAuthErrorKind: String, CaseIterable, Equatable {
     case unavailable
 
     case inProgress
-    case timedOut
 
     case network
 
@@ -42,8 +41,6 @@ enum NativeAuthErrorKind: String, CaseIterable, Equatable {
     case rejected
 
     case invalidResponse
-
-    case noCredential
 
     case providerFailed
     case unknown
@@ -430,7 +427,7 @@ enum NativeAuthService {
     static func signOut() async {
         let epoch = beginAuthentication()
         #if SKIP
-        NativeGoogleSignInBridge.clearCredentialState()
+        NativeGoogleSignInBridge.cancel()
         #endif
         guard let baseURL = resolveAppBaseURL(),
               let url = authURL(path: "/api/auth/sign-out", baseURL: baseURL) else {
@@ -645,10 +642,6 @@ enum NativeAuthService {
             return .unavailable
         case "in_progress":
             return .inProgress
-        case "timed_out":
-            return .timedOut
-        case "no_credential":
-            return .noCredential
         case "invalid_response":
             return .invalidResponse
         default:

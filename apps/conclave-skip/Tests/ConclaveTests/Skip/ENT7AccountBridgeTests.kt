@@ -2,9 +2,6 @@ package conclave.module
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.LinkAnnotation
-import androidx.credentials.exceptions.GetCredentialCancellationException
-import androidx.credentials.exceptions.GetCredentialUnknownException
-import androidx.credentials.exceptions.NoCredentialException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -44,7 +41,7 @@ class ENT7AccountBridgeTests {
         presenter.providersLoaded(generation = request.generation, listsApple = apple, listsGoogle = google)
     }
 
-    @Test fun androidShowsGoogleAloneWithTheAppleFootnote() {
+    @Test fun androidOffersGoogleAlone() {
         assertEquals(AccountPlatform.android, AccountPlatform.current)
         assertEquals(AccountProviderOffer(offersApple = false, offersGoogle = true),
             AccountProvidersPolicy.offer(listsApple = true, listsGoogle = true, googleConfigured = true, platform = AccountPlatform.android))
@@ -57,14 +54,12 @@ class ENT7AccountBridgeTests {
         assertEquals(ProvidersState.ready, account.snapshot.providersState)
         assertTrue(account.snapshot.offersGoogle)
         assertFalse(account.snapshot.offersApple)
-        assertTrue(account.snapshot.showsAppleFootnote)
         assertFalse(account.beginAppleSignIn())
 
         val appleOnly = Recorder()
         val other = presenter(appleOnly)
         loadProviders(other, appleOnly, apple = true, google = false)
         assertEquals(ProvidersState.none, other.snapshot.providersState)
-        assertTrue(other.snapshot.showsAppleFootnote)
     }
 
     @Test fun googleSignInCancelIsSilentAndSuccessPublishesOneToken() {
@@ -163,13 +158,8 @@ class ENT7AccountBridgeTests {
         assertEquals(NativeAuthErrorKind.notConfigured, NativeAuthService.kind(forGoogleBridgeCode = NativeGoogleSignInBridge.ERROR_NOT_CONFIGURED))
         assertEquals(NativeAuthErrorKind.unavailable, NativeAuthService.kind(forGoogleBridgeCode = NativeGoogleSignInBridge.ERROR_UNAVAILABLE))
         assertEquals(NativeAuthErrorKind.inProgress, NativeAuthService.kind(forGoogleBridgeCode = NativeGoogleSignInBridge.ERROR_IN_PROGRESS))
-        assertEquals(NativeAuthErrorKind.timedOut, NativeAuthService.kind(forGoogleBridgeCode = NativeGoogleSignInBridge.ERROR_TIMED_OUT))
-        assertEquals(NativeAuthErrorKind.noCredential, NativeAuthService.kind(forGoogleBridgeCode = NativeGoogleSignInBridge.ERROR_NO_CREDENTIAL))
         assertEquals(NativeAuthErrorKind.invalidResponse, NativeAuthService.kind(forGoogleBridgeCode = NativeGoogleSignInBridge.ERROR_INVALID_RESPONSE))
         assertEquals(NativeAuthErrorKind.providerFailed, NativeAuthService.kind(forGoogleBridgeCode = NativeGoogleSignInBridge.ERROR_FAILED))
-        assertEquals(NativeGoogleSignInBridge.ERROR_CANCELLED, NativeGoogleSignInBridge.errorCode(GetCredentialCancellationException()))
-        assertEquals(NativeGoogleSignInBridge.ERROR_NO_CREDENTIAL, NativeGoogleSignInBridge.errorCode(NoCredentialException()))
-        assertEquals(NativeGoogleSignInBridge.ERROR_FAILED, NativeGoogleSignInBridge.errorCode(GetCredentialUnknownException()))
         assertEquals(NativeAuthErrorKind.cancelled,
             NativeAuthService.errorKind(NativeAuthError(message = "Google Sign-In was cancelled.", kind = NativeAuthErrorKind.cancelled)))
     }
@@ -227,7 +217,7 @@ class ENT7AccountBridgeTests {
         assertTrue(premeeting.account.isPresented)
         assertEquals(1, recorder.count(AccountRequestKind.loadProviders))
         premeeting.openLegalPage(LegalPage.terms)
-        val keys = PremeetingBackStack.from(premeeting.path.toList(), premeeting.outcome)
+        val keys = PremeetingBackStack.from(premeeting.path.toList())
         assertTrue(keys[1] is PremeetingKey.AccountKey)
         assertEquals(LegalPage.terms, (keys[2] as PremeetingKey.LegalKey).page)
 

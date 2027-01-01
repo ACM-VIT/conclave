@@ -34,9 +34,9 @@ struct PremeetingPresenterTests {
         let presenter = presenter()
         presenter.bootstrap(user: nil, recents: PremeetingFixtureScript.recents(for: .home, nowMillis: Self.now))
         let home = presenter.home
-        #expect(home.rejoin?.title == "rose-sora-luffy")
-        #expect(home.rejoin?.end == .left)
-        #expect(home.rejoin?.endedAtText.isEmpty == false)
+        #expect(home.card?.roomLabel == "rose-sora-luffy")
+        #expect(home.card?.kind == .left)
+        #expect(home.card?.endedAtText.isEmpty == false)
 
         #expect(home.recents.map { $0.title } == ["lily-zoro-iris", "maple-goku-tulip", WebinarLandingFixtureScript.title])
         #expect(home.recents.map { $0.routeId } == [PremeetingRoute.recentRouteIdBase + 1, PremeetingRoute.recentRouteIdBase + 2,
@@ -54,7 +54,7 @@ struct PremeetingPresenterTests {
 
         let presenter = presenter(now: Self.now + 13.0 * Self.minute)
         presenter.bootstrap(user: nil, recents: PremeetingFixtureScript.recents(for: .home, nowMillis: Self.now))
-        #expect(presenter.home.rejoin == nil)
+        #expect(presenter.home.card == nil)
         #expect(presenter.home.recents.count == 4)
         #expect(presenter.liveTaskCount == 0)
         #expect(RecentMeetingsPolicy.rejoinWindowMillis == 15.0 * Self.minute)
@@ -91,13 +91,13 @@ struct PremeetingPresenterTests {
         presenter.apply(PremeetingInputs.make(callSession: 1, phase: .home, outcomeId: 7, outcomeKind: .left,
                                               hasBeenAdmittedThisSession: true))
         #expect(presenter.recentRecords.first?.end == RecentEnd.left.rawValue)
-        #expect(presenter.home.rejoin?.title == "lily-zoro-iris")
+        #expect(presenter.home.card?.roomLabel == "lily-zoro-iris")
         #expect(presenter.root == PremeetingRootDecision.home)
         #expect(presenter.path.isEmpty)
         #expect(recorder.commands.isEmpty)
     }
 
-    @Test func aDenialRecordsTheRoomAsDeclinedWithoutARejoinCard() {
+    @Test func aDenialRecordsTheRoomAndKeepsTheLobbyToAskAgain() {
         let presenter = presenter()
         presenter.apply(entering("maple-goku-tulip", callSession: 2))
         presenter.apply(PremeetingInputs.make(callSession: 2, phase: .waiting, roomLabel: "maple-goku-tulip",
@@ -105,10 +105,9 @@ struct PremeetingPresenterTests {
         presenter.apply(PremeetingInputs.make(callSession: 2, phase: .outcome, outcomeId: 3, outcomeKind: .denied,
                                               roomLabel: "maple-goku-tulip", currentRoomId: "maple-goku-tulip"))
         #expect(presenter.recentRecords.first?.recentEnd == .denied)
-        #expect(presenter.home.rejoin == nil)
-        #expect(presenter.outcome?.variant == .denied)
-        #expect(presenter.root.showsOutcome)
-        #expect(presenter.path.isEmpty)
+        #expect(presenter.home.card == nil)
+        #expect(presenter.lobbyStatus?.mode == .failed && presenter.lobbyStatus?.issue == .declined)
+        #expect(presenter.path.last?.roomId == "maple-goku-tulip")
     }
 
     @Test func signingOutClearsRecents() {
@@ -121,7 +120,7 @@ struct PremeetingPresenterTests {
         #expect(presenter.home.accountSeed == "u1")
         presenter.apply(PremeetingInputs.make(isSignedIn: false))
         #expect(presenter.recentRecords.isEmpty)
-        #expect(presenter.home.recents.isEmpty && presenter.home.rejoin == nil)
+        #expect(presenter.home.recents.isEmpty && presenter.home.card == nil)
         #expect(!presenter.home.isSignedIn)
         #expect(presenter.liveTaskCount == 0)
 
@@ -144,21 +143,20 @@ struct PremeetingPresenterTests {
         #expect(decide(.leaving, admitted: true).root == .call)
         #expect(decide(.leaving).root == .premeeting)
         #expect(decide(.outcome, outcome: .joinFailed).lobbyMode == .failed)
-        #expect(!decide(.outcome, outcome: .joinFailed).showsOutcome)
-        #expect(decide(.outcome, outcome: .joinFailed, origin: .recovery).showsOutcome)
-        for kind in [MeetingTerminalOutcomeKind.removed, .denied, .connectionLost, .serverDisconnected] {
-            #expect(decide(.outcome, admitted: true, outcome: kind).showsOutcome, "\(kind)")
+        #expect(decide(.outcome, admitted: true, outcome: .joinFailed, origin: .recovery) == PremeetingRootDecision.home)
+        for kind in [MeetingTerminalOutcomeKind.removed, .denied, .connectionLost, .serverDisconnected, .endedByHost, .roomClosed] {
+            for phase in [MeetingPhaseKind.home, .outcome] {
+                #expect(decide(phase, admitted: true, outcome: kind) == PremeetingRootDecision.home, "\(kind) after a call")
+                #expect(decide(phase, outcome: kind) == PremeetingRootDecision.failedEntry, "\(kind) before the call")
+            }
         }
-        for kind in [MeetingTerminalOutcomeKind.left, .endedByYou, .endedByHost, .roomClosed] {
+        for kind in [MeetingTerminalOutcomeKind.left, .endedByYou] {
             #expect(decide(.outcome, outcome: kind) == PremeetingRootDecision.home, "\(kind)")
         }
-        #expect(PremeetingRootPolicy.outcomeVariant(.joinFailed, entryOrigin: .initial) == nil)
-        #expect(PremeetingRootPolicy.outcomeVariant(.joinFailed, entryOrigin: .recovery) == .rejoinFailed)
-        #expect(PremeetingRootPolicy.homeNotice(.endedByHost) == .endedByHost)
-        #expect(PremeetingRootPolicy.homeNotice(.roomClosed) == .roomClosed)
-        #expect(PremeetingRootPolicy.homeNotice(.reconnecting) == .none)
-        #expect(PremeetingRootPolicy.recentEnd(.serverDisconnected) == .connectionLost)
-        #expect(PremeetingRootPolicy.recentEnd(.roomClosed) == .endedByHost)
+        #expect(PremeetingRootPolicy.recentEnd(.serverDisconnected, entryOrigin: .initial) == .connectionLost)
+        #expect(PremeetingRootPolicy.recentEnd(.roomClosed, entryOrigin: .initial) == .endedByHost)
+        #expect(PremeetingRootPolicy.recentEnd(.joinFailed, entryOrigin: .recovery) == .connectionLost)
+        #expect(PremeetingRootPolicy.recentEnd(.joinFailed, entryOrigin: .initial) == .failed)
     }
 
     @Test func enteringAndWaitingPushTheLobbyAndACancelledJoinKeepsIt() {
@@ -169,17 +167,17 @@ struct PremeetingPresenterTests {
         #expect(presenter.path.first?.roomId == "rose-sora-luffy")
         #expect(presenter.lobbyStatus?.mode == .connecting)
         #expect(presenter.lobbyStatus?.intent == .join)
-        #expect(presenter.lobbyStatus?.isPrimaryEnabled == false)
+        #expect(presenter.lobbyStatus?.card.button == .joining)
         presenter.apply(PremeetingInputs.make(callSession: 1, phase: .waiting, roomLabel: "rose-sora-luffy",
                                               currentRoomId: "rose-sora-luffy"))
         #expect(presenter.lobbyStatus?.mode == .waiting)
-        #expect(presenter.lobbyStatus?.waitingKind == .standard)
+        #expect(presenter.lobbyStatus?.card.title == .askingToJoin)
 
         presenter.apply(PremeetingInputs.make(callSession: 1, phase: .recovering, roomLabel: "rose-sora-luffy",
                                               currentRoomId: "rose-sora-luffy"))
         #expect(presenter.root.root == .premeeting)
         #expect(presenter.lobbyStatus?.mode == .waiting)
-        #expect(presenter.lobbyStatus?.waitingKind == .reconnecting)
+        #expect(presenter.lobbyStatus?.card.title == .reconnecting)
 
         presenter.apply(PremeetingInputs.make(callSession: 1, phase: .home, roomLabel: "rose-sora-luffy",
                                               currentRoomId: "rose-sora-luffy"))
@@ -190,35 +188,33 @@ struct PremeetingPresenterTests {
 
     @Test func anInitialJoinFailureShowsTheInlineFailedLobby() {
         let presenter = presenter()
-        presenter.apply(entering("rose-sora-luffy"))
+        presenter.apply(PremeetingInputs.make(callSession: 1, phase: .entering, roomLabel: "rose-sora-luffy",
+                                              currentRoomId: "rose-sora-luffy", accountName: "Avery"))
         presenter.apply(PremeetingInputs.make(callSession: 1, phase: .outcome, outcomeId: 4, outcomeKind: .joinFailed,
                                               outcomeServerText: "This meeting is locked.", roomLabel: "rose-sora-luffy",
-                                              currentRoomId: "rose-sora-luffy"))
-        #expect(presenter.outcome == nil)
+                                              currentRoomId: "rose-sora-luffy", accountName: "Avery"))
         #expect(presenter.lobbyStatus?.mode == .failed)
         #expect(presenter.lobbyStatus?.issue == .failedServerText)
-        #expect(presenter.lobbyStatus?.issueServerText == "This meeting is locked.")
+        #expect(presenter.lobbyStatus?.card.detail == .serverText && presenter.lobbyStatus?.card.detailText == "This meeting is locked")
     }
 
-    @Test func aRemovalShowsTheOutcomeScreenAndBackToHomeDismissesIt() {
+    @Test func aRemovalShowsItsCardOnHomeUntilItIsClosed() {
         let recorder = Recorder()
         let presenter = presenter(recorder: recorder)
         presenter.apply(entering("lily-zoro-iris"))
         presenter.apply(inCall("lily-zoro-iris"))
         presenter.apply(PremeetingInputs.make(callSession: 1, phase: .outcome, outcomeId: 9, outcomeKind: .removed,
                                               hasBeenAdmittedThisSession: true))
-        #expect(presenter.root.showsOutcome)
-        #expect(presenter.outcome == OutcomeModel(id: 9, variant: .removed, primary: .backHome, secondary: .none, serverDetail: ""))
-        #expect(presenter.path.isEmpty)
-        presenter.performOutcomeAction(.backHome)
-        #expect(recorder.commands == [.dismissOutcome])
-        #expect(presenter.outcome == nil)
         #expect(presenter.root == PremeetingRootDecision.home)
+        #expect(presenter.home.card?.kind == .removed && presenter.home.card?.roomLabel == "lily-zoro-iris")
+        #expect(presenter.path.isEmpty)
+        presenter.dismissHomeCard()
+        #expect(recorder.commands == [.dismissOutcome])
+        #expect(presenter.home.card == nil)
 
         presenter.apply(PremeetingInputs.make(callSession: 1, phase: .outcome, outcomeId: 9, outcomeKind: .removed,
                                               hasBeenAdmittedThisSession: true, isAppActive: false))
-        #expect(presenter.outcome == nil)
-        #expect(!presenter.root.showsOutcome)
+        #expect(presenter.home.card == nil)
     }
 
     @Test func leavingACallResetsThePathToHome() {
@@ -312,27 +308,19 @@ struct PremeetingPresenterTests {
         #expect(presenter.path.isEmpty)
     }
 
-    @Test func noticesComeFromTheSessionAndFromLocalEvents() {
+    @Test func noticesComeFromLocalEventsAndClosingThemTouchesNothingElse() {
         let recorder = Recorder()
         let presenter = presenter(recorder: recorder)
-        presenter.apply(PremeetingInputs.make(phase: .home, notice: .endedByHost, noticeText: "The host ended the meeting."))
-        #expect(presenter.home.noticeKind == .endedByHost)
-        #expect(presenter.home.noticeText == "The host ended the meeting.")
-        presenter.dismissHomeNotice()
-        #expect(recorder.commands == [.dismissOutcome])
-        #expect(presenter.home.noticeKind == .none)
         presenter.reportInvalidLink()
         #expect(presenter.home.noticeKind == .invalidLink)
         presenter.dismissHomeNotice()
         #expect(presenter.home.noticeKind == .none)
-        #expect(recorder.commands.count == 1)
         presenter.showHomeNotice(.movedToAudience)
         #expect(presenter.home.noticeKind == .movedToAudience)
-
         presenter.dismissHomeNotice()
+        #expect(recorder.commands.isEmpty)
         presenter.apply(PremeetingInputs.make(phase: .home, notice: .formError, noticeText: "Name needed"))
         #expect(presenter.home.noticeKind == .none)
-        #expect(presenter.home.noticeText == "")
     }
 
     @Test func applyIsEqualityGuardedAndPublishesNothingForTheSameInputs() {
@@ -368,18 +356,18 @@ struct PremeetingPresenterTests {
             #expect(PremeetingFixtureScript.state(named: " \(state.rawValue) ") == state)
             switch state {
             case .home:
-                #expect(premeeting.home.rejoin != nil && premeeting.home.recents.count == 3)
+                #expect(premeeting.home.card?.kind == .left && premeeting.home.recents.count == 3)
                 #expect(premeeting.path.isEmpty && premeeting.root == PremeetingRootDecision.home)
             case .empty:
-                #expect(premeeting.home.recents.isEmpty && premeeting.home.rejoin == nil)
+                #expect(premeeting.home.recents.isEmpty && premeeting.home.card == nil)
             case .noticeEndedByHost:
-                #expect(premeeting.home.noticeKind == .endedByHost)
+                #expect(premeeting.home.card?.kind == .endedByHost && premeeting.home.noticeKind == .none)
             case .noticeInvalidLink:
                 #expect(premeeting.home.noticeKind == .invalidLink)
             case .noticeMovedToAudience:
                 #expect(premeeting.home.noticeKind == .movedToAudience)
             case .updateRequired:
-                #expect(premeeting.home.updateRequired)
+                #expect(premeeting.home.card?.kind == .updateNeeded)
             case .connecting, .connectingToCall:
                 #expect(premeeting.lobbyStatus?.mode == .connecting, "\(state)")
             case .waiting:
@@ -392,19 +380,19 @@ struct PremeetingPresenterTests {
             case .inCall:
                 #expect(premeeting.root.root == .call)
             case .outcomeRemoved:
-                #expect(premeeting.outcome?.variant == .removed)
+                #expect(premeeting.home.card?.kind == .removed)
             case .outcomeConnectionLost:
-                #expect(premeeting.outcome?.variant == .connectionLost)
+                #expect(premeeting.home.card?.kind == .lostConnection)
             case .joinFailed:
                 #expect(premeeting.lobbyStatus?.mode == .failed)
 
             case .lobby:
                 #expect(premeeting.lobbyMedia?.preview == .blocked)
                 #expect(premeeting.lobbyIdentity?.guestName == PremeetingFixtureScript.lobbyGuestName)
-                #expect(premeeting.lobbyStatus?.isPrimaryEnabled == true)
+                #expect(premeeting.lobbyStatus?.card.isButtonEnabled == true)
             case .lobbyNameMissing:
-                #expect(premeeting.lobbyStatus?.isPrimaryEnabled == false)
-                #expect(premeeting.lobbyStatus?.primaryReason == LobbyPrimaryReason.nameMissingJoin.rawValue)
+                #expect(premeeting.lobbyStatus?.card.isButtonEnabled == false)
+                #expect(premeeting.lobbyStatus?.card.detail == .nameMissing)
             case .lobbyNewMeeting:
                 #expect(premeeting.lobbyStatus?.intent == .newMeeting)
                 #expect(premeeting.lobbyLink?.roomLabel == PremeetingFixtureScript.newMeetingCode)
@@ -415,8 +403,7 @@ struct PremeetingPresenterTests {
                 #expect(premeeting.lobbyStatus?.mode == .editing, "\(state)")
                 #expect(PermissionPrimingFixture.permissions(forState: state.rawValue) != nil, "\(state)")
             case .lobbyOffline:
-                #expect(premeeting.lobbyStatus?.mode == .editing && premeeting.lobbyStatus?.issue == .offline)
-                #expect(premeeting.lobbyStatus?.primaryReason == LobbyPrimaryReason.offline.rawValue)
+                #expect(premeeting.lobbyStatus?.mode == .editing && premeeting.lobbyStatus?.card.title == .offline)
                 #expect(premeeting.lobbyMedia?.micPermission == .denied && premeeting.lobbyMedia?.canAskAgainMicrophone == true)
                 #expect(premeeting.lobbyMedia?.cameraPermission == .notDetermined)
             case .lobbyCameraUnavailable:
@@ -435,7 +422,7 @@ struct PremeetingPresenterTests {
             case .lobbyRoomNotFound, .lobbySignInRequired, .lobbyServerText, .lobbyAppSuspended, .lobbyInviteInvalid,
                  .lobbyUpdateRequired:
                 #expect(premeeting.lobbyStatus?.mode == .editing && premeeting.lobbyStatus?.issue == LobbyIssue.none, "\(state)")
-                #expect(premeeting.lobbyStatus?.isPrimaryEnabled == true, "\(state): the refusal arrives in a later step")
+                #expect(premeeting.lobbyStatus?.card.isButtonEnabled == true, "\(state): the refusal arrives in a later step")
 
             case .accountSignedOut, .accountSignedIn, .accountSignInCancel, .accountSignInFailure, .accountExpired,
                  .accountDeleteFailure, .accountDeleteAppleNote, .accountGoogleOnly, .accountAppleOnly,
@@ -446,36 +433,38 @@ struct PremeetingPresenterTests {
 
             case .failedNetwork:
                 #expect(premeeting.lobbyStatus?.mode == .failed && premeeting.lobbyStatus?.issue == .failedNetwork)
-                #expect(premeeting.lobbyStatus?.primaryReason == "")
+                #expect(premeeting.lobbyStatus?.card.detail == .checkConnection)
             case .connectingOffline:
-                #expect(premeeting.lobbyStatus?.mode == .connecting && premeeting.lobbyStatus?.issue == .offline)
+                #expect(premeeting.lobbyStatus?.mode == .connecting && premeeting.lobbyStatus?.card.title == .offline)
             case .failedMedia:
                 #expect(premeeting.lobbyStatus?.mode == .failed && premeeting.lobbyStatus?.issue == .failedMedia)
             case .failedServerText:
                 #expect(premeeting.lobbyStatus?.mode == .failed && premeeting.lobbyStatus?.issue == .failedServerText)
-                #expect(premeeting.lobbyStatus?.issueServerText == PremeetingFixtureScript.endedByHostSentence)
+                #expect(premeeting.lobbyStatus?.card.detailText == "This meeting has been ended by the host")
             case .failedOffline:
                 #expect(premeeting.lobbyStatus?.mode == .failed)
-                #expect(premeeting.lobbyStatus?.primaryReason == LobbyPrimaryReason.offline.rawValue)
+                #expect(premeeting.lobbyStatus?.card.title == .offline)
             case .failedNewMeeting:
                 #expect(premeeting.lobbyStatus?.intent == .newMeeting && premeeting.lobbyStatus?.mode == .editing)
             case .failedServerBusy, .retryAfter:
                 #expect(premeeting.lobbyStatus?.mode == .connecting, "\(state)")
             case .recoveringBeforeAdmission:
-                #expect(premeeting.root.root == .premeeting && premeeting.lobbyStatus?.waitingKind == .reconnecting)
-            case .waitingLocked, .waitingNoHost, .waitingHostAvailable, .waitingReconnecting, .waitingOffline,
+                #expect(premeeting.root.showsReconnecting && premeeting.lobbyStatus?.card.title == .stillJoining)
+            case .waitingNoHost, .waitingHostAvailable, .waitingReconnecting, .waitingOffline,
                  .waitingServerRestarting, .waitingToAdmitted, .waitingDenied:
                 #expect(premeeting.lobbyStatus?.mode == .waiting, "\(state)")
             case .outcomeDenied:
-                #expect(premeeting.outcome?.variant == .denied)
+                #expect(premeeting.lobbyStatus?.card.title == .notLetIn)
+            case .askedTooOften:
+                #expect(premeeting.lobbyStatus?.card.detail == .askAgainLater)
             case .outcomeServerDisconnected:
-                #expect(premeeting.outcome?.variant == .serverDisconnected && premeeting.outcome?.primary == .rejoin)
+                #expect(premeeting.home.card?.kind == .lostConnection)
             case .outcomeRejoinFailed:
-                #expect(premeeting.outcome?.variant == .rejoinFailed && premeeting.outcome?.primary == .tryAgain)
+                #expect(premeeting.home.card?.kind == .lostConnection)
             case .noticeRoomClosed:
-                #expect(premeeting.home.noticeKind == .roomClosed && premeeting.outcome == nil)
+                #expect(premeeting.home.card?.kind == .closed)
             case .homeRejoin:
-                #expect(premeeting.home.rejoin != nil && premeeting.currentInputs.rejoinRoomId == PremeetingFixtureScript.roomLabel)
+                #expect(premeeting.home.card?.kind == .left && premeeting.currentInputs.rejoinRoomId == PremeetingFixtureScript.roomLabel)
             case .homeSignedIn:
                 #expect(premeeting.home.isSignedIn && premeeting.home.accountName == PremeetingFixtureScript.lobbyGuestName)
 

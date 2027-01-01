@@ -18,6 +18,7 @@ struct JoinRoomRequest: Codable {
     let webinarInviteCode: String?
     let meetingInviteCode: String?
     var roomRecoveryPass: String? = nil
+    var transports: JoinTransportsRequest? = nil
 
     var mediaCapabilities = NativeClientMediaCapabilities(
         webcam: NativeWebcamCodecCapabilities(
@@ -27,6 +28,21 @@ struct JoinRoomRequest: Codable {
             preferredBaseline: "vp8"
         )
     )
+}
+
+struct JoinTransportsRequest: Codable, Equatable {
+    let producer: Bool
+    let consumer: Bool
+}
+
+struct ReservedProducerIds: Codable, Equatable {
+    let audio: String
+    let video: String
+}
+
+struct JoinTransports: Codable {
+    var producer: TransportResponse?
+    var consumer: TransportResponse?
 }
 
 struct RoomRecoveryPassNotification: Decodable {
@@ -54,6 +70,7 @@ struct ProduceRequest: Codable {
     let kind: String
     let rtpParameters: RtpParameters
     let appData: ProducerAppData
+    var producerId: String? = nil
 }
 
 struct ProducerAppData: Codable {
@@ -800,6 +817,7 @@ struct JoinRoomResponse: Codable {
 
     let webinarQaEnabled: Bool?
     let displayNameSnapshot: [DisplayNameSnapshotUser]?
+    let transports: JoinTransports?
 
     enum CodingKeys: String, CodingKey {
         case rtpCapabilities
@@ -825,6 +843,7 @@ struct JoinRoomResponse: Codable {
         case webinarMaxAttendees
         case webinarQaEnabled
         case displayNameSnapshot
+        case transports
     }
 
     init(
@@ -851,8 +870,10 @@ struct JoinRoomResponse: Codable {
         webinarMaxAttendees: Int? = nil,
         webinarQaEnabled: Bool? = nil,
         displayNameSnapshot: [DisplayNameSnapshotUser]? = nil,
-        roomRecoveryPass: String? = nil
+        roomRecoveryPass: String? = nil,
+        transports: JoinTransports? = nil
     ) {
+        self.transports = transports
         self.rtpCapabilities = rtpCapabilities
         self.existingProducers = existingProducers
         self.status = status
@@ -894,6 +915,7 @@ struct JoinRoomResponse: Codable {
         self.activeSpeakerId = try container.decodeIfPresent(String.self, forKey: .activeSpeakerId)
         self.hasActiveSpeakerInfo = container.contains(.activeSpeakerId)
         self.roomRecoveryPass = try? container.decodeIfPresent(String.self, forKey: .roomRecoveryPass)
+        self.transports = try? container.decodeIfPresent(JoinTransports.self, forKey: .transports)
         self.roomId = try container.decodeIfPresent(String.self, forKey: .roomId)
         self.hostUserId = try container.decodeIfPresent(String.self, forKey: .hostUserId)
         self.hostUserIds = try container.decodeIfPresent([String].self, forKey: .hostUserIds)
@@ -920,6 +942,7 @@ struct TransportResponse: Codable {
     let iceParameters: IceParameters
     let iceCandidates: [IceCandidate]
     let dtlsParameters: DtlsParameters
+    var producerIds: ReservedProducerIds? = nil
 }
 
 struct RestartIceResponse: Codable {
@@ -2134,10 +2157,21 @@ struct WebinarQaModerateRequest: Codable {
 struct WaitingRoomStatusNotification: Codable {
     let message: String
     let roomId: String?
+    var hostPresent: Bool? = nil
+    var hostName: String? = nil
+
+    var waitingFor: WaitingFor {
+        WaitingFor(hostPresent: hostPresent ?? true, hostName: NativeDisplayNameNormalizer.publicName(hostName))
+    }
 }
 
 struct JoinDecisionNotification: Codable {
     let roomId: String?
+    var hostName: String? = nil
+
+    var decidedBy: WaitingFor {
+        WaitingFor(hostPresent: true, hostName: NativeDisplayNameNormalizer.publicName(hostName))
+    }
 }
 
 struct RedirectNotification: Codable {

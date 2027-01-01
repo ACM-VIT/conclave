@@ -464,9 +464,12 @@ struct RendererSlotView: View {
             if renderers.usesProbes {
                 probe
             } else {
+                let entry = stage.tileChrome.entry(for: userId)
                 StageLiveVideo(slotId: slotId, userId: userId, isLocal: isLocal, isShare: isShare, videoKey: videoKey,
-                               fit: fit, isMirrored: mirror, avatarSeed: stage.tileChrome.entry(for: userId).model.avatarSeed,
-                               isSpotlight: stage.layout.slots.first { $0.id == slotId }?.role == .spotlightMain)
+                               fit: fit, isMirrored: mirror, avatarSeed: entry.model.avatarSeed,
+                               isSpotlight: stage.kind == .solo
+                                   || stage.layout.slots.first { $0.id == slotId }?.role == .spotlightMain,
+                               picture: isShare ? nil : entry.picture)
             }
         }
         .transaction { transaction in transaction.animation = nil }

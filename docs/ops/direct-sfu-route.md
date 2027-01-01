@@ -4,8 +4,8 @@ Signaling normally goes through Cloudflare. An SFU can also have a second
 address that leads straight to its host. The page then tries the direct address
 first and starts the usual one 250 ms later, and keeps whichever is ready first
 ([ADR 0075](../adr/0075-a-join-starts-before-the-click-and-shows-before-media.md)).
-Nothing changes until both settings below are set. The phone apps always use
-the usual address.
+Nothing changes until both settings below are set. The phone apps do the same,
+and try the direct address again when their network changes.
 
 | Where | Setting | Value |
 | --- | --- | --- |
@@ -172,4 +172,5 @@ them.
 
 Remove `SFU_DIRECT_URLS` from `apps/web/wrangler.jsonc` and deploy the web app.
 New joins use only the usual route from then on. If the direct names break while they are on, a page
-loses 250 ms once and stays on the usual route until its tab closes.
+loses 250 ms once and stays on the usual route until its tab closes. A phone
+loses 250 ms again each time its network changes.

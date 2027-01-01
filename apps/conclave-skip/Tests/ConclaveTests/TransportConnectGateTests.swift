@@ -184,33 +184,5 @@ struct TransportConnectGateTests {
         #expect(try await first.value == 1)
         #expect(log.events == ["t1 held:first", "t1 held:done", "idle"])
     }
-
-    @Test func aBlockedTransportThreadSeesTheConnectOutcome() async {
-        let accepted = TransportConnectAcknowledgement()
-        let rejected = TransportConnectAcknowledgement()
-        let outcomes = await withCheckedContinuation { continuation in
-            DispatchQueue.global(qos: .userInitiated).async {
-                continuation.resume(returning: [accepted.wait(timeout: 60), rejected.wait(timeout: 60)])
-            }
-            Task { @MainActor in
-                accepted.resolve(accepted: true)
-                rejected.resolve(accepted: false)
-                rejected.resolve(accepted: true)
-            }
-        }
-
-        #expect(outcomes == [.accepted, .rejected])
-        #expect(TransportConnectAcknowledgement().wait(timeout: 0.05) == .timedOut)
-    }
-
-    @Test func connectOutcomesAreTakenOncePerTransport() {
-        let outcomes = TransportConnectOutcomes()
-        outcomes.record(.rejected, transportId: "send")
-        outcomes.record(.accepted, transportId: "receive")
-
-        #expect(outcomes.take(transportId: "send") == .rejected)
-        #expect(outcomes.take(transportId: "send") == nil)
-        #expect(outcomes.take(transportId: "receive") == .accepted)
-    }
 }
 #endif

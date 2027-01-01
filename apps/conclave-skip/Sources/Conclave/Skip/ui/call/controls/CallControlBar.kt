@@ -337,8 +337,8 @@ internal fun callControlStateText(control: CallControlUi): String {
 
 @Composable
 private fun callControlState(control: CallControlUi): String = when (control.kind) {
-    CallControlKind.microphone -> conclaveString(if (control.isOn) "ds_state_on" else "ds_state_muted")
-    CallControlKind.camera -> conclaveString(if (control.isOn) "ds_state_on" else "ds_state_off")
+    CallControlKind.microphone -> conclaveString(callMediaState(control, off = "ds_state_muted"))
+    CallControlKind.camera -> conclaveString(callMediaState(control, off = "ds_state_off"))
     CallControlKind.screenShare -> conclaveString(if (control.isOn) "ds_state_sharing" else "ctl_state_not_sharing")
     CallControlKind.hand -> when {
         control.isPending -> conclaveString(if (control.isOn) "ctl_state_lowering" else "ctl_state_raising")
@@ -346,6 +346,12 @@ private fun callControlState(control: CallControlUi): String = when (control.kin
         else -> conclaveString("ds_state_not_raised")
     }
     else -> ""
+}
+
+private fun callMediaState(control: CallControlUi, off: String): String = when {
+    !control.isOn -> off
+    control.isPending -> "stg_state_starting"
+    else -> "ds_state_on"
 }
 
 @Composable

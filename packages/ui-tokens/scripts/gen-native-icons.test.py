@@ -577,7 +577,7 @@ LOGO_FIXTURE = (b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 20">'
                 b'<path d="M0 4H40V20H0Z" fill="#F95F4A"/><path d="M0 0H40V16H0Z" fill="#141416"/></svg>')
 
 
-TWO_COLOUR = ('conclave_wordmark', 'conclave_camera', 'conclave_splash', 'ic_launcher_foreground')
+TWO_COLOUR = ('conclave_wordmark', 'ic_launcher_foreground')
 
 
 class AppModuleDrawables(unittest.TestCase):
@@ -593,10 +593,9 @@ class AppModuleDrawables(unittest.TestCase):
             'conclave_mic_fill1', 'conclave_mic_off_fill1', 'conclave_call_end_fill1',
             'conclave_cancel_presentation_fill1', 'conclave_videocam_fill1',
             'conclave_videocam_off_fill1', 'conclave_ic_stat',
-            'conclave_wordmark', 'conclave_camera', 'conclave_splash',
-            'ic_launcher_foreground', 'ic_launcher_monochrome']))
+            'conclave_wordmark', 'ic_launcher_foreground', 'ic_launcher_monochrome']))
         self.assertEqual(sorted(p.name for p in self.outputs if p.parent == g.DRAWABLES_NIGHT),
-                         ['conclave_camera.xml', 'conclave_splash.xml', 'conclave_wordmark.xml'])
+                         ['conclave_wordmark.xml'])
         for name in names:
             self.assertRegex(name, r'^[a-z][a-z0-9_]*\.xml$')
         for bad in ['MicFill1', 'mic-fill', '1mic', 'mic.fill1', '', 'conclave_Mic']:
@@ -663,44 +662,24 @@ class AppModuleDrawables(unittest.TestCase):
 
     def test_logos_carry_the_approved_artwork_with_dark_letters_on_light_screens_and_cream_on_dark(self):
         for name, folder, ink in [('conclave_wordmark', g.DRAWABLES, '#FF141416'),
-                                  ('conclave_wordmark', g.DRAWABLES_NIGHT, '#FFFEFCD9'),
-                                  ('conclave_camera', g.DRAWABLES, '#FF141416'),
-                                  ('conclave_camera', g.DRAWABLES_NIGHT, '#FFFEFCD9'),
-                                  ('conclave_splash', g.DRAWABLES, '#FF141416'),
-                                  ('conclave_splash', g.DRAWABLES_NIGHT, '#FFFEFCD9')]:
+                                  ('conclave_wordmark', g.DRAWABLES_NIGHT, '#FFFEFCD9')]:
             with self.subTest(name=name, folder=folder.name):
                 xml = self.outputs[folder / (name + '.xml')].decode()
                 self.assertEqual(re.findall(r'android:fillColor="([^"]+)"', xml), ['#FFF95F4A', ink])
                 tone = 'light' if folder == g.DRAWABLES else 'dark'
-                source = 'conclave-%s-%s.svg' % ('camera' if name == 'conclave_splash' else name[9:], tone)
+                source = 'conclave-%s-%s.svg' % (name[9:], tone)
                 svg = (g.ROOT / g.BRAND / source).read_text()
                 self.assertEqual(re.findall(r'android:pathData="([^"]+)"', xml), re.findall(r' d="([^"]+)"', svg))
 
     def test_logos_keep_their_proportions(self):
         for folder in [g.DRAWABLES, g.DRAWABLES_NIGHT]:
-            for name, width in [('conclave_wordmark', 138), ('conclave_camera', 220)]:
+            for name, width in [('conclave_wordmark', 138)]:
                 with self.subTest(name=name, folder=folder.name):
                     xml = self.outputs[folder / (name + '.xml')].decode()
                     self.assertEqual(xml_attr(xml, 'android:width'), f'{width}dp')
                     height = F(xml_attr(xml, 'android:height')[:-2])
                     ratio = F(xml_attr(xml, 'android:viewportHeight')) / F(xml_attr(xml, 'android:viewportWidth'))
                     self.assertLess(abs(height - width * ratio), F(1, 100))
-
-    def test_splash_logo_is_centred_inside_the_circle_android_keeps_visible(self):
-        for folder in [g.DRAWABLES, g.DRAWABLES_NIGHT]:
-            with self.subTest(folder=folder.name):
-                xml = self.outputs[folder / 'conclave_splash.xml'].decode()
-                self.assertEqual((xml_attr(xml, 'android:width'), xml_attr(xml, 'android:height')), ('288dp', '288dp'))
-                side = F(xml_attr(xml, 'android:viewportWidth'))
-                self.assertEqual(side, F(xml_attr(xml, 'android:viewportHeight')))
-                left, top = F(xml_attr(xml, 'android:translateX')), F(xml_attr(xml, 'android:translateY'))
-                width, height = side - 2 * left, side - 2 * top
-                visible_radius = side * F(192, 288) / 2
-                self.assertLessEqual((width / 2) ** 2 + (height / 2) ** 2, visible_radius ** 2)
-                for path in re.findall(r'android:pathData="([^"]+)"', xml):
-                    for (low, high), limit in zip(curve_extent(path), [width, height]):
-                        self.assertGreaterEqual(low, 0)
-                        self.assertLessEqual(high, limit)
 
     def test_logo_sources_are_pinned_strict_and_differ_only_in_letter_colour(self):
         self.assertEqual(g.parse_logo(LOGO_FIXTURE), {
@@ -952,7 +931,7 @@ class DarwinBrandAssets(unittest.TestCase):
         for rel in [g.CALLKIT_ICON / 'CallKitIcon.png', g.CALLKIT_ICON / 'CallKitIcon@2x.png',
                     g.APP_ICON / 'Assets/stray.svg', g.APP_ICON / 'icon.json',
                     g.LOGO_IMAGESETS['wordmark'] / 'ConclaveWordmark.png',
-                    g.LOGO_IMAGESETS['camera'] / 'ConclaveCamera-dark.svg']:
+                    g.LOGO_IMAGESETS['wordmark'] / 'ConclaveWordmark-dark.svg']:
             with self.subTest(rel=str(rel)), tempfile.TemporaryDirectory() as td:
                 root = sandbox(td)
                 (root / rel).write_bytes(b'x')

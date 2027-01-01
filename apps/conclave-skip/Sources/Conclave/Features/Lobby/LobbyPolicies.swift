@@ -46,27 +46,6 @@ enum LobbyIssuePolicy {
     }
 }
 
-enum LobbyPrimaryPolicy {
-
-    static func reason(intent: LobbyIntent, isSignedIn: Bool, guestName: String, isOffline: Bool,
-                       updateRequired: Bool) -> LobbyPrimaryReason {
-        if updateRequired { return .updateRequired }
-        if isOffline { return .offline }
-        if !isSignedIn && DisplayNamePolicy.normalized(guestName).isEmpty {
-            return intent == .newMeeting ? LobbyPrimaryReason.nameMissingStart : LobbyPrimaryReason.nameMissingJoin
-        }
-        return .none
-    }
-
-    static func isEnabled(mode: LobbyMode, reason: LobbyPrimaryReason, isStarting: Bool) -> Bool {
-        mode == .editing && reason == .none && !isStarting
-    }
-
-    static func snapshotValue(_ reason: LobbyPrimaryReason) -> String {
-        reason == .none ? "" : reason.rawValue
-    }
-}
-
 enum LobbyToggleFeedbackPolicy {
 
     static func kind(isOn: Bool, permission: MediaPermissionState, onKind: FeedbackKind, offKind: FeedbackKind,
@@ -97,7 +76,7 @@ enum LobbyPresencePolicy {
 
     static func kind(hasResult: Bool, count: Int?, intent: LobbyIntent, mode: LobbyMode) -> PresenceKind {
         guard showsPresence(intent: intent), mode != .waiting else { return .hidden }
-        guard hasResult else { return .checking }
+        guard hasResult else { return mode == .editing ? PresenceKind.checking : PresenceKind.hidden }
         guard let count else { return .hidden }
         return count > 0 ? PresenceKind.count : PresenceKind.empty
     }

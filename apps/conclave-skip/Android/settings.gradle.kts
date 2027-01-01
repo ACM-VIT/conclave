@@ -35,54 +35,6 @@ pluginManagement {
     val skipstoneSettings = packageRoot
         .resolve(".build/plugins/outputs/conclave-skip/Conclave/destination/skipstone/settings.gradle.kts")
 
-    fun xcodeSkipstoneSettings(): List<File> {
-        val builtProductsBuildDir = System.getenv("BUILT_PRODUCTS_DIR")
-            ?.takeIf { it.isNotBlank() }
-            ?.let(::File)
-            ?.parentFile
-            ?.parentFile
-        val buildDir = System.getenv("BUILD_DIR")
-            ?.takeIf { it.isNotBlank() }
-            ?.let(::File)
-            ?.parentFile
-        val objRoot = System.getenv("OBJROOT")
-            ?.takeIf { it.isNotBlank() }
-            ?.let(::File)
-        val intermediatesDir = listOfNotNull(
-            builtProductsBuildDir?.resolve("Intermediates.noindex"),
-            buildDir?.resolve("Intermediates.noindex"),
-            objRoot
-        ).firstOrNull { it.isDirectory } ?: return emptyList()
-
-        val skipstoneDir = intermediatesDir
-            .resolve("BuildToolPluginIntermediates/conclave-skip.output/Conclave/skipstone")
-        val variantDirs = skipstoneDir.listFiles()
-            ?.filter { it.isDirectory && it.name.startsWith("xcode-") }
-            .orEmpty()
-        return (variantDirs + skipstoneDir).map { it.resolve("settings.gradle.kts") }
-    }
-
-    fun addJitPackRepository(settingsText: String): String {
-        if (!settingsText.contains("https://jitpack.io")) {
-            return settingsText.replace(
-                Regex("""(?m)^    repositories \{\n        mavenCentral\(\)\n        google\(\)\n    \}"""),
-                """
-    repositories {
-        mavenCentral()
-        google()
-        maven(url = "https://jitpack.io") {
-            content {
-                includeGroup("com.github.LottieFiles")
-            }
-        }
-    }
-""".trimIndent()
-            )
-        }
-
-        return settingsText
-    }
-
     fun writeIfChanged(settingsFile: File, settingsText: String) {
         if (settingsText != settingsFile.readText()) {
             settingsFile.setWritable(true)
@@ -90,21 +42,14 @@ pluginManagement {
         }
     }
 
-    fun patchRepositoryOnly(settingsFile: File) {
-        if (settingsFile.isFile) {
-            writeIfChanged(settingsFile, addJitPackRepository(settingsFile.readText()))
-        }
-    }
-
     if (skipstoneSettings.isFile) {
-        val settingsText = addJitPackRepository(skipstoneSettings.readText())
+        val settingsText = skipstoneSettings.readText()
             .replace(Regex("""file\("[^"]*/\.build/index-build/plugins/outputs/[^"]*/([^"/]+)"\)""")) { match ->
                 "file(\"${match.groupValues[1]}\")"
             }
 
         writeIfChanged(skipstoneSettings, settingsText)
     }
-    xcodeSkipstoneSettings().forEach(::patchRepositoryOnly)
 
     val rootLocalProperties = settings.rootDir.resolve("local.properties")
     val skipstoneLocalProperties = settings.rootDir.parentFile
@@ -125,11 +70,6 @@ dependencyResolutionManagement {
     repositories {
         mavenCentral()
         google()
-        maven(url = "https://jitpack.io") {
-            content {
-                includeGroup("com.github.LottieFiles")
-            }
-        }
     }
 }
 

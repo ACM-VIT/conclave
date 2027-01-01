@@ -33,8 +33,6 @@ final class PremeetingPresenter {
     private(set) var lobbyIdentity: LobbyIdentitySnapshot? = nil
     private(set) var lobbyLink: LobbyLinkSnapshot? = nil
     private(set) var lobbyAudio: LobbyAudioSnapshot? = nil
-    private(set) var outcome: OutcomeModel? = nil
-
     private(set) var webinar: WebinarLandingSnapshot? = nil
 
     private(set) var isJoinSheetPresented = false
@@ -86,13 +84,14 @@ final class PremeetingPresenter {
     @ObservationIgnored private var queuedLink = ""
     @ObservationIgnored private var nextPromptId = 1
     @ObservationIgnored private var localNotice: HomeNoticeKind = .none
-    @ObservationIgnored private var dismissedSessionNoticeKey = ""
     @ObservationIgnored private var dismissedOutcomeId = 0
     @ObservationIgnored private var recordedCallSession = 0
     @ObservationIgnored private var recordedRecordId = ""
+    @ObservationIgnored private var signedOutRecords: [RecentMeetingRecord] = []
     @ObservationIgnored private var recordedOutcomeId = 0
     @ObservationIgnored private var sessionRoomId = ""
     @ObservationIgnored private var sessionRoomCallSession = 0
+    @ObservationIgnored private var sessionOwner = ""
     @ObservationIgnored private var lastPreCallWasWaiting = false
     @ObservationIgnored private var rejoinExpiryTask: Task<Void, Never>? = nil
     @ObservationIgnored private var scheduledRejoinKey = ""
@@ -114,7 +113,12 @@ final class PremeetingPresenter {
     @ObservationIgnored private var presenceRoomId = ""
     @ObservationIgnored private var presenceTask: Task<Void, Never>? = nil
     @ObservationIgnored private var collisionTask: Task<Void, Never>? = nil
+    @ObservationIgnored private var checkedRoomId = ""
     @ObservationIgnored private var isStarting = false
+    @ObservationIgnored private var nextMeetingCode = ""
+    @ObservationIgnored private var readyRequest: LobbyJoinRequest? = nil
+    @ObservationIgnored private var nameSettleTask: Task<Void, Never>? = nil
+    @ObservationIgnored var nameSettleMillis = 600.0
     @ObservationIgnored private var previewRequested = false
     @ObservationIgnored private var previewHandedOff = false
     @ObservationIgnored private var presenceFetches = 0
@@ -189,7 +193,7 @@ final class PremeetingPresenter {
 
     var presenceFetchCount: Int { presenceFetches }
     var joinRequestCount: Int { joinRequests }
-    var isStartInFlight: Bool { collisionTask != nil }
+    var isStartInFlight: Bool { isStarting }
     var currentDeviceInputs: LobbyDeviceInputs { device }
 
     var rejoinCommandCount: Int { rejoinCommands }
@@ -238,6 +242,10 @@ final class PremeetingPresenter {
 
         if previous.isSignedIn && !next.isSignedIn {
 
+            signedOutRecords = []
+            if root.root == .call, recordedCallSession == next.callSession, let live = recentRecord(id: recordedRecordId) {
+                signedOutRecords = [live]
+            }
             records = []
             store?.clear()
         }
@@ -249,7 +257,7 @@ final class PremeetingPresenter {
         } else if next.phase == .entering {
             lastPreCallWasWaiting = false
         }
-        if next.phase != previous.phase || next.callSession != previous.callSession {
+        if !isStarting && (next.phase != previous.phase || next.callSession != previous.callSession) {
 
             cancelSlowNotice()
             slowNoticeShown = false
@@ -265,11 +273,10 @@ final class PremeetingPresenter {
             entryOrigin: next.entryOrigin,
             lastPreCallWasWaiting: lastPreCallWasWaiting
         )
-        if decision.showsOutcome && next.outcomeId != 0 && next.outcomeId == dismissedOutcomeId {
+        if decision.lobbyMode == .failed && next.outcomeId != 0 && next.outcomeId == dismissedOutcomeId {
             decision = PremeetingRootDecision.home
         }
         publishRoot(decision)
-        refreshOutcome(next, decision: decision)
         if decision.root == .call && previousRoot.root != .call {
 
             handOffPreview()
@@ -278,10 +285,7 @@ final class PremeetingPresenter {
             lobbyHooks?.resetPreviewLatch?()
         }
 
-        if decision.showsOutcome {
-
-            setPathValue([])
-        } else if previousRoot.root == .call && decision.root == .premeeting {
+        if previousRoot.root == .call && decision.root == .premeeting {
 
             setPathValue([])
         }
@@ -289,12 +293,10 @@ final class PremeetingPresenter {
             pushLobbyIfAbsent(next)
         }
         if let target = awaitingHomeTarget {
-            if decision.showsOutcome {
-                awaitingHomeTarget = nil
-            } else if decision.root == .premeeting && !MeetingRoomSwitchPolicy.isBusy(phase: next.phase, lobby: .none) {
+            if decision.root == .premeeting && !MeetingRoomSwitchPolicy.isBusy(phase: next.phase, lobby: .none) {
 
                 awaitingHomeTarget = nil
-                setPathValue([makeTarget(from: target, intent: .join).route])
+                openPath([makeTarget(from: target, intent: .join).route])
             }
         }
         if !previous.isAppActive && next.isAppActive && visibleLobbyRouteId != 0 {
@@ -312,6 +314,7 @@ final class PremeetingPresenter {
             || previous.notice != next.notice
             || previous.noticeText != next.noticeText
             || previous.callSession != next.callSession
+            || previous.outcomeId != next.outcomeId
             || (!previous.isAppActive && next.isAppActive)
         if homeInputsChanged {
             republishHome()
@@ -338,6 +341,7 @@ final class PremeetingPresenter {
         let landingRouteId = webinarRouteId
         let landingJoinInFlight = landingRouteId != 0 && isWebinarJoinInFlight()
         let landingFailureShowing = landingRouteId != 0 && isWebinarFailureShowing()
+        let lobbyRoute = promotionRoute == nil ? (topLobbyTarget()?.routeId ?? 0) : 0
         var accepted: [PremeetingRoute] = []
         for route in routes {
             if target(forRoute: route.id) != nil {
@@ -347,17 +351,37 @@ final class PremeetingPresenter {
                 accepted.append(prepared.route)
             }
         }
-        setPathValue(accepted)
-        refreshLobby()
+        if lobbyRoute != 0 && !PremeetingPresenter.routesContain(accepted, routeId: lobbyRoute) {
+            if root.lobbyMode == .connecting || root.lobbyMode == .waiting {
+                onCommand?(.leave)
+            } else {
+                settleOutcome()
+            }
+        }
         if landingRouteId != 0 && !PremeetingPresenter.routesContain(accepted, routeId: landingRouteId) {
             if landingJoinInFlight {
 
                 onCommand?(.leave)
             } else if landingFailureShowing {
 
-                onCommand?(.dismissOutcome)
+                settleOutcome()
             }
         }
+        setPathValue(accepted)
+        refreshLobby()
+    }
+
+    private func openPath(_ routes: [PremeetingRoute]) {
+        settleOutcome()
+        setPathValue(routes)
+    }
+
+    private func settleOutcome() {
+        guard inputs.phase == .outcome || root.lobbyMode == .failed else { return }
+        dismissedOutcomeId = inputs.outcomeId
+        publishRoot(PremeetingRootDecision.home)
+        onCommand?(.dismissOutcome)
+        republishHome()
     }
 
     var isSessionBusy: Bool {
@@ -366,10 +390,15 @@ final class PremeetingPresenter {
 
     func newMeeting() {
         guard !blockedByUpdate() else { return }
-        let code = generateRoomCode()
-        openOrQueue(PremeetingRouteTarget(routeId: allocateRouteId(), kind: .lobby, intent: .newMeeting, roomId: code,
-                                           title: code, joinMode: .meeting, meetingInviteCode: nil,
-                                           webinarInviteCode: nil, clientId: nil, allowRoomCreation: true))
+        let code = nextMeetingCode.isEmpty ? generateRoomCode() : nextMeetingCode
+        nextMeetingCode = ""
+        openOrQueue(newMeetingTarget(routeId: allocateRouteId(), code: code))
+    }
+
+    private func newMeetingTarget(routeId: Int, code: String) -> PremeetingRouteTarget {
+        PremeetingRouteTarget(routeId: routeId, kind: .lobby, intent: .newMeeting, roomId: code,
+                              title: code, joinMode: .meeting, meetingInviteCode: nil,
+                              webinarInviteCode: nil, clientId: nil, allowRoomCreation: true)
     }
 
     func openJoinSheet() {
@@ -425,8 +454,8 @@ final class PremeetingPresenter {
 
     func rejoin() {
         guard !blockedByUpdate() else { return }
-        guard let card = home.rejoin else { return }
-        for record in records where record.id == card.recentId {
+        guard let card = home.card, card.kind.canRejoin else { return }
+        for record in cardRecords where record.id == card.recentId {
             let target = targetFromRecord(record, routeId: allocateRouteId(), intent: .rejoin)
             let connects = canRejoin(roomId: record.roomId)
             let queued = isJoinSheetPresented || isAccountSheetPresented
@@ -443,12 +472,14 @@ final class PremeetingPresenter {
     }
 
     func dismissHomeNotice() {
-        if localNotice != .none {
-            localNotice = .none
-        } else if PremeetingRootPolicy.homeNotice(inputs.notice) != .none {
-            dismissedSessionNoticeKey = sessionNoticeKey(inputs)
-            onCommand?(.dismissOutcome)
-        }
+        localNotice = .none
+        republishHome()
+    }
+
+    func dismissHomeCard() {
+        guard let card = home.card, card.kind.canDismiss else { return }
+        dismissedOutcomeId = inputs.outcomeId
+        onCommand?(.dismissOutcome)
         republishHome()
     }
 
@@ -497,7 +528,39 @@ final class PremeetingPresenter {
         setUpdatePrompt(false)
     }
 
+    func pressCardButton() {
+        guard let status = lobbyStatus, status.card.isButtonEnabled else { return }
+        switch status.card.button {
+        case .join, .start, .joinAsSpeaker, .tryAgain, .askAgain:
+            startOrJoin()
+        case .cancel:
+            cancelJoin()
+        case .signIn:
+            openAccount()
+        case .update:
+            openStoreListing()
+        case .openSettings:
+            formIssue = LobbyFormIssue.none
+            refreshLobby()
+            openSystemSettings()
+        case .joining, .starting:
+            break
+        }
+    }
+
     func cancelJoin() {
+        if promotionRoute != nil {
+            cancelPromotion()
+            return
+        }
+        if isStarting {
+            collisionTask?.cancel()
+            collisionTask = nil
+            isStarting = false
+            slowNoticeShown = false
+            refreshLobby()
+            return
+        }
         let onLanding = webinarRouteId != 0
         if onLanding {
             webinarJoinPending = false
@@ -636,6 +699,7 @@ final class PremeetingPresenter {
         let capped = DisplayNamePolicy.capped(name)
         guard capped != guestNameDraft else { return }
         guestNameDraft = capped
+        waitForNameToSettle()
         refreshLobby()
     }
 
@@ -664,7 +728,6 @@ final class PremeetingPresenter {
         }
         if target.intent == .rejoin && canRejoin(roomId: target.roomId) {
 
-            guard !inputs.isNetworkOffline else { return }
             joinRequests += 1
             lobbyHooks?.setEntryAudioOnly?(videoIntent == .audioOnly)
             lobbyHooks?.setRejoinMedia?(inputs.micIntentOn, inputs.cameraIntentOn && videoIntent == .inherit)
@@ -672,21 +735,23 @@ final class PremeetingPresenter {
             refreshLobby()
             return
         }
-        guard primaryReason(for: target) == .none else { return }
-        if target.intent == .newMeeting && lobbyHooks?.fetchPresence != nil {
+        guard !needsName(for: target) else { return }
+        CallEntryTiming.shared.tapped()
+        if target.intent == .newMeeting && lobbyHooks?.fetchPresence != nil && checkedRoomId != target.roomId {
             isStarting = true
-            let routeId = target.routeId
-            collisionTask = Task { @MainActor [weak self] in
-                await self?.runCollisionCheck(routeId: routeId)
-            }
+            checkNewCode(target)
             refreshLobby()
             return
         }
         submitJoin(target)
     }
 
-    func retryJoin() {
-        startOrJoin()
+    private func checkNewCode(_ target: PremeetingRouteTarget) {
+        guard target.intent == .newMeeting, collisionTask == nil, lobbyHooks?.fetchPresence != nil else { return }
+        let routeId = target.routeId
+        collisionTask = Task { @MainActor [weak self] in
+            await self?.runCollisionCheck(routeId: routeId)
+        }
     }
 
     func requestStopAsking() {
@@ -859,47 +924,6 @@ final class PremeetingPresenter {
         setPath([])
     }
 
-    func performOutcomeAction(_ action: OutcomeAction) {
-        switch action {
-        case .backHome, .none:
-            dismissOutcome()
-        case .rejoin, .tryAgain:
-            let room = inputs.rejoinRoomId
-            guard !room.isEmpty else {
-                dismissOutcome()
-                return
-            }
-            guard !blockedByUpdate() else { return }
-            if inputs.outcomeId != 0 {
-                dismissedOutcomeId = inputs.outcomeId
-            }
-            publishOutcome(nil)
-            if root.showsOutcome {
-                publishRoot(PremeetingRootDecision.home)
-            }
-            let target = PremeetingRouteTarget(routeId: allocateRouteId(), kind: .lobby, intent: .rejoin, roomId: room,
-                                               title: room, joinMode: inputs.currentJoinMode, meetingInviteCode: nil,
-                                               webinarInviteCode: nil, clientId: nil, allowRoomCreation: false)
-            targets.append(target)
-            setPathValue([target.route])
-            refreshLobby()
-            sendRejoin()
-        }
-    }
-
-    func dismissOutcome() {
-        if inputs.outcomeId != 0 {
-            dismissedOutcomeId = inputs.outcomeId
-        }
-        publishOutcome(nil)
-        if root.showsOutcome {
-            publishRoot(PremeetingRootDecision.home)
-        }
-        setPathValue([])
-        refreshLobby()
-        onCommand?(.dismissOutcome)
-    }
-
     func handleIncomingURL(_ raw: String) {
         let kind = NativeJoinLinkParser.classify(raw)
         switch kind {
@@ -945,7 +969,7 @@ final class PremeetingPresenter {
             openForLink(parsed)
         case .replaceLobby:
             guard !blockedByUpdate() else { return }
-            setPathValue([makeTarget(from: parsed, intent: .join).route])
+            openPath([makeTarget(from: parsed, intent: .join).route])
             refreshLobby()
         case .prompt:
             let current = busy
@@ -978,7 +1002,7 @@ final class PremeetingPresenter {
             onCommand?(.leave)
         } else {
             awaitingHomeTarget = nil
-            setPathValue([makeTarget(from: target, intent: .join).route])
+            openPath([makeTarget(from: target, intent: .join).route])
             refreshLobby()
         }
     }
@@ -994,9 +1018,6 @@ final class PremeetingPresenter {
     }
 
     private func openOrQueue(_ target: PremeetingRouteTarget) {
-        if root.showsOutcome {
-            dismissOutcome()
-        }
         guard isJoinSheetPresented || isAccountSheetPresented else {
             openFromHome(target)
             return
@@ -1035,7 +1056,7 @@ final class PremeetingPresenter {
         if self.target(forRoute: target.routeId) == nil {
             targets.append(target)
         }
-        setPathValue([target.route])
+        openPath([target.route])
         refreshLobby()
     }
 
@@ -1125,10 +1146,25 @@ final class PremeetingPresenter {
         if next.callSession != sessionRoomCallSession {
             sessionRoomCallSession = next.callSession
             sessionRoomId = ""
+            sessionOwner = ""
+        }
+        if sessionOwner.isEmpty && next.isSignedIn {
+            sessionOwner = next.accountSeed
+        }
+        if isAnotherAccountsSession {
+            signedOutRecords = []
         }
         if !room.isEmpty {
             sessionRoomId = room
         }
+    }
+
+    private var isAnotherAccountsSession: Bool {
+        inputs.isSignedIn && !sessionOwner.isEmpty && sessionOwner != inputs.accountSeed
+    }
+
+    private var cardRecords: [RecentMeetingRecord] {
+        records.isEmpty ? signedOutRecords : records
     }
 
     private func recordRecents(_ next: PremeetingInputs) {
@@ -1152,13 +1188,15 @@ final class PremeetingPresenter {
             records = RecentMeetingsPolicy.upsert(records, RecentMeetingRecord(
                 id: id, roomId: roomId, title: title, joinMode: next.currentJoinMode.rawValue, role: role.rawValue,
                 lastJoinedAtMillis: now, endedAtMillis: 0, end: ""))
+            signedOutRecords = []
             changed = true
         }
         if let kind = next.outcomeKind, next.outcomeId != 0, next.outcomeId != recordedOutcomeId {
             recordedOutcomeId = next.outcomeId
-            let end = PremeetingRootPolicy.recentEnd(kind)
+            let end = PremeetingRootPolicy.recentEnd(kind, entryOrigin: next.entryOrigin)
             if recordedCallSession == next.callSession && !recordedRecordId.isEmpty {
                 records = RecentMeetingsPolicy.end(records, id: recordedRecordId, end: end, atMillis: now)
+                signedOutRecords = RecentMeetingsPolicy.end(signedOutRecords, id: recordedRecordId, end: end, atMillis: now)
                 changed = true
             } else if kind == .denied && !sessionRoomId.isEmpty {
                 let id = RecentMeetingsPolicy.recordId(roomId: sessionRoomId, joinMode: next.currentJoinMode)
@@ -1179,21 +1217,37 @@ final class PremeetingPresenter {
         String(value.callSession) + ":" + value.notice.rawValue + ":" + value.noticeText
     }
 
-    private func currentNoticeKind() -> HomeNoticeKind {
-        if localNotice != .none { return localNotice }
-        guard inputs.phase == .home else { return .none }
-        let kind = PremeetingRootPolicy.homeNotice(inputs.notice)
-        guard kind != .none, sessionNoticeKey(inputs) != dismissedSessionNoticeKey else { return .none }
-        return kind
+    private func currentHomeCard(nowMillis now: Double) -> HomeCard? {
+        if inputs.updateRequired {
+            return HomeCard(kind: .updateNeeded, recentId: "", roomLabel: "", endedAtText: "", minutes: 0)
+        }
+        if inputs.phase == .home || inputs.phase == .outcome, inputs.outcomeId != dismissedOutcomeId, !isAnotherAccountsSession,
+           let kind = PremeetingRootPolicy.homeCard(inputs.outcomeKind, hasBeenAdmittedThisSession: inputs.hasBeenAdmittedThisSession) {
+            let ended = recordedCallSession == inputs.callSession ? recentRecord(id: recordedRecordId) : nil
+            return HomeCard(kind: kind, recentId: ended?.id ?? "", roomLabel: ended?.title ?? sessionRoomId, endedAtText: "",
+                            minutes: ended?.minutes ?? 0)
+        }
+        guard let candidate = RecentMeetingsPolicy.rejoinCandidate(cardRecords, nowMillis: now) else { return nil }
+        return HomeCard(kind: candidate.recentEnd == .connectionLost ? .lostConnection : .left, recentId: candidate.id,
+                        roomLabel: candidate.title,
+                        endedAtText: PremeetingTimeFormatting.clockTime(millis: candidate.endedAtMillis),
+                        minutes: candidate.minutes)
+    }
+
+    private func recentRecord(id: String) -> RecentMeetingRecord? {
+        for record in cardRecords where record.id == id {
+            return record
+        }
+        return nil
     }
 
     private func republishHome() {
         let now = nowMillis()
-        let candidate = RecentMeetingsPolicy.rejoinCandidate(records, nowMillis: now)
+        let card = currentHomeCard(nowMillis: now)
         var rows: [RecentMeetingRow] = []
         for index in 0..<records.count {
             let record = records[index]
-            if let candidate, candidate.id == record.id {
+            if let card, card.recentId == record.id {
                 continue
             }
             rows.append(RecentMeetingRow(
@@ -1207,19 +1261,10 @@ final class PremeetingPresenter {
                 end: record.recentEnd ?? RecentEnd.left
             ))
         }
-        var card: RejoinCard? = nil
-        if let candidate {
-            card = RejoinCard(recentId: candidate.id, title: candidate.title,
-                              endedAtText: PremeetingTimeFormatting.clockTime(millis: candidate.endedAtMillis),
-                              end: candidate.recentEnd ?? RecentEnd.left)
-        }
-        let noticeKind = currentNoticeKind()
-        let noticeText = noticeKind != HomeNoticeKind.none && noticeKind == PremeetingRootPolicy.homeNotice(inputs.notice) ? inputs.noticeText : ""
         let next = HomeSnapshot(
             revision: home.revision,
-            noticeKind: noticeKind,
-            noticeText: noticeText,
-            rejoin: card,
+            noticeKind: localNotice,
+            card: card,
             recents: rows,
             isSignedIn: inputs.isSignedIn,
             accountName: inputs.accountName,
@@ -1228,13 +1273,13 @@ final class PremeetingPresenter {
             storeURL: inputs.storeURL
         )
         if next != home {
-            home = HomeSnapshot(revision: home.revision + 1, noticeKind: next.noticeKind, noticeText: next.noticeText,
-                                rejoin: next.rejoin, recents: next.recents, isSignedIn: next.isSignedIn,
+            home = HomeSnapshot(revision: home.revision + 1, noticeKind: next.noticeKind,
+                                card: next.card, recents: next.recents, isSignedIn: next.isSignedIn,
                                 accountName: next.accountName, accountSeed: next.accountSeed,
                                 updateRequired: next.updateRequired, storeURL: next.storeURL)
             publishCount += 1
         }
-        scheduleRejoinExpiry(candidate)
+        scheduleRejoinExpiry(RecentMeetingsPolicy.rejoinCandidate(cardRecords, nowMillis: now))
     }
 
     private func scheduleRejoinExpiry(_ candidate: RecentMeetingRecord?) {
@@ -1262,17 +1307,33 @@ final class PremeetingPresenter {
         republishHome()
     }
 
-    private func refreshOutcome(_ next: PremeetingInputs, decision: PremeetingRootDecision) {
-        guard decision.showsOutcome, let kind = next.outcomeKind,
-              let variant = PremeetingRootPolicy.outcomeVariant(kind, entryOrigin: next.entryOrigin) else {
-            publishOutcome(nil)
-            return
-        }
+    private func isUnderTheCall(_ target: PremeetingRouteTarget) -> Bool {
+        root.root == .call && target.intent != .promotion
+    }
 
-        let failure = EntryFailurePolicy.issue(category: next.joinFailureCategory, diagnosticCode: next.joinFailureCode,
-                                               serverText: next.outcomeServerText)
-        publishOutcome(OutcomeModelPolicy.model(id: next.outcomeId, variant: variant, hasRejoinContext: !next.rejoinRoomId.isEmpty,
-                                            serverText: next.outcomeServerText, failure: failure))
+    private func cardLeftUnderTheCall(_ target: PremeetingRouteTarget) -> EntryCard? {
+        guard isUnderTheCall(target), let status = lobbyStatus, status.routeId == target.routeId else { return nil }
+        return status.card
+    }
+
+    private func entryCard(for target: PremeetingRouteTarget, mode: LobbyMode, issue: LobbyIssue) -> EntryCard {
+        EntryCardPolicy.card(EntryCardInputs.make(
+            intent: target.intent,
+            mode: mode,
+            issue: issue,
+            serverText: issue == .failedServerText
+                ? MeetingErrorClassifier.cleanServerText(mode == .failed ? inputs.outcomeServerText : inputs.noticeText) : "",
+            roomLabel: target.title.isEmpty ? target.roomId : target.title,
+            needsName: needsName(for: target),
+            needsInviteCode: formIssue.needsInviteCode,
+            isSignedIn: inputs.isSignedIn,
+            isOffline: inputs.isNetworkOffline,
+            isCheckingCode: isStarting,
+            isSlow: slowNoticeShown,
+            isReconnecting: root.showsReconnecting
+                || !inputs.serverRestartText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            waitingFor: inputs.waitingFor
+        ))
     }
 
     private func refreshLobby() {
@@ -1280,6 +1341,7 @@ final class PremeetingPresenter {
         refreshWebinar()
         guard let target = topLobbyTarget() else {
             clearLobby()
+            refreshReadiness()
             return
         }
         if target.routeId != lobbyRouteId {
@@ -1287,59 +1349,18 @@ final class PremeetingPresenter {
         }
         updateFormIssue()
         let mode = root.lobbyMode ?? LobbyMode.editing
-        var issue = LobbyIssue.none
-        var issueServerText = ""
-        if inputs.updateRequired {
-            issue = .updateRequired
-        } else if mode == .failed {
-
-            issue = EntryFailurePolicy.issue(category: inputs.joinFailureCategory, diagnosticCode: inputs.joinFailureCode,
-                                             serverText: inputs.outcomeServerText)
-            if issue == .failedServerText {
-                issueServerText = MeetingErrorClassifier.cleanServerText(inputs.outcomeServerText)
-            }
-        } else if inputs.isNetworkOffline && (mode == .editing || mode == .connecting) {
-
-            issue = .offline
-        } else if mode == .editing && formIssue.issue != .none {
-            issue = formIssue.issue
-            if issue == .failedServerText {
-                issueServerText = MeetingErrorClassifier.cleanServerText(inputs.noticeText)
-            }
-        }
-        var waiting = WaitingKind.standard
-        var waitingText = ""
-        if mode == .waiting {
-
-            waiting = WaitingKindPolicy.classify(waitingMessage: inputs.phase == .waiting ? inputs.noticeText : "",
-                                                 isNetworkOffline: inputs.isNetworkOffline,
-                                                 serverRestartText: inputs.serverRestartText,
-                                                 isReconnecting: root.showsReconnecting)
-            if waiting == .serverRestarting {
-                waitingText = MeetingErrorClassifier.cleanServerText(inputs.serverRestartText)
-            }
-        } else if root.showsReconnecting {
-            waiting = .reconnecting
-        }
         if mode != .waiting {
 
             setStopAsking(false)
         }
         updateSlowNotice(mode: mode, routeId: target.routeId)
-        let reason = primaryReason(for: target)
+        let issue = lobbyIssue(mode: mode)
         publishLobbyStatus(LobbyStatusSnapshot(
             routeId: target.routeId,
             intent: target.intent,
             mode: mode,
             issue: issue,
-            issueServerText: issueServerText,
-            isPrimaryEnabled: (root.root == .premeeting || target.intent == .promotion)
-                && LobbyPrimaryPolicy.isEnabled(mode: mode, reason: reason, isStarting: isStarting),
-            primaryReason: LobbyPrimaryPolicy.snapshotValue(reason),
-            showsSlowNotice: mode == .connecting && slowNoticeShown,
-            waitingKind: waiting,
-            isPrimaryPending: isStarting,
-            waitingText: waitingText
+            card: cardLeftUnderTheCall(target) ?? entryCard(for: target, mode: mode, issue: issue)
         ))
         refreshMediaSnapshot()
         refreshPresenceSnapshot()
@@ -1356,21 +1377,92 @@ final class PremeetingPresenter {
         refreshAudioSnapshot()
         updatePresencePolling()
         updatePreviewDemand()
+        refreshReadiness()
     }
 
-    private func primaryReason(for target: PremeetingRouteTarget) -> LobbyPrimaryReason {
-        let reason = LobbyPrimaryPolicy.reason(intent: target.intent, isSignedIn: inputs.isSignedIn, guestName: guestNameDraft,
-                                               isOffline: inputs.isNetworkOffline, updateRequired: inputs.updateRequired)
-
-        if target.intent == .rejoin && canRejoin(roomId: target.roomId)
-            && (reason == .nameMissingJoin || reason == .nameMissingStart) {
-            return LobbyPrimaryReason.none
+    private func lobbyIssue(mode: LobbyMode) -> LobbyIssue {
+        if inputs.updateRequired { return .updateRequired }
+        switch mode {
+        case .failed:
+            guard let kind = inputs.outcomeKind else { return .failedUnknown }
+            return PremeetingRootPolicy.entryIssue(kind, category: inputs.joinFailureCategory,
+                                                   diagnosticCode: inputs.joinFailureCode, serverText: inputs.outcomeServerText)
+        case .editing:
+            return formIssue.issue
+        case .connecting, .waiting:
+            return .none
         }
+    }
 
-        if target.intent == .promotion && (reason == .nameMissingJoin || reason == .nameMissingStart) {
-            return LobbyPrimaryReason.none
+    func screenTouched() {
+        nameSettleTask?.cancel()
+        nameSettleTask = nil
+        readyRequest = requestAPressWouldSend()
+        guard let readyRequest else { return }
+        lobbyHooks?.getReady?(readyRequest)
+    }
+
+    func networkPathChanged() {
+        guard readyRequest != nil else { return }
+        readyRequest = nil
+        lobbyHooks?.getReady?(nil)
+        refreshReadiness()
+    }
+
+    func refreshReadiness() {
+        guard let getReady = lobbyHooks?.getReady, !isStarting else { return }
+        let next = nameSettleTask == nil ? requestAPressWouldSend() : nil
+        guard next != readyRequest else { return }
+        readyRequest = next
+        getReady(next)
+    }
+
+    private func waitForNameToSettle() {
+        nameSettleTask?.cancel()
+        let delay = UInt64(nameSettleMillis * 1_000_000.0)
+        nameSettleTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: delay)
+            guard !Task.isCancelled, let self else { return }
+            self.nameSettleTask = nil
+            self.refreshReadiness()
         }
-        return reason
+    }
+
+    private func requestAPressWouldSend() -> LobbyJoinRequest? {
+        guard lobbyHooks?.getReady != nil, inputs.isAppActive, !inputs.isNetworkOffline, !inputs.updateRequired,
+              !inputs.isSigningIn, root.root == .premeeting else { return nil }
+        if path.isEmpty {
+            guard inputs.phase == .home || inputs.phase == .outcome else { return nil }
+            if nextMeetingCode.isEmpty { nextMeetingCode = generateRoomCode() }
+            return joinRequest(for: newMeetingTarget(routeId: 0, code: nextMeetingCode),
+                               guestName: DisplayNamePolicy.capped(inputs.accountName))
+        }
+        guard let target = topLobbyTarget() else { return nil }
+        let mode = root.lobbyMode ?? LobbyMode.editing
+        let usesLastCall = target.intent == .rejoin && canRejoin(roomId: target.roomId)
+        guard mode == .editing || mode == .failed, target.intent != .promotion, target.intent != .resume, !usesLastCall,
+              target.joinMode == .meeting else { return nil }
+        return joinRequest(for: target, guestName: guestNameDraft)
+    }
+
+    private func joinRequest(for target: PremeetingRouteTarget, guestName: String) -> LobbyJoinRequest? {
+        LobbyJoinCoordinator.makeRequest(
+            target: target,
+            isSignedIn: inputs.isSignedIn,
+            accountName: inputs.accountName,
+            guestName: guestName,
+            enteredInviteCode: inviteCodeDraft,
+            needsInviteCode: formIssue.needsInviteCode,
+            resolvedClientId: lobbyHooks?.resolvedClientId?() ?? MeetingLinkBuilder.defaultClientId,
+            facing: device.isFrontCamera ? LocalCameraFacing.front : LocalCameraFacing.back,
+            audioOnly: videoIntent == .audioOnly
+        )
+    }
+
+    private func needsName(for target: PremeetingRouteTarget) -> Bool {
+        if inputs.isSignedIn || target.intent == .promotion { return false }
+        if target.intent == .rejoin && canRejoin(roomId: target.roomId) { return false }
+        return DisplayNamePolicy.normalized(guestNameDraft).isEmpty
     }
 
     private func beginLobby(_ target: PremeetingRouteTarget) {
@@ -1388,6 +1480,7 @@ final class PremeetingPresenter {
         presenceCount = nil
         presenceRoomId = ""
         isStarting = false
+        checkNewCode(target)
     }
 
     private func clearLobby() {
@@ -1411,12 +1504,14 @@ final class PremeetingPresenter {
         stopPresencePolling()
         collisionTask?.cancel()
         collisionTask = nil
+        nameSettleTask?.cancel()
+        nameSettleTask = nil
         cancelSlowNotice()
         slowNoticeShown = false
     }
 
     private func updateSlowNotice(mode: LobbyMode, routeId: Int) {
-        let runs = EntrySlowNoticePolicy.runs(mode: mode,
+        let runs = EntrySlowNoticePolicy.runs(isJoining: mode == .connecting || isStarting,
                                               isLobbyVisible: visibleLobbyRouteId == routeId && root.root == .premeeting,
                                               alreadyShown: slowNoticeShown)
         guard runs else {
@@ -1434,9 +1529,8 @@ final class PremeetingPresenter {
 
     private func slowNoticeFired(routeId: Int) {
         slowNoticeTask = nil
-        guard lobbyRouteId == routeId, let status = lobbyStatus, status.mode == .connecting else { return }
+        guard lobbyRouteId == routeId, let status = lobbyStatus, status.mode == .connecting || isStarting else { return }
         slowNoticeShown = true
-        advanceFeedback(.stillConnecting)
         refreshLobby()
     }
 
@@ -1479,7 +1573,9 @@ final class PremeetingPresenter {
 
     private func refreshPresenceSnapshot() {
         guard lobbyRouteId != 0, let target = self.target(forRoute: lobbyRouteId) else { return }
-        let mode = root.lobbyMode ?? LobbyMode.editing
+        if isUnderTheCall(target) && lobbyPresence?.routeId == lobbyRouteId { return }
+        var mode = root.lobbyMode ?? LobbyMode.editing
+        if mode == .connecting && inputs.waitingFor != nil { mode = .waiting }
         let kind = LobbyPresencePolicy.kind(hasResult: presenceHasResult, count: presenceCount, intent: target.intent,
                                             mode: mode)
         publishLobbyPresence(LobbyPresenceSnapshot(routeId: lobbyRouteId, kind: kind,
@@ -1593,6 +1689,7 @@ final class PremeetingPresenter {
             if Task.isCancelled { return }
             if count == nil || count == 0 {
                 available = true
+                checkedRoomId = target.roomId
                 break
             }
             guard LobbyCollisionPolicy.shouldRegenerate(count: count, attempt: attempt) else { break }
@@ -1601,18 +1698,22 @@ final class PremeetingPresenter {
         }
         if Task.isCancelled { return }
         collisionTask = nil
-        isStarting = false
+        guard isStarting else { return }
         guard let target = self.target(forRoute: routeId), topLobbyTarget()?.routeId == routeId else {
+            isStarting = false
             refreshLobby()
             return
         }
         guard available else {
+            isStarting = false
             formIssue = LobbyFormIssue(issue: .failedServerBusy, needsInviteCode: formIssue.needsInviteCode,
                                        inviteCodeInvalid: false)
             refreshLobby()
             return
         }
         submitJoin(target)
+        isStarting = false
+        refreshLobby()
     }
 
     private func replaceTargetRoom(routeId: Int, roomId: String) {
@@ -1634,18 +1735,7 @@ final class PremeetingPresenter {
     }
 
     private func submitJoin(_ target: PremeetingRouteTarget) {
-        let request = LobbyJoinCoordinator.makeRequest(
-            target: target,
-            isSignedIn: inputs.isSignedIn,
-            accountName: inputs.accountName,
-            guestName: guestNameDraft,
-            enteredInviteCode: inviteCodeDraft,
-            needsInviteCode: formIssue.needsInviteCode,
-            resolvedClientId: lobbyHooks?.resolvedClientId?() ?? MeetingLinkBuilder.defaultClientId,
-            facing: device.isFrontCamera ? LocalCameraFacing.front : LocalCameraFacing.back,
-            audioOnly: videoIntent == .audioOnly
-        )
-        guard let request else {
+        guard let request = joinRequest(for: target, guestName: guestNameDraft) else {
             refreshLobby()
             return
         }
@@ -1696,7 +1786,7 @@ final class PremeetingPresenter {
             routeId: target.routeId,
             slug: target.roomId,
             status: status,
-            tag: WebinarLandingPolicy.tag(status: status, answer: answer, nowMillis: now),
+            card: WebinarLandingPolicy.card(status: status, answer: answer, failure: failure, nowMillis: now),
             title: answer?.title ?? "",
             hostName: answer?.hostName ?? "",
             startsAtMillis: answer?.startsAtMillis ?? 0.0,
@@ -1707,7 +1797,6 @@ final class PremeetingPresenter {
             needsInviteCode: needsInviteCode,
             inviteCodeInvalid: webinarInviteInvalid,
             isPrimaryEnabled: primaryEnabled,
-            action: WebinarLandingPolicy.action(status),
             failure: failure,
             link: WebinarLandingPolicy.shareLink(slug: target.roomId, serverLink: answer?.link ?? "")
         ))
@@ -1760,7 +1849,7 @@ final class PremeetingPresenter {
     }
 
     private func isWebinarFailureShowing() -> Bool {
-        webinarAttempted && !webinarJoinPending && inputs.phase == .outcome && inputs.outcomeKind == .joinFailed
+        webinarAttempted && !webinarJoinPending && root.lobbyMode == .failed
     }
 
     private func updateWebinarFormIssue() {
@@ -2008,12 +2097,6 @@ final class PremeetingPresenter {
     private func publishRoot(_ value: PremeetingRootDecision) {
         guard value != root else { return }
         root = value
-        publishCount += 1
-    }
-
-    private func publishOutcome(_ value: OutcomeModel?) {
-        guard value != outcome else { return }
-        outcome = value
         publishCount += 1
     }
 

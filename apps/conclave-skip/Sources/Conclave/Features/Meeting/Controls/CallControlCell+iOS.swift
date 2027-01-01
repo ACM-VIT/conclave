@@ -284,6 +284,8 @@ enum CallControlsCopy {
 
     static func state(_ model: CallControlModel) -> String {
         switch model.kind {
+        case .microphone where model.isOn && model.isPending, .camera where model.isOn && model.isPending:
+            return ConclaveStrings.text("Starting")
         case .microphone: return model.isOn ? ConclaveStrings.text("On") : ConclaveStrings.text("Muted")
         case .camera: return model.isOn ? ConclaveStrings.text("On") : ConclaveStrings.text("Off")
         case .screenShare: return model.isOn ? ConclaveStrings.text("Sharing") : ConclaveStrings.text("Not sharing")

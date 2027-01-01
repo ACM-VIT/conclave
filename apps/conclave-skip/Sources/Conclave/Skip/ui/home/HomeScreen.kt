@@ -1,5 +1,6 @@
 package conclave.module
 
+import android.content.Context
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -36,13 +37,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -50,20 +49,20 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
@@ -81,12 +80,14 @@ internal fun HomeScreen(premeeting: PremeetingPresenter, modifier: Modifier = Mo
     LaunchedEffect(shortcutEntries) {
         withContext(Dispatchers.IO) { RecentShortcuts.publish(appContext, shortcutEntries) }
     }
-    var noticeHeightPx by remember { mutableIntStateOf(0) }
-    val card = home.rejoin
+    val card = home.card
     Scaffold(
         modifier = modifier.fillMaxSize(),
         topBar = { HomeTopBar(home) { premeeting.openAccount() } },
-        bottomBar = { HomeActionDock(onNewMeeting = { premeeting.newMeeting() }, onJoin = { premeeting.openJoinSheet() }) },
+        bottomBar = {
+            HomeActionDock(needsUpdate = home.updateRequired, onUpdate = { premeeting.openStoreListing() },
+                onNewMeeting = { premeeting.newMeeting() }, onJoin = { premeeting.openJoinSheet() })
+        },
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
     ) { padding ->
@@ -96,19 +97,19 @@ internal fun HomeScreen(premeeting: PremeetingPresenter, modifier: Modifier = Mo
                 horizontalAlignment = Alignment.CenterHorizontally,
                 contentPadding = PaddingValues(bottom = 20.dp),
             ) {
-                item("notices") {
-                    Column(Modifier.homeColumn().onSizeChanged { noticeHeightPx = it.height }) {
-                        if (home.updateRequired) {
-                            HomeUpdateBanner { premeeting.openStoreListing() }
-                        }
-                        if (home.noticeKind != HomeNoticeKind.none) {
+                if (home.noticeKind != HomeNoticeKind.none) {
+                    item("notice") {
+                        Box(Modifier.homeColumn()) {
                             HomeNoticeBanner(home.noticeKind, onDismiss = { premeeting.dismissHomeNotice() },
                                 onSignIn = { premeeting.openAccount() })
                         }
                     }
                 }
                 if (card != null) {
-                    item("rejoin") { RejoinCardItem(card, Modifier.homeColumn().padding(top = 20.dp)) { premeeting.rejoin() } }
+                    item("card") {
+                        HomeCardItem(card, onRejoin = { premeeting.rejoin() }, onDismiss = { premeeting.dismissHomeCard() },
+                            modifier = Modifier.homeColumn().padding(top = 20.dp))
+                    }
                 }
                 if (rows.isNotEmpty()) {
                     item("recent_header") {
@@ -120,15 +121,13 @@ internal fun HomeScreen(premeeting: PremeetingPresenter, modifier: Modifier = Mo
                             row = row,
                             isFirst = index == 0,
                             isLast = index == rows.lastIndex,
+                            canJoin = !home.updateRequired,
                             onOpen = { premeeting.openRecent(id = row.id) },
                             onRemove = { premeeting.removeRecent(id = row.id) },
                             modifier = Modifier.animateItem().homeColumn(),
                         )
                     }
                 }
-            }
-            if (rows.isEmpty() && card == null) {
-                HomeEmptyMark(with(LocalDensity.current) { noticeHeightPx.toDp() })
             }
         }
     }
@@ -166,63 +165,37 @@ private fun HomeAccountButton(name: String, seed: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun HomeActionDock(onNewMeeting: () -> Unit, onJoin: () -> Unit) {
+private fun HomeActionDock(needsUpdate: Boolean, onUpdate: () -> Unit, onNewMeeting: () -> Unit, onJoin: () -> Unit) {
     BoxWithConstraints(
         Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)),
         contentAlignment = Alignment.TopCenter,
     ) {
-        val newMeeting: @Composable (Modifier) -> Unit = { slot ->
-            ConclaveButton(conclaveString("pm_new_meeting"), ConclaveButtonRole.Primary, "home.newMeeting", onNewMeeting, slot,
-                icon = ConclaveIcons.AddFill0)
+        val main: @Composable (Modifier) -> Unit = { slot ->
+            if (needsUpdate) {
+                ConclaveButton(conclaveString("pm_update_title"), ConclaveButtonRole.Primary, "home.update.action", onUpdate, slot)
+            } else {
+                ConclaveButton(conclaveString("pm_new_meeting"), ConclaveButtonRole.Primary, "home.newMeeting", onNewMeeting, slot,
+                    icon = ConclaveIcons.AddFill0)
+            }
         }
         val join: @Composable (Modifier) -> Unit = { slot ->
             ConclaveButton(conclaveString("pm_join_with_code"), ConclaveButtonRole.Tonal, "home.join", onJoin, slot,
-                icon = ConclaveIcons.KeyboardFill0)
+                enabled = !needsUpdate, icon = ConclaveIcons.KeyboardFill0)
         }
         val dock = Modifier.homeColumn().padding(top = 12.dp, bottom = 12.dp)
         if (PremeetingLayoutPolicy.pairsHomeActions(width = maxWidth.value.toDouble())) {
             Row(dock.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                newMeeting(Modifier.weight(1f).fillMaxHeight())
+                main(Modifier.weight(1f).fillMaxHeight())
                 join(Modifier.weight(1f).fillMaxHeight())
             }
         } else {
             Column(dock, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                newMeeting(Modifier)
+                main(Modifier)
                 join(Modifier)
             }
         }
     }
-}
-
-@Composable
-private fun HomeEmptyMark(noticeHeight: Dp) {
-    val label = conclaveString("pm_empty_title")
-    BoxWithConstraints(
-        Modifier.fillMaxSize().padding(horizontal = ConclaveBrandMetrics.margin, vertical = 12.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        val width = min(min(ConclaveBrandMetrics.cameraWidth, maxWidth), maxHeight / HOME_MARK_RATIO)
-        val fits = PremeetingLayoutPolicy.emptyMarkFits(availableHeight = maxHeight.value.toDouble(),
-            noticeHeight = noticeHeight.value.toDouble(), markHeight = (width * HOME_MARK_RATIO).value.toDouble())
-        ConclaveCameraMark(
-            Modifier.width(width).alpha(if (fits) 1f else 0f).testTag("home.empty").semantics { contentDescription = label },
-        )
-    }
-}
-
-private const val HOME_MARK_RATIO = 0.647f
-
-@Composable
-private fun HomeUpdateBanner(onOpen: () -> Unit) {
-    ConclaveBanner(
-        kind = ConclaveBannerKind.Info,
-        text = conclaveString("pm_update_body"),
-        identifier = "home.update",
-        inCall = false,
-        modifier = Modifier.padding(top = 12.dp),
-        actions = listOf(ConclaveBannerAction(conclaveString("pm_update_action"), "home.update.action", onClick = onOpen)),
-    )
 }
 
 @Composable
@@ -245,8 +218,6 @@ private fun HomeNoticeBanner(kind: HomeNoticeKind, onDismiss: () -> Unit, onSign
 
 @Composable
 internal fun homeNoticeText(kind: HomeNoticeKind): String = when (kind) {
-    HomeNoticeKind.endedByHost -> conclaveString("pm_notice_ended_by_host")
-    HomeNoticeKind.roomClosed -> conclaveString("pm_notice_room_closed")
     HomeNoticeKind.invalidLink -> conclaveString("pm_notice_invalid_link")
     HomeNoticeKind.sessionExpired -> conclaveString("pm_notice_session_expired")
     HomeNoticeKind.movedToAudience -> conclaveString("pm_notice_moved_to_audience")
@@ -254,37 +225,73 @@ internal fun homeNoticeText(kind: HomeNoticeKind): String = when (kind) {
 }
 
 @Composable
-private fun RejoinCardItem(card: RejoinCard, modifier: Modifier = Modifier, onRejoin: () -> Unit) {
+internal fun HomeCardItem(card: HomeCard, onRejoin: () -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
-    val subtitle = if (card.end == RecentEnd.connectionLost) {
-        conclaveString("pm_connection_lost_at", card.endedAtText)
-    } else {
-        conclaveString("pm_left_at", card.endedAtText)
-    }
-    val rejoinLabel = conclaveString("pm_rejoin_named", card.title)
-    val stacked = LocalDensity.current.fontScale > HOME_STACKED_FONT_SCALE
+    val context = LocalContext.current
+    val title = HomeCardCopy.title(context, card)
+    val detail = HomeCardCopy.detail(context, card)
+    val stacked = card.kind.canRejoin && LocalDensity.current.fontScale > HOME_STACKED_FONT_SCALE
     val words: @Composable (Modifier) -> Unit = { slot ->
-        Column(slot, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(card.title, style = homeRowTitleStyle(), maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(subtitle, style = homeRowDetailStyle(), color = scheme.onSurfaceVariant)
+        Column(
+            slot.semantics(mergeDescendants = true) { if (card.kind != HomeCardKind.left) liveRegion = LiveRegionMode.Polite },
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(title, style = homeRowTitleStyle(), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (detail.isNotEmpty()) Text(detail, style = homeRowDetailStyle(), color = scheme.onSurfaceVariant)
         }
     }
-    val rejoin: @Composable () -> Unit = {
-        ConclaveBrandButton(conclaveString("pm_rejoin"), isMain = false, identifier = "home.rejoin", onClick = onRejoin,
-            modifier = Modifier.semantics { contentDescription = rejoinLabel }, compact = true)
+    val action: @Composable () -> Unit = {
+        if (card.kind.canRejoin) {
+            val rejoinLabel = conclaveString("pm_rejoin_named", card.roomLabel)
+            ConclaveBrandButton(conclaveString("pm_rejoin"), isMain = false, identifier = "home.rejoin", onClick = onRejoin,
+                modifier = Modifier.semantics { contentDescription = rejoinLabel }, compact = true)
+        } else if (card.kind.canDismiss) {
+            ConclaveIconButton(conclaveString("ds_dismiss"), ConclaveIcons.CloseFill0, "home.card.dismiss", onClick = onDismiss,
+                modifier = Modifier.offset(x = 12.dp), tint = scheme.onSurfaceVariant)
+        }
     }
-    ConclaveCard(modifier.testTag("home.rejoin.card")) {
+    ConclaveCard(modifier.testTag("home.card." + card.kind.rawValue)) {
         if (stacked) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 words(Modifier)
-                rejoin()
+                action()
             }
         } else {
-            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 80.dp).padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 words(Modifier.weight(1f))
-                rejoin()
+                action()
             }
         }
+    }
+}
+
+internal object HomeCardCopy {
+    fun title(context: Context, card: HomeCard): String = when (card.kind) {
+        HomeCardKind.left -> card.roomLabel
+        HomeCardKind.lostConnection -> conclaveStringOf(context, "pm_home_lost_connection")
+        HomeCardKind.endedByHost -> conclaveStringOf(context, "pm_home_ended_by_host")
+        HomeCardKind.closed -> conclaveStringOf(context, "pm_card_meeting_ended")
+        HomeCardKind.removed -> conclaveStringOf(context, "pm_home_removed")
+        HomeCardKind.updateNeeded -> conclaveStringOf(context, "pm_card_update_needed")
+    }
+
+    fun detail(context: Context, card: HomeCard): String = when (card.kind) {
+        HomeCardKind.left -> conclaveStringOf(context, "pm_left_at", card.endedAtText)
+        HomeCardKind.lostConnection, HomeCardKind.removed -> card.roomLabel
+        HomeCardKind.endedByHost, HomeCardKind.closed ->
+            listOf(card.roomLabel, length(context, card.minutes)).filter { it.isNotEmpty() }.joinToString(", ")
+        HomeCardKind.updateNeeded -> conclaveStringOf(context, "pm_card_version_too_old")
+    }
+
+    private fun length(context: Context, minutes: Int): String = when {
+        minutes <= 0 -> ""
+        minutes < 60 -> conclaveStringOf(context, "pm_length_minutes", minutes)
+        minutes % 60 == 0 -> conclaveStringOf(context, "pm_length_hours", minutes / 60)
+        else -> conclaveStringOf(context, "pm_length_hours_minutes", minutes / 60, minutes % 60)
     }
 }
 
@@ -322,7 +329,8 @@ private fun Modifier.homeRowSurface(isFirst: Boolean, isLast: Boolean, fill: Col
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun RecentRowItem(
-    row: HomeRecentUi, isFirst: Boolean, isLast: Boolean, onOpen: () -> Unit, onRemove: () -> Unit, modifier: Modifier = Modifier,
+    row: HomeRecentUi, isFirst: Boolean, isLast: Boolean, canJoin: Boolean, onOpen: () -> Unit, onRemove: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val haptics = rememberConclaveHaptics()
     var menuOpen by remember { mutableStateOf(false) }
@@ -347,11 +355,11 @@ private fun RecentRowItem(
         Unit
     }
     val share = { NativeMeetingShare.shareMeetingLink(link = link, subject = shareSubject, text = shareText, title = row.title); Unit }
-    val sections = remember(joinTitle, copyTitle, shareTitle, removeTitle) {
+    val sections = remember(joinTitle, copyTitle, shareTitle, removeTitle, canJoin) {
         listOf(
             MenuSectionModel(id = "open", items = skip.lib.Array(listOf(
                 MenuItemModel(id = "join", title = joinTitle, concept = "", role = MenuItemRole.normal, isOn = false,
-                    isEnabled = true, disabledReason = ""),
+                    isEnabled = canJoin, disabledReason = ""),
                 MenuItemModel(id = "copy", title = copyTitle, concept = "", role = MenuItemRole.normal, isOn = false,
                     isEnabled = true, disabledReason = ""),
                 MenuItemModel(id = "share", title = shareTitle, concept = "", role = MenuItemRole.normal, isOn = false,
@@ -365,7 +373,8 @@ private fun RecentRowItem(
     }
     val stacked = LocalDensity.current.fontScale > HOME_STACKED_FONT_SCALE
     val joinText: @Composable () -> Unit = {
-        Text(joinTitle, style = homeRowDetailStyle().copy(fontSize = 15.sp), fontWeight = FontWeight.SemiBold, color = scheme.primary,
+        Text(joinTitle, style = homeRowDetailStyle().copy(fontSize = 15.sp), fontWeight = FontWeight.SemiBold,
+            color = if (canJoin) scheme.primary else scheme.onSurfaceVariant,
             maxLines = 1, modifier = Modifier.clearAndSetSemantics { })
     }
     Row(
@@ -373,6 +382,7 @@ private fun RecentRowItem(
             .homeRowSurface(isFirst, isLast, scheme.surfaceContainerLow, scheme.outlineVariant)
             .testTag("home.recent." + row.id)
             .combinedClickable(
+                enabled = canJoin,
                 onClick = onOpen,
                 onLongClick = {
                     haptics.gesture(FeedbackKind.longPress)
@@ -382,8 +392,8 @@ private fun RecentRowItem(
                 hapticFeedbackEnabled = false,
             )
             .semantics {
-                customActions = listOf(
-                    CustomAccessibilityAction(joinTitle) { onOpen(); true },
+                customActions = listOfNotNull(
+                    if (canJoin) CustomAccessibilityAction(joinTitle) { onOpen(); true } else null,
                     CustomAccessibilityAction(copyTitle) { copy(); true },
                     CustomAccessibilityAction(shareTitle) { share(); true },
                     CustomAccessibilityAction(removeTitle) { onRemove(); true },

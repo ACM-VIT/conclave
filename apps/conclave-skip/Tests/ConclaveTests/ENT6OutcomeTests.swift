@@ -51,72 +51,93 @@ struct ENT6OutcomeTests {
         #expect(!RejoinContextPolicy.matches(rejoinRoomId: "lily-zoro-iris", roomId: "rose-sora-luffy"))
     }
 
-    @Test func theOutcomeModelOffersRejoinOnlyWithAContext() {
-        let lost = OutcomeModelPolicy.model(id: 1, variant: .connectionLost, hasRejoinContext: true, serverText: "", failure: .none)
-        #expect(lost.primary == .rejoin && lost.secondary == .backHome)
-        let lostBare = OutcomeModelPolicy.model(id: 1, variant: .connectionLost, hasRejoinContext: false, serverText: "", failure: .none)
-        #expect(lostBare.primary == .backHome && lostBare.secondary == OutcomeAction.none, "one coral: Back to Home alone")
-        let disconnected = OutcomeModelPolicy.model(id: 2, variant: .serverDisconnected, hasRejoinContext: true, serverText: "", failure: .none)
-        #expect(disconnected.primary == .rejoin && disconnected.secondary == .backHome)
-        let failed = OutcomeModelPolicy.model(id: 3, variant: .rejoinFailed, hasRejoinContext: true, serverText: "", failure: .failedNetwork)
-        #expect(failed.primary == .tryAgain && failed.secondary == .backHome && failed.failure == .failedNetwork)
-        for variant in [OutcomeVariant.removed, .denied] {
-            let model = OutcomeModelPolicy.model(id: 4, variant: variant, hasRejoinContext: true, serverText: "", failure: .none)
-            #expect(model.primary == .backHome && model.secondary == OutcomeAction.none, "\(variant)")
-        }
-        #expect(OutcomeModelPolicy.rejoins(.rejoin) && OutcomeModelPolicy.rejoins(.tryAgain) && !OutcomeModelPolicy.rejoins(.backHome))
-    }
-
-    @Test func theSecondParagraphIsOnlyAHostReasonOrACleanServerSentence() {
-        #expect(OutcomeModelPolicy.serverDetail(variant: .removed, serverText: "Please rejoin from a laptop.", failure: .none)
-                == "Please rejoin from a laptop.")
-        #expect(OutcomeModelPolicy.serverDetail(variant: .removed, serverText: OutcomeModelPolicy.removedFallbackText, failure: .none) == "",
-                "the legacy fallback is not a host reason")
-        #expect(OutcomeModelPolicy.serverDetail(variant: .denied, serverText: "The host has denied your request to join.", failure: .none) == "")
-        #expect(OutcomeModelPolicy.serverDetail(variant: .connectionLost, serverText: "Couldn't reconnect", failure: .none) == "")
-        #expect(OutcomeModelPolicy.serverDetail(variant: .rejoinFailed, serverText: "Webinar is full.", failure: .failedServerText) == "Webinar is full.")
-        #expect(OutcomeModelPolicy.serverDetail(variant: .rejoinFailed, serverText: "Webinar is full.", failure: .failedNetwork) == "")
-        #expect(OutcomeModelPolicy.serverDetail(variant: .removed, serverText: "xhr poll error", failure: .none) == "", "noise is never shown")
-    }
-
-    @Test func outcomesMapToTheScreenOrAHomeNotice() {
-        for kind in [MeetingTerminalOutcomeKind.denied, .removed, .connectionLost, .serverDisconnected] {
+    @Test func everyEndOfACallLandsOnHomeWithItsCard() {
+        let cards: [(MeetingTerminalOutcomeKind, MeetingEntryOrigin, HomeCardKind)] = [
+            (.left, .initial, .left), (.connectionLost, .initial, .lostConnection), (.serverDisconnected, .initial, .lostConnection),
+            (.joinFailed, .recovery, .lostConnection), (.removed, .initial, .removed), (.endedByHost, .initial, .endedByHost),
+            (.roomClosed, .initial, .closed)
+        ]
+        for (kind, origin, card) in cards {
             let presenter = presenter()
             presenter.apply(inCall())
-            presenter.apply(outcome(kind))
-            #expect(presenter.root.showsOutcome, "\(kind)")
-            #expect(presenter.outcome != nil && presenter.path.isEmpty, "\(kind)")
+            presenter.apply(outcome(kind, origin: origin))
+            #expect(presenter.root == PremeetingRootDecision.home, "\(kind)")
+            #expect(presenter.path.isEmpty, "\(kind)")
+            #expect(presenter.home.card?.kind == card, "\(kind)")
+            #expect(presenter.home.card?.roomLabel == Self.room, "\(kind)")
+            #expect(!presenter.home.recents.contains { $0.roomId == Self.room }, "\(kind): the card is not listed twice")
         }
-
-        let rejoinFailed = presenter()
-        rejoinFailed.apply(inCall())
-        rejoinFailed.apply(outcome(.joinFailed, origin: .recovery))
-        #expect(rejoinFailed.outcome?.variant == .rejoinFailed)
-        for kind in [MeetingTerminalOutcomeKind.left, .endedByYou, .endedByHost, .roomClosed] {
-            let presenter = presenter()
-            presenter.apply(inCall())
-            presenter.apply(PremeetingInputs.make(callSession: 1, phase: .home, notice: PremeetingRootPolicyHelpers.notice(for: kind),
-                                                  outcomeId: 5, outcomeKind: kind, roomLabel: Self.room,
-                                                  hasBeenAdmittedThisSession: true, currentRoomId: Self.room))
-            #expect(presenter.outcome == nil && !presenter.root.showsOutcome, "\(kind): no outcome screen")
-        }
-        let closed = presenter()
-        closed.apply(inCall())
-        closed.apply(PremeetingInputs.make(callSession: 1, phase: .home, notice: .roomClosed, outcomeId: 6, outcomeKind: .roomClosed,
-                                           roomLabel: Self.room, hasBeenAdmittedThisSession: true, currentRoomId: Self.room))
-        #expect(closed.home.noticeKind == .roomClosed)
+        let ownEnd = presenter()
+        ownEnd.apply(inCall())
+        ownEnd.apply(outcome(.endedByYou))
+        #expect(ownEnd.home.card == nil && ownEnd.home.recents.first?.roomId == Self.room, "you ended it yourself, nothing to say")
     }
 
-    @Test func rejoinOnTheOutcomeScreenOpensTheRejoinLobbyAndAsksOnce() {
+    @Test func aCardOffersRejoinOrACloseButtonNeverBoth() {
+        let rejoins: Set<HomeCardKind> = [.left, .lostConnection]
+        let closes: Set<HomeCardKind> = [.endedByHost, .closed, .removed]
+        for kind in HomeCardKind.allCases {
+            #expect(kind.canRejoin == rejoins.contains(kind), "\(kind)")
+            #expect(kind.canDismiss == closes.contains(kind), "\(kind)")
+        }
+    }
+
+    @Test func theEndedCardSaysHowLongTheCallWasAndLeavesWhenClosed() {
+        let recorder = Recorder()
+        let presenter = presenter(recorder: recorder)
+        var now = Self.now
+        presenter.nowMillis = { now }
+        presenter.apply(inCall())
+        now += 32.0 * 60_000.0
+        presenter.apply(outcome(.endedByHost))
+        #expect(presenter.home.card?.minutes == 32)
+        presenter.dismissHomeCard()
+        #expect(recorder.commands == [.dismissOutcome])
+        #expect(presenter.home.card == nil)
+        #expect(presenter.home.recents.first?.roomId == Self.room)
+        presenter.apply(outcome(.endedByHost).withIdentity(isSignedIn: false, accountName: "x", accountSeed: ""))
+        #expect(presenter.home.card == nil, "a closed card does not come back")
+    }
+
+    @Test func aRejoinCardIsNotClosedByMistake() {
+        let recorder = Recorder()
+        let presenter = presenter(recorder: recorder)
+        presenter.apply(inCall())
+        presenter.apply(outcome(.left))
+        presenter.dismissHomeCard()
+        #expect(presenter.home.card?.kind == .left)
+        #expect(recorder.commands.isEmpty)
+    }
+
+    @Test func anEndBeforeTheCallStaysOnTheJoinCard() {
+        let rows: [(MeetingTerminalOutcomeKind, EntryCardTitle, EntryCardDetail, EntryCardButton)] = [
+            (.denied, .notLetIn, .declined, .askAgain), (.removed, .notLetIn, .declined, .askAgain),
+            (.connectionLost, .couldNotJoin, .checkConnection, .tryAgain),
+            (.serverDisconnected, .couldNotJoin, .checkConnection, .tryAgain),
+            (.endedByHost, .couldNotJoin, .meetingEnded, .tryAgain), (.roomClosed, .couldNotJoin, .meetingEnded, .tryAgain)
+        ]
+        for (kind, title, detail, button) in rows {
+            let presenter = presenter()
+            presenter.apply(PremeetingInputs.make(callSession: 1, phase: .waiting, roomLabel: Self.room, currentRoomId: Self.room,
+                                                  accountName: "Avery"))
+            let routeId = presenter.path.last?.id
+            presenter.apply(PremeetingInputs.make(callSession: 1, phase: .outcome, outcomeId: 7, outcomeKind: kind,
+                                                  roomLabel: Self.room, currentRoomId: Self.room, accountName: "Avery"))
+            #expect(presenter.path.last?.id == routeId, "\(kind): the same page")
+            #expect(presenter.lobbyStatus?.card.title == title && presenter.lobbyStatus?.card.detail == detail, "\(kind)")
+            #expect(presenter.lobbyStatus?.card.button == button, "\(kind)")
+            #expect(presenter.home.card == nil, "\(kind)")
+        }
+    }
+
+    @Test func rejoinOnTheLostConnectionCardOpensTheLobbyAndAsksOnce() {
         let recorder = Recorder()
         let presenter = presenter(recorder: recorder)
         presenter.apply(inCall(rejoin: Self.room))
         presenter.apply(outcome(.connectionLost, rejoin: Self.room))
-        #expect(presenter.outcome?.primary == .rejoin)
-        presenter.performOutcomeAction(.rejoin)
-        #expect(recorder.commands == [.rejoinLastMeeting], "exactly one rejoin, never a dismiss")
+        presenter.rejoin()
+        #expect(recorder.commands == [.dismissOutcome, .rejoinLastMeeting], "the old end is settled before the one rejoin")
         #expect(presenter.rejoinCommandCount == 1)
-        #expect(presenter.outcome == nil)
         #expect(presenter.path.count == 1 && presenter.path.first?.kind == .lobby)
         #expect(presenter.lobbyStatus?.intent == .rejoin)
 
@@ -125,36 +146,9 @@ struct ENT6OutcomeTests {
                                               rejoinRoomId: Self.room))
         #expect(presenter.path.first?.id == routeId)
         #expect(presenter.lobbyStatus?.mode == .connecting)
-
-        let other = self.presenter(recorder: Recorder())
-        other.apply(inCall(rejoin: Self.room))
-        other.apply(outcome(.serverDisconnected, id: 9, rejoin: Self.room))
-        other.performOutcomeAction(.rejoin)
-        other.apply(outcome(.serverDisconnected, id: 9, rejoin: Self.room).withIdentity(isSignedIn: false, accountName: "x", accountSeed: ""))
-        #expect(other.outcome == nil)
     }
 
     @Test func tryAgainAfterAFailedRejoinAsksTheContextAgain() {
-        let recorder = Recorder()
-        let presenter = presenter(recorder: recorder)
-        presenter.apply(inCall(rejoin: Self.room))
-        presenter.apply(outcome(.joinFailed, origin: .recovery, rejoin: Self.room, category: MeetingErrorCategory.offline.rawValue))
-        #expect(presenter.outcome?.primary == .tryAgain)
-        #expect(presenter.outcome?.failure == .failedNetwork)
-        presenter.performOutcomeAction(.tryAgain)
-        #expect(recorder.commands == [.rejoinLastMeeting])
-
-        presenter.apply(PremeetingInputs.make(callSession: 2, phase: .entering, roomLabel: Self.room, currentRoomId: Self.room,
-                                              rejoinRoomId: Self.room))
-        presenter.apply(PremeetingInputs.make(callSession: 2, phase: .outcome, outcomeId: 11, outcomeKind: .joinFailed,
-                                              roomLabel: Self.room, currentRoomId: Self.room, rejoinRoomId: Self.room,
-                                              joinFailureCategory: MeetingErrorCategory.serverUnreachable.rawValue))
-        #expect(presenter.lobbyStatus?.mode == .failed && presenter.lobbyStatus?.intent == .rejoin)
-        presenter.retryJoin()
-        #expect(recorder.commands == [.rejoinLastMeeting, .rejoinLastMeeting])
-    }
-
-    @Test func retryingAFailedRejoinSendsTheVideoChoiceTheLobbyShows() {
         for toggleAudioOnly in [false, true] {
             let recorder = Recorder()
             let presenter = presenter(recorder: recorder)
@@ -164,39 +158,39 @@ struct ENT6OutcomeTests {
             presenter.lobbyHooks = hooks
             presenter.apply(inCall(rejoin: Self.room))
             presenter.apply(outcome(.joinFailed, origin: .recovery, rejoin: Self.room, category: MeetingErrorCategory.offline.rawValue))
-            presenter.performOutcomeAction(.tryAgain)
+            presenter.rejoin()
             presenter.apply(PremeetingInputs.make(callSession: 2, phase: .outcome, outcomeId: 11, outcomeKind: .joinFailed,
                                                   roomLabel: Self.room, currentRoomId: Self.room, micIntentOn: true,
                                                   cameraIntentOn: true, rejoinRoomId: Self.room,
                                                   joinFailureCategory: MeetingErrorCategory.serverUnreachable.rawValue))
             #expect(presenter.lobbyStatus?.mode == .failed && presenter.lobbyStatus?.intent == .rejoin)
+            #expect(presenter.lobbyStatus?.card.button == .tryAgain && presenter.lobbyStatus?.card.isButtonEnabled == true)
             if toggleAudioOnly {
                 presenter.setAudioOnlyIntent(true)
                 presenter.setAudioOnlyIntent(false)
             }
             #expect(presenter.lobbyMedia?.cameraIntentOn == !toggleAudioOnly)
-            presenter.retryJoin()
-            #expect(recorder.commands == [.rejoinLastMeeting, .rejoinLastMeeting])
+            presenter.pressCardButton()
+            #expect(recorder.commands == [.dismissOutcome, .rejoinLastMeeting, .rejoinLastMeeting])
             #expect(media == [[true, !toggleAudioOnly]], "audio-only toggled: \(toggleAudioOnly)")
         }
     }
 
-    @Test func withoutAContextTheActionsFallBackToHome() {
+    @Test func rejoinWithoutAContextOpensTheLobbyForTheRoom() {
         let recorder = Recorder()
         let presenter = presenter(recorder: recorder)
         presenter.apply(inCall())
         presenter.apply(outcome(.connectionLost))
-        #expect(presenter.outcome?.primary == .backHome)
-        presenter.performOutcomeAction(.rejoin)
-        #expect(recorder.commands == [.dismissOutcome])
+        presenter.rejoin()
         #expect(presenter.rejoinCommandCount == 0)
+        #expect(presenter.path.last?.roomId == Self.room && presenter.lobbyStatus?.mode == .editing)
     }
 
     @Test func theRejoinCardConnectsWithTheContextAndOpensEditableWithout() {
         let recorder = Recorder()
         let presenter = presenter(recorder: recorder)
         presenter.bootstrap(user: nil, recents: PremeetingFixtureScript.recents(for: .home, nowMillis: Self.now))
-        #expect(presenter.home.rejoin != nil)
+        #expect(presenter.home.card?.kind == .left)
 
         presenter.rejoin()
         #expect(recorder.commands.isEmpty)
@@ -226,7 +220,7 @@ struct ENT6OutcomeTests {
         presenter.rejoin()
         presenter.apply(PremeetingInputs.make(rejoinRoomId: "rose-sora-luffy"))
         #expect(presenter.lobbyStatus?.intent == .rejoin)
-        #expect(presenter.lobbyStatus?.isPrimaryEnabled == true, "the call's own name joins; no guest name gate")
+        #expect(presenter.lobbyStatus?.card.isButtonEnabled == true, "the call's own name joins; no guest name gate")
         presenter.startOrJoin()
         #expect(recorder.commands == [.rejoinLastMeeting])
         #expect(joins == 0, "never the record's bare room without invite codes")
@@ -245,15 +239,17 @@ struct ENT6OutcomeTests {
         #expect(presenter.path.last?.roomId == "rose-sora-luffy")
     }
 
-    @Test func theOutcomeFixturesReachTheirRows() {
+    @Test func theEndFixturesReachTheirCards() {
         let expectations: [PremeetingFixtureState: (PremeetingPresenter) -> Bool] = [
-            .outcomeDenied: { $0.outcome?.variant == .denied && $0.outcome?.primary == .backHome },
-            .outcomeConnectionLost: { $0.outcome?.variant == .connectionLost && $0.outcome?.primary == .rejoin },
-            .outcomeServerDisconnected: { $0.outcome?.variant == .serverDisconnected && $0.outcome?.secondary == .backHome },
-            .outcomeRejoinFailed: { $0.outcome?.variant == .rejoinFailed && $0.outcome?.primary == .tryAgain },
-            .outcomeRemoved: { $0.outcome?.variant == .removed && $0.outcome?.secondary == OutcomeAction.none },
-            .noticeRoomClosed: { $0.outcome == nil && $0.home.noticeKind == .roomClosed },
-            .homeRejoin: { $0.home.rejoin != nil && $0.currentInputs.rejoinRoomId == PremeetingFixtureScript.roomLabel }
+            .outcomeDenied: { $0.lobbyStatus?.card.title == .notLetIn && $0.lobbyStatus?.card.button == .askAgain },
+            .outcomeConnectionLost: { $0.home.card?.kind == .lostConnection },
+            .outcomeServerDisconnected: { $0.home.card?.kind == .lostConnection },
+            .outcomeRejoinFailed: { $0.home.card?.kind == .lostConnection },
+            .outcomeRemoved: { $0.home.card?.kind == .removed },
+            .noticeEndedByHost: { $0.home.card?.kind == .endedByHost },
+            .noticeRoomClosed: { $0.home.card?.kind == .closed },
+            .updateRequired: { $0.home.card?.kind == .updateNeeded },
+            .homeRejoin: { $0.home.card?.kind == .left && $0.currentInputs.rejoinRoomId == PremeetingFixtureScript.roomLabel }
         ]
         for (state, check) in expectations {
             let session = PremeetingFixtureSession(state: state)
@@ -269,19 +265,6 @@ struct ENT6OutcomeTests {
         #expect(session.premeeting.lobbyStatus?.mode == .connecting)
         #expect(session.premeeting.lobbyMedia?.micIntentOn == PremeetingFixtureScript.rejoinMicOn)
         #expect(session.premeeting.lobbyMedia?.cameraIntentOn == PremeetingFixtureScript.rejoinCameraOn)
-    }
-}
-
-private enum PremeetingRootPolicyHelpers {
-    static func notice(for kind: MeetingTerminalOutcomeKind) -> MeetingNoticeKind {
-        switch kind {
-        case .endedByHost:
-            return .endedByHost
-        case .roomClosed:
-            return .roomClosed
-        default:
-            return MeetingNoticeKind.none
-        }
     }
 }
 
@@ -321,7 +304,7 @@ struct ENT6RejoinCoreDeltaTests {
         #expect(await ent6Settle { viewModel.shell.session.outcome?.kind == .serverDisconnected })
         #expect(viewModel.rejoinContext?.roomId == "room-a")
         #expect(viewModel.makePremeetingInputs().rejoinRoomId == "room-a")
-        #expect(viewModel.premeeting.outcome?.primary == .rejoin)
+        #expect(viewModel.premeeting.root == PremeetingRootDecision.home)
 
         #expect(await ent6Settle { viewModel.lastJoinContext == nil })
         #expect(viewModel.rejoinContext?.meetingInviteCode == "invite-123")
@@ -356,7 +339,7 @@ struct ENT6RejoinCoreDeltaTests {
         #expect(await ent6Settle { viewModel.shell.session.outcome?.kind == .removed })
         #expect(viewModel.rejoinContext == nil)
         #expect(viewModel.makePremeetingInputs().rejoinRoomId == "")
-        #expect(viewModel.premeeting.outcome?.primary == .backHome)
+        #expect(viewModel.premeeting.home.card?.kind == .removed)
         var rejoined = 0
         viewModel.rejoinJoinOverride = { _ in rejoined += 1 }
         viewModel.rejoinLastMeeting()

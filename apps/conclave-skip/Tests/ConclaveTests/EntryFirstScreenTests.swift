@@ -12,7 +12,7 @@ struct EntryFirstScreenTests {
         guest.bootstrap(user: nil, recents: [])
         #expect(guest.path.isEmpty)
         #expect(guest.root == PremeetingRootDecision.home)
-        #expect(guest.outcome == nil)
+        #expect(guest.home.card == nil)
         #expect(!guest.isJoinSheetPresented && !guest.isAccountSheetPresented)
         #expect(!guest.home.isSignedIn)
 
@@ -26,7 +26,7 @@ struct EntryFirstScreenTests {
                            recents: [record])
         #expect(signedIn.path.isEmpty, "recents and a signed-in account never push a route at launch")
         #expect(signedIn.root == PremeetingRootDecision.home)
-        #expect(signedIn.outcome == nil)
+        #expect(signedIn.home.card == nil)
         #expect(signedIn.home.isSignedIn)
         #expect(signedIn.recentRecords.count == 1)
     }

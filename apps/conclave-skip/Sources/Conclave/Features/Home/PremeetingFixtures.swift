@@ -76,7 +76,6 @@ enum PremeetingFixtureState: String, CaseIterable, Equatable {
 
     case recoveringBeforeAdmission = "recovering-before-admission"
 
-    case waitingLocked = "waiting-locked"
     case waitingNoHost = "waiting-no-host"
     case waitingHostAvailable = "waiting-host-available"
     case waitingReconnecting = "waiting-reconnecting"
@@ -86,6 +85,8 @@ enum PremeetingFixtureState: String, CaseIterable, Equatable {
     case waitingToAdmitted = "waiting-to-admitted"
 
     case waitingDenied = "waiting-denied"
+
+    case askedTooOften = "asked-too-often"
 
     case outcomeDenied = "outcome-denied"
     case outcomeServerDisconnected = "outcome-server-disconnected"
@@ -156,7 +157,7 @@ enum PremeetingFixtureScript {
 
     static func base(updateRequired: Bool = false, resumeInFlight: Bool = false, guestName: String = "", isSignedIn: Bool = false,
                      isNetworkOffline: Bool = false, rejoinRoomId: String = "", serverRestartText: String = "",
-                     joinFailureCategory: String = "", joinFailureCode: String = "") -> PremeetingInputs {
+                     waitingFor: WaitingFor? = nil, joinFailureCategory: String = "", joinFailureCode: String = "") -> PremeetingInputs {
         PremeetingInputs.make(
             currentRoomId: roomLabel,
             currentJoinMode: .meeting,
@@ -170,16 +171,18 @@ enum PremeetingFixtureScript {
             storeURL: updateRequired ? StoreListing.platformURL : "",
             rejoinRoomId: rejoinRoomId,
             serverRestartText: serverRestartText,
+            waitingFor: waitingFor,
             joinFailureCategory: joinFailureCategory,
             joinFailureCode: joinFailureCode
         )
     }
 
-    static func waiting(message: String? = nil, isRecoveringConnection: Bool = false) -> MeetingShellInputs {
-        MeetingShellInputs.make(identity: identity,
-                                connectionState: isRecoveringConnection ? ConnectionState.reconnecting : ConnectionState.waiting,
-                                isRecoveringConnection: isRecoveringConnection, waitingMessage: message,
-                                roomId: roomLabel, displayName: "Avery")
+    static let host = WaitingFor(hostPresent: true, hostName: "Samuel")
+    static let someone = WaitingFor(hostPresent: true, hostName: "")
+    static let nobody = WaitingFor(hostPresent: false, hostName: "")
+
+    static func waiting() -> MeetingShellInputs {
+        MeetingShellInputs.make(identity: identity, connectionState: .waiting, roomId: roomLabel, displayName: "Avery")
     }
 
     static func recovering() -> MeetingShellInputs {
@@ -222,16 +225,17 @@ enum PremeetingFixtureScript {
              .accountProvidersFailed:
             return [PremeetingFixtureStep(delayMillis: 0, shell: home(), base: plain)]
         case .noticeEndedByHost:
-            let notice = MeetingShellInputs.make(meetingEndedNoticeMessage: "The host ended the meeting.")
-            return [PremeetingFixtureStep(delayMillis: 0, shell: notice, base: plain)]
+            return [
+                PremeetingFixtureStep(delayMillis: 0, shell: connecting(), base: plain),
+                PremeetingFixtureStep(delayMillis: 0, shell: joined(), base: plain),
+                PremeetingFixtureStep(delayMillis: 0, shell: ended(.endedByHost, connectionState: .error), base: plain)
+            ]
         case .updateRequired:
             return [PremeetingFixtureStep(delayMillis: 0, shell: home(), base: base(updateRequired: true))]
         case .connecting:
             return [PremeetingFixtureStep(delayMillis: 0, shell: connecting(), base: plain)]
         case .waiting:
-            let waiting = MeetingShellInputs.make(identity: identity, connectionState: .waiting, roomId: roomLabel,
-                                                  displayName: "Avery")
-            return [PremeetingFixtureStep(delayMillis: 0, shell: waiting, base: plain)]
+            return [PremeetingFixtureStep(delayMillis: 0, shell: waiting(), base: base(guestName: lobbyGuestName, waitingFor: host))]
         case .resume:
 
             return [PremeetingFixtureStep(delayMillis: 0, shell: connecting(isMuted: true, isCameraOff: true),
@@ -345,15 +349,11 @@ enum PremeetingFixtureScript {
                 PremeetingFixtureStep(delayMillis: 0, shell: connecting(), base: plain),
                 PremeetingFixtureStep(delayMillis: 0, shell: recovering(), base: plain)
             ]
-        case .waitingLocked:
-            return [PremeetingFixtureStep(delayMillis: 0,
-                                          shell: waiting(message: "This meeting is locked. Waiting for the host to let you in."),
-                                          base: plain)]
         case .waitingNoHost:
-            return [PremeetingFixtureStep(delayMillis: 0, shell: waiting(message: "No one to let you in."), base: plain)]
+            return [PremeetingFixtureStep(delayMillis: 0, shell: waiting(), base: base(guestName: lobbyGuestName, waitingFor: nobody))]
         case .waitingHostAvailable:
-            return [PremeetingFixtureStep(delayMillis: 0, shell: waiting(message: "A host is available to let you in."),
-                                          base: plain)]
+            return [PremeetingFixtureStep(delayMillis: 0, shell: waiting(),
+                                          base: base(guestName: lobbyGuestName, waitingFor: someone))]
         case .waitingReconnecting:
             return [
                 PremeetingFixtureStep(delayMillis: 0, shell: waiting(), base: plain),
@@ -365,20 +365,29 @@ enum PremeetingFixtureScript {
             return [PremeetingFixtureStep(delayMillis: 0, shell: waiting(),
                                           base: base(serverRestartText: restartSentence))]
         case .waitingToAdmitted:
+            let asking = base(guestName: lobbyGuestName, waitingFor: host)
             return [
-                PremeetingFixtureStep(delayMillis: 0, shell: waiting(), base: plain),
-                PremeetingFixtureStep(delayMillis: 3000, shell: connecting(), base: plain),
-                PremeetingFixtureStep(delayMillis: 1000, shell: joined(), base: plain)
+                PremeetingFixtureStep(delayMillis: 0, shell: waiting(), base: asking),
+                PremeetingFixtureStep(delayMillis: 3000, shell: connecting(), base: asking),
+                PremeetingFixtureStep(delayMillis: 1000, shell: joined(), base: named)
             ]
         case .waitingDenied:
+            let asking = base(guestName: lobbyGuestName, waitingFor: host)
             return [
-                PremeetingFixtureStep(delayMillis: 0, shell: waiting(), base: plain),
-                PremeetingFixtureStep(delayMillis: 3000, shell: ended(.denied, connectionState: .error), base: plain)
+                PremeetingFixtureStep(delayMillis: 0, shell: waiting(), base: asking),
+                PremeetingFixtureStep(delayMillis: 3000, shell: ended(.denied, connectionState: .error), base: asking)
+            ]
+        case .askedTooOften:
+            return [
+                PremeetingFixtureStep(delayMillis: 0, shell: connecting(), base: named),
+                PremeetingFixtureStep(delayMillis: 0,
+                                      shell: ended(.joinFailed, connectionState: .error, serverText: EntryFailurePolicy.askedTooOften),
+                                      base: named)
             ]
         case .outcomeDenied:
             return [
-                PremeetingFixtureStep(delayMillis: 0, shell: waiting(), base: plain),
-                PremeetingFixtureStep(delayMillis: 0, shell: ended(.denied, connectionState: .error), base: plain)
+                PremeetingFixtureStep(delayMillis: 0, shell: waiting(), base: named),
+                PremeetingFixtureStep(delayMillis: 0, shell: ended(.denied, connectionState: .error), base: named)
             ]
         case .outcomeServerDisconnected:
             return [

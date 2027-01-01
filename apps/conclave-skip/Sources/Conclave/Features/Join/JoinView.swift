@@ -557,7 +557,7 @@ struct JoinView: View {
                 .composeModifier { $0.imePadding() }
                 #endif
 
-                if shouldShowLocalLoadingOverlay {
+                if isJoinInProgress {
                     loadingOverlay
                 }
             }
@@ -1514,7 +1514,7 @@ struct JoinView: View {
     }
 
     private var visibleJoinFormErrorMessage: String? {
-        guard let message = viewModel.state.joinFormErrorMessage, !message.isEmpty else { return nil }
+        guard let message = viewModel.state.joinFormErrorMessage ?? viewModel.state.errorMessage, !message.isEmpty else { return nil }
         guard JoinFormErrorPolicy.shouldDisplay(
             message: message,
             currentTarget: resolvedJoinTarget(from: roomCode),
@@ -1647,16 +1647,6 @@ struct JoinView: View {
         }
     }
 
-    private var shouldShowLocalLoadingOverlay: Bool {
-        guard isJoinInProgress else { return false }
-        return !MeetingEntryOverlayPolicy.shouldShow(
-            isEnteringMeeting: viewModel.state.isEnteringMeeting,
-            startedAt: viewModel.state.meetingEntryStartedAt,
-            now: Date(),
-            connectionState: viewModel.state.connectionState
-        )
-    }
-
     private var inviteCodeInputSection: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Invite code")
@@ -1775,6 +1765,17 @@ struct JoinView: View {
 #endif
     }
 
+    private var loadingLabel: String {
+        switch viewModel.state.connectionState {
+        case .reconnecting:
+            return "Reconnecting…"
+        case .waiting:
+            return "Asking to join"
+        case .disconnected, .connecting, .connected, .joining, .joined, .error:
+            return "Joining…"
+        }
+    }
+
     private var loadingOverlay: some View {
         ZStack {
             ACMColors.blackOverlay(0.8)
@@ -1787,9 +1788,13 @@ struct JoinView: View {
 #endif
                     .scaleEffect(1.5)
 
-                Text(viewModel.state.connectionState == ConnectionState.reconnecting ? "Reconnecting…" : "Joining…")
+                Text(loadingLabel)
                     .font(ACMFont.trial(15, weight: .medium))
                     .foregroundStyle(ACMColors.textMuted)
+
+                Button("Cancel") { viewModel.leaveRoom() }
+                    .font(ACMFont.trial(15, weight: .medium))
+                    .foregroundStyle(ACMColors.text)
             }
         }
     }
@@ -2450,7 +2455,6 @@ struct JoinView: View {
         viewModel.state.displayName = resolvedDisplayName(fallback: "Host")
         viewModel.state.isMuted = !isMicOn
         viewModel.state.isCameraOff = !shouldJoinWithCameraOn
-        viewModel.beginMeetingEntry(action: .new)
         let userPayload = sfuJoinUserPayload(displayName: viewModel.state.displayName)
         viewModel.joinRoom(
             roomId: roomId,
@@ -2500,7 +2504,6 @@ struct JoinView: View {
             viewModel.state.isMuted = !isMicOn
             viewModel.state.isCameraOff = !shouldJoinWithCameraOn
         }
-        viewModel.beginMeetingEntry(action: .join)
         let userPayload = sfuJoinUserPayload(displayName: viewModel.state.displayName)
         viewModel.joinRoom(
             roomId: joinTarget.roomId,

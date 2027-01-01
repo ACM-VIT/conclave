@@ -679,7 +679,7 @@ struct StageViewModelWiringTests {
 
         refreshesNever("joinFormErrorMessage") { state.joinFormErrorMessage = "Invalid" }
         refreshesNever("meetingEndedNoticeMessage") { state.meetingEndedNoticeMessage = "Ended" }
-        refreshesNever("waitingMessage") { state.waitingMessage = "Waiting" }
+        refreshesNever("waitingFor") { state.waitingFor = WaitingFor(hostPresent: true, hostName: "Samuel") }
         refreshesNever("isReactionsDisabled") { state.isReactionsDisabled = true }
 
         refreshesNever("gamePublicState") { state.gamePublicState = nil }

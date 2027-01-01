@@ -6,16 +6,16 @@ import UIKit
 enum ShortcutPublisher {
     static let rejoinSymbol = "arrow.uturn.backward"
 
-    static func publish(rejoin: RejoinCard?) {
+    static func publish(_ card: HomeCard?) {
         let rejoinType = ConclaveShortcut.rejoin.platformType
         let kept = (UIApplication.shared.shortcutItems ?? []).filter { $0.type != rejoinType }
-        guard let rejoin else {
+        guard let card, card.kind.canRejoin else {
             UIApplication.shared.shortcutItems = kept
             return
         }
         let item = UIApplicationShortcutItem(
             type: rejoinType,
-            localizedTitle: ConclaveStrings.format("Rejoin %@", EntryPolicies.roomLabel(rejoin.title)),
+            localizedTitle: ConclaveStrings.format("Rejoin %@", EntryPolicies.roomLabel(card.roomLabel)),
             localizedSubtitle: nil,
             icon: UIApplicationShortcutIcon(systemImageName: rejoinSymbol),
             userInfo: nil
@@ -29,7 +29,7 @@ struct RejoinShortcutPublisher: View {
     var body: some View {
         Color.clear
             .accessibilityHidden(true)
-            .onChange(of: premeeting.home.rejoin, initial: true) { _, card in ShortcutPublisher.publish(rejoin: card) }
+            .onChange(of: premeeting.home.card, initial: true) { _, card in ShortcutPublisher.publish(card) }
     }
 }
 #endif

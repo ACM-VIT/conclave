@@ -17,9 +17,11 @@ internal class CallAudioRouteReading(
     val hiddenBluetooth: List<AudioDeviceInfo>,
     val current: AudioDeviceInfo?,
     val isSpeakerphoneOn: Boolean,
+    val isSystemRoute: Boolean,
+    val isSystemMoving: Boolean,
 ) {
     val signature: String = listOf(outputs, inputs, hiddenBluetooth, listOfNotNull(current))
-        .joinToString("|") { devices -> devices.joinToString(",") { CallRouteDevices.key(it) } } + "|$isSpeakerphoneOn"
+        .joinToString("|") { devices -> devices.joinToString(",") { CallRouteDevices.key(it) } } + "|$isSpeakerphoneOn|$isSystemRoute|$isSystemMoving"
 
     fun hides(selectionId: String): Boolean = hiddenBluetooth.any { CallRouteDevices.matches(selectionId, it) }
 }
@@ -31,6 +33,7 @@ internal class CallAudioRouteRequest(
     val inputId: String?,
     val records: Boolean,
     val acknowledgedMoves: Int,
+    val choice: Int,
     val audioModule: JavaAudioDeviceModule?,
 )
 
@@ -52,7 +55,8 @@ internal class CallAudioRouter(
     private val context: Context,
     private val lane: CallAudioLane,
     private val listener: CallAudioRouterListener,
-) {
+    private val systemCall: SystemCall = SystemCall.shared,
+) : SystemCallAudio {
     private class Ask {
         var count = 0
         var isAnswered = true
@@ -77,6 +81,21 @@ internal class CallAudioRouter(
     private var routeListener: AudioManager.OnCommunicationDeviceChangedListener? = null
     private var inputModule: JavaAudioDeviceModule? = null
     private var inputKey: String? = null
+    private var lastSignature = ""
+    private var askedChoice: Int? = null
+    private var askedDevice: AudioDeviceInfo? = null
+    private var lastReading: CallAudioRouteReading? = null
+    private var isHandedOver = false
+
+    private val authority: CallAudioAuthority
+        get() {
+            val granted = systemCall.state.audio
+            return if (granted == CallAudioAuthority.System && systemCall.route == null) CallAudioAuthority.Nobody else granted
+        }
+
+    private val systemAnswerCheck = Runnable {
+        if (askedDevice != null) systemMoveIsOver()
+    }
 
     private val answerCheck = Runnable {
         val request = lastRequest
@@ -98,7 +117,7 @@ internal class CallAudioRouter(
         if (!isUnmutePosted.compareAndSet(false, true)) return
         lane.post {
             isUnmutePosted.set(false)
-            unmuteIfMuted()
+            if (authority == CallAudioAuthority.App) unmuteIfMuted()
         }
     }
 
@@ -116,21 +135,24 @@ internal class CallAudioRouter(
     }
 
     fun read(): CallAudioRouteReading {
-        val showsBluetooth = Build.VERSION.SDK_INT < 31 || PermissionHelper.hasBluetoothConnectPermission()
+        val system = systemCall.route.takeIf { authority == CallAudioAuthority.System }
+        val showsBluetooth = system != null || Build.VERSION.SDK_INT < 31 || PermissionHelper.hasBluetoothConnectPermission()
         val ports = ports(AudioManager.GET_DEVICES_OUTPUTS) + ports(AudioManager.GET_DEVICES_INPUTS)
         val communication = if (Build.VERSION.SDK_INT >= 31) communicationDevices() ?: ports else emptyList()
         val visible = if (showsBluetooth) communication else communication.filterNot { CallRouteDevices.isBluetooth(it) }
         val routeDevices = CallRouteDevices.dedupe(visible + ports)
-        val outputs = if (Build.VERSION.SDK_INT >= 31) visible else routeDevices
+        val listed = (if (Build.VERSION.SDK_INT >= 31) visible else routeDevices).filter { CallRouteDevices.isOutput(it) }
         return CallAudioRouteReading(
-            outputs = CallRouteDevices.sorted(outputs.filter { CallRouteDevices.isOutput(it) }),
+            outputs = CallRouteDevices.sorted(system?.outputsIn(listed) ?: listed),
             inputs = CallRouteDevices.sorted(routeDevices.filter { CallRouteDevices.isInput(it) }),
             routeDevices = routeDevices,
             hiddenBluetooth = if (showsBluetooth) emptyList() else {
                 CallRouteDevices.dedupe(communication + ports).filter { CallRouteDevices.isBluetooth(it) }
             },
-            current = currentDevice(),
+            current = if (system != null) system.currentIn(listed) else currentDevice(),
             isSpeakerphoneOn = Build.VERSION.SDK_INT < 31 && isSpeakerphoneOn(),
+            isSystemRoute = system != null,
+            isSystemMoving = system != null && askedDevice != null,
         )
     }
 
@@ -139,32 +161,35 @@ internal class CallAudioRouter(
         if (request.isInCall) attach(request.session)
         lastRequest = request
         val focusHeld = focus?.isHeld == true
-        var reading = read()
-        val dropsOutput = isGone(request.outputId, reading.outputs, CallRouteDirection.output, reading)
-        val dropsInput = isGone(request.inputId, reading.inputs, CallRouteDirection.input, reading)
+        val authority = authority
+        var reading = lastReading.takeIf { authority == CallAudioAuthority.Nobody } ?: read()
+        val dropsOutput = authority != CallAudioAuthority.Nobody && isGone(request.outputId, reading.outputs, CallRouteDirection.output, reading)
+        val dropsInput = authority != CallAudioAuthority.Nobody && isGone(request.inputId, reading.inputs, CallRouteDirection.input, reading)
         val outputId = request.outputId?.takeUnless { dropsOutput }
         val inputId = request.inputId?.takeUnless { dropsInput }
         val isRouteOurs = request.acknowledgedMoves == moves || !request.isInCall
 
         val signature: String
-        if (Build.VERSION.SDK_INT >= 31) {
+        if (authority == CallAudioAuthority.Nobody) {
+            signature = lastSignature
+        } else if (authority == CallAudioAuthority.System) {
+            if (CallRouteDevices.isSame(reading.current, askedDevice)) stopAskingSystem()
+            askSystem(request.choice, outputId, inputId, reading)
+            reading = read()
+            signature = followInput(request, reading, inputId)
+        } else if (Build.VERSION.SDK_INT >= 31) {
             if (isRouteOurs && place(target(outputId, inputId, request, reading), request, reading)) reading = read()
             if (enterCommunicationMode()) reading = read()
             known = reading.current
-            val input = CallRouteDevices.captureInput(
-                inputs = reading.inputs,
-                routeDevices = CallRouteDevices.applicable(CallRouteDevices.sorted(reading.routeDevices)),
-                selectedInputId = inputId,
-                preferredOutput = waitingFor ?: reading.current,
-            )
-            preferInput(request.audioModule, input)
-            signature = "${CallRouteDevices.key(reading.current)}|${CallRouteDevices.key(input)}"
+            signature = followInput(request, reading, inputId)
         } else {
             enterCommunicationMode()
             signature = placeBeforeCommunicationDevices(outputId, inputId, request, reading)
             reading = read()
         }
-        if (request.records) unmuteIfMuted()
+        lastSignature = signature
+        lastReading = reading
+        if (request.records && authority == CallAudioAuthority.App) unmuteIfMuted()
         NativePerformanceDiagnostics.timingAlways(
             "audio_route_apply",
             startedAt,
@@ -179,6 +204,106 @@ internal class CallAudioRouter(
                 droppedInputId = request.inputId.takeIf { dropsInput },
             )
         )
+    }
+
+    override val isOnEarpiece: Boolean
+        get() {
+            val chosen = lastRequest?.outputId ?: return false
+            return ports(AudioManager.GET_DEVICES_OUTPUTS).any {
+                it.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE && CallRouteDevices.matches(chosen, it)
+            }
+        }
+
+    override val isInterrupted: Boolean get() = focus?.isInterrupted == true
+
+    override fun authorityChanged(authority: CallAudioAuthority) {
+        when (authority) {
+            CallAudioAuthority.Nobody -> {
+                stopWaiting()
+                handFocusOver()
+            }
+            CallAudioAuthority.System -> {
+                askedChoice = null
+                stopAskingSystem()
+                handRouteOver()
+            }
+            CallAudioAuthority.App -> {
+                isHandedOver = false
+                asks.clear()
+                portsChanged()
+                lastRequest?.let { apply(it) }
+            }
+        }
+    }
+
+    override fun systemRouteChanged() {
+        portsChanged()
+        lastRequest?.let { apply(it) }
+    }
+
+    override fun clearSystemMute() = unmuteIfMuted()
+
+    private fun handFocusOver() {
+        try {
+            focus?.handOver()
+        } catch (error: Throwable) {
+            debugLog("[WebRTC] Failed to hand over call audio focus: ${error}")
+        }
+    }
+
+    private fun handRouteOver() {
+        isHandedOver = true
+        try {
+            if (Build.VERSION.SDK_INT >= 31) {
+                manager.clearCommunicationDevice()
+            } else {
+                @Suppress("DEPRECATION")
+                manager.stopBluetoothSco()
+            }
+            manager.mode = AudioManager.MODE_NORMAL
+        } catch (error: Throwable) {
+            debugLog("[WebRTC] Failed to hand over the call route: ${error}")
+        }
+    }
+
+    private fun askSystem(choice: Int, outputId: String?, inputId: String?, reading: CallAudioRouteReading) {
+        if (choice == askedChoice) return
+        askedChoice = choice
+        val wanted = outputId?.let { id ->
+            reading.outputs.firstOrNull { CallRouteDevices.matches(id, it, CallRouteDirection.output) }
+        } ?: inputId?.let { id ->
+            reading.inputs.firstOrNull { CallRouteDevices.matches(id, it, CallRouteDirection.input) && CallRouteDevices.isOutput(it) }
+        } ?: return
+        if (CallRouteDevices.isSame(wanted, reading.current)) return
+        stopAskingSystem()
+        askedDevice = wanted
+        lane.postDelayed(SYSTEM_ANSWER_MILLIS, systemAnswerCheck)
+        systemCall.move(wanted, reading.outputs) {
+            if (CallRouteDevices.isSame(askedDevice, wanted)) systemMoveIsOver()
+        }
+    }
+
+    private fun systemMoveIsOver() {
+        stopAskingSystem()
+        systemRouteChanged()
+    }
+
+    private fun stopAskingSystem() {
+        askedDevice = null
+        lane.cancel(systemAnswerCheck)
+    }
+
+    private fun followInput(request: CallAudioRouteRequest, reading: CallAudioRouteReading, inputId: String?): String {
+        val isLeftToSystem = reading.isSystemRoute &&
+            (inputId == null || reading.inputs.none { CallRouteDevices.matches(inputId, it, CallRouteDirection.input) && CallRouteDevices.canApply(it) })
+        val input = if (isLeftToSystem) null else CallRouteDevices.captureInput(
+            inputs = reading.inputs,
+            routeDevices = CallRouteDevices.applicable(CallRouteDevices.sorted(reading.routeDevices)),
+            selectedInputId = inputId,
+            preferredOutput = waitingFor ?: reading.current,
+        )
+        preferInput(request.audioModule, input)
+        return "${CallRouteDevices.key(reading.current)}|${CallRouteDevices.key(input)}"
     }
 
     private fun isGone(
@@ -278,7 +403,7 @@ internal class CallAudioRouter(
     }
 
     private fun moved(device: AudioDeviceInfo?) {
-        if (session == 0L) return
+        if (session == 0L || authority != CallAudioAuthority.App) return
         val awaited = waitingFor
         if (awaited != null && CallRouteDevices.isSame(device, awaited)) {
             lastRequest?.let { apply(it) }
@@ -294,7 +419,7 @@ internal class CallAudioRouter(
     }
 
     private fun portsChanged() {
-        if (session == 0L) return
+        if (session == 0L || authority == CallAudioAuthority.Nobody) return
         val reading = read()
         val devices = deviceIds(reading)
         val before = announcedDevices
@@ -330,6 +455,9 @@ internal class CallAudioRouter(
         }
         detach(clearsRoute = false)
         session = next
+        systemCall.carry(this)
+        isHandedOver = systemCall.state.audio == CallAudioAuthority.System
+        askedChoice = null
         asks.clear()
         moves = 0
         announcedDevices = deviceIds(read())
@@ -339,6 +467,7 @@ internal class CallAudioRouter(
     }
 
     private fun claimFocus() {
+        if (authority != CallAudioAuthority.App) return
         try {
             focus?.claim()
         } catch (error: Throwable) {
@@ -353,14 +482,18 @@ internal class CallAudioRouter(
         stopWaiting()
         asks.clear()
         unwatch()
-        if (clearsRoute) clearRoute()
+        val givesRouteBack = clearsRoute && !isHandedOver
+        if (givesRouteBack) clearRoute()
         try {
             focus?.release()
         } catch (error: Throwable) {
             debugLog("[WebRTC] Failed to release call audio focus: ${error}")
         }
         focus = null
-        if (!clearsRoute) return
+        lastReading = null
+        stopAskingSystem()
+        systemCall.letGo(this)
+        if (!givesRouteBack) return
         try {
             manager.mode = AudioManager.MODE_NORMAL
         } catch (error: Throwable) {
@@ -539,5 +672,6 @@ internal class CallAudioRouter(
         const val MAX_ASKS = 3
         const val ANSWER_MILLIS = 1_500L
         const val HELD_MILLIS = 10_000L
+        const val SYSTEM_ANSWER_MILLIS = 3_000L
     }
 }

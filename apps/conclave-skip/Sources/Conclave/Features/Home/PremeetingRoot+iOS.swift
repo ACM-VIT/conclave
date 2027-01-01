@@ -70,13 +70,14 @@ struct NativeAppRoot<InterimCall: View>: View {
             if showsPremeeting {
                 PremeetingRoot(shell: shell, premeeting: premeeting)
                     .environment(\.entryTransitionAnchors, anchors)
+                    .background { TouchDownObserver(onTouch: { premeeting.screenTouched() }) }
             }
             NativeCallBranch(shell: shell, premeeting: premeeting, usesNativeCallRoot: usesNativeCallRoot,
                              stage: stage, people: people, activitySession: activitySession, anchors: anchors,
                              interimIsStage: interimIsStage, onCovered: callDidCoverPremeeting,
                              interimCall: interimCall)
         }
-        .modifier(ConclaveAppAppearance(isCall: premeeting.root.root == .call))
+        .modifier(ConclaveAppAppearance(isCall: !showsPremeeting, isCallOpening: premeeting.root.root == .call && showsPremeeting))
         .onChange(of: premeeting.root.root) { _, kind in
             if kind != .call && callCoversPremeeting {
                 callCoversPremeeting = false
@@ -88,6 +89,7 @@ struct NativeAppRoot<InterimCall: View>: View {
         anchors.clear()
         guard premeeting.root.root == .call, !callCoversPremeeting else { return }
         callCoversPremeeting = true
+        CallEntryTiming.shared.callShown()
 
         AccessibilityNotification.ScreenChanged().post()
     }
@@ -168,7 +170,7 @@ struct PremeetingRoot: View {
 
     var body: some View {
         NavigationStack(path: pathBinding) {
-            PremeetingRootContent(premeeting: premeeting)
+            HomeView(premeeting: premeeting)
                 .navigationDestination(for: PremeetingRoute.self) { route in
                     PremeetingDestination(route: route, premeeting: premeeting)
                 }
@@ -182,18 +184,6 @@ struct PremeetingRoot: View {
         .modifier(PremeetingUpdatePrompt(premeeting: premeeting))
 
         .modifier(PremeetingSwitchAlert(premeeting: premeeting, isActive: premeeting.root.root != .call))
-    }
-}
-
-private struct PremeetingRootContent: View {
-    let premeeting: PremeetingPresenter
-
-    var body: some View {
-        if let outcome = premeeting.outcome {
-            OutcomeView(outcome: outcome, premeeting: premeeting)
-        } else {
-            HomeView(premeeting: premeeting)
-        }
     }
 }
 

@@ -40,7 +40,7 @@ struct ENT3LobbyTests {
         #expect(presenter.lobbyMedia?.micIntentOn == false && presenter.lobbyMedia?.cameraIntentOn == false)
         #expect(presenter.lobbyMedia?.preview == .off)
         #expect(presenter.lobbyMedia?.showsEffects == false, "R31: hidden until an engine publishes .panel")
-        #expect(presenter.lobbyStatus?.isPrimaryEnabled == true)
+        #expect(presenter.lobbyStatus?.card.isButtonEnabled == true)
 
         presenter.setPath([])
         #expect(presenter.lobbyStatus == nil && presenter.lobbyMedia == nil && presenter.lobbyPresence == nil)
@@ -105,23 +105,22 @@ struct ENT3LobbyTests {
     @Test func thePrimaryNeedsANameForGuestsAndAConnection() {
         let presenter = presenter(guestName: "")
         _ = openLinkLobby(presenter)
-        #expect(presenter.lobbyStatus?.isPrimaryEnabled == false)
-        #expect(presenter.lobbyStatus?.primaryReason == LobbyPrimaryReason.nameMissingJoin.rawValue)
+        #expect(presenter.lobbyStatus?.card.isButtonEnabled == false)
+        #expect(presenter.lobbyStatus?.card.detail == .nameMissing)
         presenter.setGuestName("  ")
-        #expect(presenter.lobbyStatus?.isPrimaryEnabled == false)
+        #expect(presenter.lobbyStatus?.card.isButtonEnabled == false)
         presenter.setGuestName("Avery Lee")
-        #expect(presenter.lobbyStatus?.isPrimaryEnabled == true)
-        #expect(presenter.lobbyStatus?.primaryReason == "")
+        #expect(presenter.lobbyStatus?.card.isButtonEnabled == true)
+        #expect(presenter.lobbyStatus?.card.detail == .roomAndPeople)
         #expect(presenter.lobbyMedia?.avatarName == "Avery Lee")
         presenter.setGuestName(String(repeating: "a", count: 55))
         #expect(presenter.lobbyIdentity?.guestName.count == DisplayNamePolicy.limit)
         presenter.apply(PremeetingInputs.make(accountName: "", isNetworkOffline: true))
-        #expect(presenter.lobbyStatus?.primaryReason == LobbyPrimaryReason.offline.rawValue)
-        #expect(presenter.lobbyStatus?.issue == .offline)
+        #expect(presenter.lobbyStatus?.card.title == .offline && presenter.lobbyStatus?.card.button == .tryAgain)
 
         let fresh = self.presenter(guestName: "")
         fresh.newMeeting()
-        #expect(fresh.lobbyStatus?.primaryReason == LobbyPrimaryReason.nameMissingStart.rawValue)
+        #expect(fresh.lobbyStatus?.card.title == .newMeeting && fresh.lobbyStatus?.card.detail == .nameMissing)
         #expect(fresh.lobbyLink?.canShare == false, "S10 Q1: no Share before Start")
         #expect(fresh.lobbyLink?.meetingLink == "")
         #expect(fresh.lobbyPresence?.kind == .hidden, "presence hidden for newMeeting (R49)")
@@ -130,7 +129,7 @@ struct ENT3LobbyTests {
         signedIn.apply(PremeetingInputs.make(isSignedIn: true, accountName: "Avery Lee", accountSeed: "u1"))
         _ = openLinkLobby(signedIn)
         #expect(signedIn.lobbyIdentity?.isSignedIn == true)
-        #expect(signedIn.lobbyStatus?.isPrimaryEnabled == true)
+        #expect(signedIn.lobbyStatus?.card.isButtonEnabled == true)
     }
 
     @Test func formErrorsAfterAJoinBecomeIssuesAndAStaleOneIsIgnored() {
@@ -334,7 +333,7 @@ struct ENT3LobbyTests {
         let routeRoom = presenter.path.last?.roomId
         presenter.startOrJoin()
         #expect(presenter.isStartInFlight)
-        #expect(presenter.lobbyStatus?.isPrimaryPending == true)
+        #expect(presenter.lobbyStatus?.card.button == .starting)
         #expect(await ent3Settle { hooks.joins.count == 1 })
         #expect(hooks.presenceRooms == ["rose-sora-luffy", "lily-zoro-iris"])
         #expect(hooks.joins.first?.roomId == "lily-zoro-iris")
@@ -353,7 +352,7 @@ struct ENT3LobbyTests {
         presenter.generateRoomCode = { codes.isEmpty ? "extra-code-requested" : codes.removeFirst() }
         presenter.newMeeting()
         presenter.startOrJoin()
-        #expect(await ent3Settle { presenter.lobbyStatus?.isPrimaryPending == false })
+        #expect(await ent3Settle { presenter.lobbyStatus?.card.isBusy == false })
         #expect(hooks.presenceRooms.count == LobbyCollisionPolicy.maxAttempts)
         #expect(hooks.joins.isEmpty, "the third occupied code is never joined as a new meeting")
         #expect(presenter.lobbyStatus?.issue == .failedServerBusy)
@@ -393,6 +392,26 @@ struct ENT3LobbyTests {
 
         #expect(LobbyPresencePolicy.kind(hasResult: true, count: nil, intent: .join, mode: .editing) == .hidden)
         #expect(LobbyPresencePolicy.kind(hasResult: true, count: 2, intent: .join, mode: .waiting) == .hidden)
+    }
+
+    @Test func beingLetInDoesNotBringTheCountBack() async {
+        let hooks = ENT3HookRecorder()
+        hooks.answersPresenceOnDemand = true
+        defer { hooks.releasePresenceFetches() }
+        let presenter = presenter(hooks: hooks)
+        let routeId = openLinkLobby(presenter)
+        presenter.lobbyDidAppear(routeId: routeId)
+        #expect(await ent3Settle { hooks.waitingPresenceFetches == 1 })
+        hooks.answerPresence(3)
+        #expect(await ent3Settle { presenter.lobbyPresence?.count == 3 })
+        let room = presenter.path.last?.roomId ?? ""
+        for phase in [MeetingPhaseKind.waiting, .entering] {
+            presenter.apply(PremeetingInputs.make(callSession: 1, phase: phase, roomLabel: room, currentRoomId: room,
+                                                  waitingFor: WaitingFor(hostPresent: true, hostName: "Samuel")))
+            #expect(presenter.lobbyStatus?.routeId == routeId)
+            #expect(presenter.lobbyPresence?.kind == .hidden, "\(phase)")
+        }
+        presenter.setPath([])
     }
 
     @Test func presenceStopsOnDisappearAndWhileTheAppIsInactive() async {
@@ -535,7 +554,7 @@ struct ENT3LobbyTests {
         lobby.start()
         defer { lobby.stop() }
         #expect(lobby.premeeting.lobbyMedia?.preview == .blocked)
-        #expect(lobby.premeeting.lobbyStatus?.isPrimaryEnabled == true)
+        #expect(lobby.premeeting.lobbyStatus?.card.isButtonEnabled == true)
         #expect(lobby.premeeting.lobbyIdentity?.guestName == PremeetingFixtureScript.lobbyGuestName)
 
         lobby.premeeting.setMicIntent(true)
@@ -548,8 +567,8 @@ struct ENT3LobbyTests {
         let missing = PremeetingFixtureSession(state: .lobbyNameMissing)
         missing.start()
         defer { missing.stop() }
-        #expect(missing.premeeting.lobbyStatus?.isPrimaryEnabled == false)
-        #expect(missing.premeeting.lobbyStatus?.primaryReason == LobbyPrimaryReason.nameMissingJoin.rawValue)
+        #expect(missing.premeeting.lobbyStatus?.card.isButtonEnabled == false)
+        #expect(missing.premeeting.lobbyStatus?.card.detail == .nameMissing)
 
         let fresh = PremeetingFixtureSession(state: .lobbyNewMeeting)
         fresh.start()

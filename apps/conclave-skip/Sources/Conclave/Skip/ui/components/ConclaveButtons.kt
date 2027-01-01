@@ -3,6 +3,7 @@ package conclave.module
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -31,13 +32,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -100,7 +104,7 @@ internal object ConclaveBrandButtonMetrics {
 internal fun ConclaveBrandButton(
     title: String, isMain: Boolean, identifier: String, onClick: () -> Unit, modifier: Modifier = Modifier,
     enabled: Boolean = true, pending: Boolean = false, maxLines: Int = Int.MAX_VALUE, icon: ImageVector? = null,
-    compact: Boolean = false,
+    compact: Boolean = false, reservedTitles: List<String> = emptyList(),
 ) {
     val scheme = MaterialTheme.colorScheme
     val ext = LocalConclaveExtendedColors.current
@@ -144,14 +148,38 @@ internal fun ConclaveBrandButton(
             Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp))
             Spacer(Modifier.width(8.dp))
         }
-        ConclaveText(
-            title, line = "$identifier.title", textAlign = TextAlign.Center, maxLines = maxLines,
-            style = MaterialTheme.typography.bodyLarge.copy(
-                fontSize = if (compact) 15.sp else 17.sp,
-                letterSpacing = 0.sp,
-                fontWeight = if (isMain) FontWeight.Bold else FontWeight.SemiBold,
-            ),
+        val style = MaterialTheme.typography.bodyLarge.copy(
+            fontSize = if (compact) 15.sp else 17.sp,
+            letterSpacing = 0.sp,
+            fontWeight = if (isMain) FontWeight.Bold else FontWeight.SemiBold,
         )
+        ReservedHeight(others = reservedTitles, style = style, contentAlignment = Alignment.Center) {
+            ConclaveText(title, line = "$identifier.title", textAlign = TextAlign.Center, maxLines = maxLines, style = style)
+        }
+    }
+}
+
+@Composable
+internal fun ReservedHeight(
+    others: List<String>, style: TextStyle, modifier: Modifier = Modifier, contentAlignment: Alignment = Alignment.CenterStart,
+    grows: Boolean = true, content: @Composable () -> Unit,
+) {
+    Layout(
+        modifier = modifier,
+        content = {
+            Box(contentAlignment = contentAlignment) { content() }
+            for (other in others) {
+                Text(other, style = style, modifier = Modifier.clearAndSetSemantics { })
+            }
+        },
+    ) { measurables, constraints ->
+        val shown = measurables.first().measure(constraints.copy(minHeight = 0))
+        val hidden = measurables.drop(1).map { it.measure(constraints.copy(minWidth = 0, minHeight = 0)) }
+        val reserved = hidden.maxOfOrNull { it.height } ?: 0
+        val height = if (grows) maxOf(shown.height, reserved) else reserved
+        layout(shown.width, height) {
+            shown.placeRelative(0, contentAlignment.align(IntSize(0, shown.height), IntSize(0, height), layoutDirection).y)
+        }
     }
 }
 

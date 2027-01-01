@@ -26,65 +26,55 @@ struct ENT5EntryTransitionTests {
                               isNetworkOffline: offline)
     }
 
-    private func waiting(message: String = "", offline: Bool = false, restart: String = "") -> PremeetingInputs {
-        PremeetingInputs.make(callSession: 1, phase: .waiting, noticeText: message, roomLabel: Self.room,
-                              currentRoomId: Self.room, isNetworkOffline: offline, serverRestartText: restart)
+    private func waiting(_ waitingFor: WaitingFor? = nil, offline: Bool = false, restart: String = "") -> PremeetingInputs {
+        PremeetingInputs.make(callSession: 1, phase: .waiting, roomLabel: Self.room, currentRoomId: Self.room,
+                              isNetworkOffline: offline, serverRestartText: restart, waitingFor: waitingFor)
     }
 
-    @Test func theFullScreenWaitStaysUpUntilTheCallOrTheLobbyTakesOver() {
+    @Test func theWaitingCardSaysWhoCanLetYouInAndWhatStandsInTheWay() {
+        let host = WaitingFor(hostPresent: true, hostName: "Samuel")
         let presenter = presenter()
-        var shown = false
-        func step(_ inputs: PremeetingInputs) -> Bool {
-            presenter.apply(inputs)
-            if let mode = presenter.lobbyStatus?.mode {
-                shown = LobbyStatusPolicy.showsWaitingScreen(wasShown: shown, mode: mode)
-            }
-            return shown
-        }
-        #expect(!step(entering()), "joining keeps the lobby and its camera on screen")
-        #expect(step(waiting()), "asking to join takes the whole screen")
-        #expect(step(waiting(offline: true)), "a lost connection does not bring the lobby back")
-        #expect(step(entering()), "being let in goes straight to the call")
-        #expect(!LobbyStatusPolicy.showsWaitingScreen(wasShown: true, mode: .failed), "a failed join shows the lobby and its error")
-        #expect(!LobbyStatusPolicy.showsWaitingScreen(wasShown: true, mode: .editing))
-    }
-
-    @Test func waitingKindsFollowTheS10Table() {
-        #expect(WaitingKindPolicy.classify(waitingMessage: "", isNetworkOffline: false, serverRestartText: "", isReconnecting: false) == .standard)
-        #expect(WaitingKindPolicy.classify(waitingMessage: "This meeting is locked. Waiting for the host to let you in.",
-                                           isNetworkOffline: false, serverRestartText: "", isReconnecting: false) == .locked)
-        #expect(WaitingKindPolicy.classify(waitingMessage: "No one to let you in.", isNetworkOffline: false,
-                                           serverRestartText: "", isReconnecting: false) == .noHost)
-        #expect(WaitingKindPolicy.classify(waitingMessage: "A host is available to let you in.", isNetworkOffline: false,
-                                           serverRestartText: "", isReconnecting: false) == .hostAvailable)
-        #expect(WaitingKindPolicy.classify(waitingMessage: "", isNetworkOffline: false, serverRestartText: "",
-                                           isReconnecting: true) == .reconnecting)
-
-        #expect(WaitingKindPolicy.classify(waitingMessage: "This meeting is locked.", isNetworkOffline: true,
-                                           serverRestartText: "Restarting", isReconnecting: true) == .offline)
-        #expect(WaitingKindPolicy.classify(waitingMessage: "This meeting is locked.", isNetworkOffline: false,
-                                           serverRestartText: "Restarting", isReconnecting: true) == .serverRestarting)
-        #expect(WaitingKindPolicy.classify(waitingMessage: "", isNetworkOffline: false, serverRestartText: "  ",
-                                           isReconnecting: false) == .standard)
-    }
-
-    @Test func theWaitingLobbyPublishesItsKindAndReturnsWhenOnline() {
-        let presenter = presenter()
-        presenter.apply(waiting(message: "This meeting is locked. Waiting for the host to let you in."))
+        presenter.apply(waiting(host))
+        let routeId = presenter.path.last?.id
         #expect(presenter.lobbyStatus?.mode == .waiting)
-        #expect(presenter.lobbyStatus?.waitingKind == .locked)
-        presenter.apply(waiting(message: "This meeting is locked. Waiting for the host to let you in.", offline: true))
-        #expect(presenter.lobbyStatus?.waitingKind == .offline)
+        #expect(presenter.lobbyStatus?.card.detail == .hostCanLetIn && presenter.lobbyStatus?.card.detailText == "Samuel")
+        presenter.apply(waiting(host, offline: true))
+        #expect(presenter.lobbyStatus?.card.title == .offline && presenter.lobbyStatus?.card.detail == .keepsPlace)
+        presenter.apply(waiting(host))
+        #expect(presenter.lobbyStatus?.card.title == .askingToJoin)
+        presenter.apply(waiting(host, restart: "Conclave is updating. Hang on for a moment."))
+        #expect(presenter.lobbyStatus?.card.title == .reconnecting && presenter.lobbyStatus?.card.detail == .keepsPlace)
+        presenter.apply(waiting(WaitingFor(hostPresent: false, hostName: "")))
+        #expect(presenter.lobbyStatus?.card.title == .nobodyHere)
+        #expect(presenter.path.last?.id == routeId, "every state is the same page")
+    }
 
-        presenter.apply(waiting(message: "This meeting is locked. Waiting for the host to let you in."))
-        #expect(presenter.lobbyStatus?.waitingKind == .locked)
-        presenter.apply(waiting(restart: "Conclave is updating. Hang on for a moment."))
-        #expect(presenter.lobbyStatus?.waitingKind == .serverRestarting)
-        #expect(presenter.lobbyStatus?.waitingText == "Conclave is updating. Hang on for a moment.")
+    @Test func beingLetInKeepsTheAskingWordsUntilTheCallOpens() {
+        let host = WaitingFor(hostPresent: true, hostName: "Samuel")
+        let presenter = presenter()
+        presenter.apply(waiting(host))
+        let asking = presenter.lobbyStatus?.card
+        presenter.apply(PremeetingInputs.make(callSession: 1, phase: .entering, roomLabel: Self.room, currentRoomId: Self.room,
+                                              waitingFor: host))
+        #expect(presenter.lobbyStatus?.mode == .connecting)
+        #expect(presenter.lobbyStatus?.card == asking)
+        presenter.apply(PremeetingInputs.make(callSession: 1, phase: .inCall, roomLabel: Self.room,
+                                              hasBeenAdmittedThisSession: true, currentRoomId: Self.room))
+        #expect(presenter.root == PremeetingRootDecision.call, "nothing sits between the card and the call")
+        #expect(presenter.lobbyStatus?.card == asking, "the card keeps its words while the call opens over it")
+    }
 
-        presenter.apply(waiting(restart: "sfu draining, websocket closing"))
-        #expect(presenter.lobbyStatus?.waitingKind == .serverRestarting)
-        #expect(presenter.lobbyStatus?.waitingText == "")
+    @Test func joiningKeepsItsButtonWhileTheCallOpensOverTheCard() {
+        let presenter = presenter()
+        presenter.apply(entering())
+        let joining = presenter.lobbyStatus?.card
+        let presence = presenter.lobbyPresence
+        #expect(joining?.button == .joining && presence?.kind == .hidden)
+        presenter.apply(PremeetingInputs.make(callSession: 1, phase: .inCall, roomLabel: Self.room,
+                                              hasBeenAdmittedThisSession: true, currentRoomId: Self.room))
+        #expect(presenter.lobbyStatus?.card == joining)
+        #expect(presenter.lobbyPresence == presence, "the line under the room name stays too")
+        #expect(presenter.lobbyStatus?.mode == .editing, "the meeting is not being joined any more")
     }
 
     @Test func initialFailuresMapToTheirClasses() {
@@ -98,57 +88,64 @@ struct ENT5EntryTransitionTests {
         #expect(EntryFailurePolicy.issue(category: "rejectedByServer", diagnosticCode: "message.rejected", serverText: "Webinar is full.") == .failedServerText)
         #expect(EntryFailurePolicy.issue(category: "", diagnosticCode: "", serverText: "xhr poll error") == .failedUnknown)
         #expect(EntryFailurePolicy.issue(category: "", diagnosticCode: "", serverText: "") == .failedUnknown)
-        #expect(EntryFailurePolicy.isFailure(.failedMedia) && !EntryFailurePolicy.isFailure(.offline))
+        let tooOften = MeetingErrorClassifier.classify(serverMessage: "You can ask again in a few minutes.", context: .join)
+        #expect(EntryFailurePolicy.issue(category: tooOften.category.rawValue, diagnosticCode: tooOften.diagnosticCode,
+                                         serverText: tooOften.serverText) == .askedTooOften, "the server's limit, not a broken connection")
     }
 
     @Test func theFailedLobbyCarriesTheClassAndKeepsTheInput() {
         let presenter = presenter()
-        presenter.apply(entering())
+        presenter.apply(PremeetingInputs.make(callSession: 1, phase: .entering, roomLabel: Self.room, currentRoomId: Self.room,
+                                              accountName: "Avery"))
         let routeId = presenter.path.last?.id ?? -1
         presenter.apply(PremeetingInputs.make(callSession: 1, phase: .outcome, outcomeId: 3, outcomeKind: .joinFailed,
-                                              roomLabel: Self.room, currentRoomId: Self.room,
+                                              roomLabel: Self.room, currentRoomId: Self.room, accountName: "Avery",
                                               joinFailureCategory: MeetingErrorCategory.serverUnreachable.rawValue,
                                               joinFailureCode: "url.unreachable"))
-        #expect(presenter.outcome == nil, "an initial failure stays in the lobby (S10 R6 b)")
+        #expect(presenter.home.card == nil, "an initial failure stays in the lobby (S10 R6 b)")
         #expect(presenter.lobbyStatus?.mode == .failed)
         #expect(presenter.lobbyStatus?.issue == .failedNetwork)
-        #expect(presenter.lobbyStatus?.issueServerText == "")
+        #expect(presenter.lobbyStatus?.card.title == .couldNotJoin && presenter.lobbyStatus?.card.detail == .checkConnection)
         #expect(presenter.path.last?.id == routeId, "8 l4: the same lobby (and its input) stays")
     }
 
-    @Test func offlineWhileConnectingKeepsThePendingPrimaryAndShowsTheRow() {
+    @Test func offlineWhileJoiningKeepsTheSpinnerAndSaysSo() {
         let presenter = presenter()
         presenter.apply(entering(offline: true))
         #expect(presenter.lobbyStatus?.mode == .connecting)
-        #expect(presenter.lobbyStatus?.issue == .offline)
-        #expect(presenter.lobbyStatus?.isPrimaryEnabled == false)
+        #expect(presenter.lobbyStatus?.card.title == .offline && presenter.lobbyStatus?.card.button == .joining)
         presenter.apply(entering(offline: false))
-        #expect(presenter.lobbyStatus?.issue == LobbyIssue.none)
+        #expect(presenter.lobbyStatus?.card.title == .readyToJoin && presenter.lobbyStatus?.card.button == .joining)
     }
 
-    @Test func theSlowNoticeAppearsOnceForAVisibleConnectingLobby() async {
+    @Test func theSlowWordsAppearOnceForAVisibleJoiningLobby() async {
         let presenter = presenter()
         presenter.apply(entering())
         #expect(presenter.liveTaskCount == 0, "no timer for a lobby nobody sees")
         let routeId = presenter.path.last?.id ?? -1
-        let tokens = presenter.feedbackState.token.sequence
+        let quiet = presenter.feedbackState
         presenter.lobbyDidAppear(routeId: routeId)
         #expect(presenter.liveTaskCount == 1)
-        #expect(await ent5Settle { presenter.lobbyStatus?.showsSlowNotice == true })
-        #expect(presenter.feedbackState.token.kind == .stillConnecting)
-        #expect(presenter.feedbackState.token.sequence == tokens + 1, "stillConnecting once per attempt")
+        #expect(await ent5Settle { presenter.lobbyStatus?.card.title == .stillJoining })
+        #expect(presenter.lobbyStatus?.card.detail == .takingLonger && presenter.lobbyStatus?.card.button == .joining)
         #expect(presenter.liveTaskCount == 0)
-        try? await Task.sleep(nanoseconds: 30_000_000)
-        #expect(presenter.feedbackState.token.sequence == tokens + 1)
+        #expect(presenter.feedbackState == quiet, "the words change without a buzz")
 
         presenter.apply(waiting())
-        #expect(presenter.lobbyStatus?.showsSlowNotice == false)
+        #expect(presenter.lobbyStatus?.card.title == .askingToJoin)
         presenter.apply(entering())
-        #expect(presenter.lobbyStatus?.showsSlowNotice == false)
+        #expect(presenter.lobbyStatus?.card.title == .readyToJoin, "a new wait starts its own two seconds")
         #expect(presenter.liveTaskCount == 1)
         presenter.lobbyDidDisappear(routeId: routeId)
         #expect(presenter.liveTaskCount == 0)
-        #expect(SlowNoticeExpectations.policyRows())
+    }
+
+    @Test func theSlowWordsWaitTwoSecondsAndOnlyWhileJoiningIsOnScreen() {
+        #expect(PremeetingPresenter().slowNoticeDelayMillis == 2000)
+        #expect(EntrySlowNoticePolicy.runs(isJoining: true, isLobbyVisible: true, alreadyShown: false))
+        #expect(!EntrySlowNoticePolicy.runs(isJoining: true, isLobbyVisible: false, alreadyShown: false))
+        #expect(!EntrySlowNoticePolicy.runs(isJoining: true, isLobbyVisible: true, alreadyShown: true))
+        #expect(!EntrySlowNoticePolicy.runs(isJoining: false, isLobbyVisible: true, alreadyShown: false))
     }
 
     @Test func cancelAndTheCallEndTheSlowNoticeTask() {
@@ -254,10 +251,7 @@ struct ENT5EntryTransitionTests {
         #expect(!EntryTransitionPolicy.isUsableCardFrame(recordedRouteId: 3, lobbyRouteId: 4, width: 320, height: 400))
         #expect(!EntryTransitionPolicy.isUsableCardFrame(recordedRouteId: 0, lobbyRouteId: 0, width: 320, height: 400))
         #expect(!EntryTransitionPolicy.isUsableCardFrame(recordedRouteId: 3, lobbyRouteId: 3, width: 0, height: 400))
-        #expect(abs(EntryTransitionPolicy.iosRevealDelaySeconds - 0.266) < 0.001)
         #expect(EntryTransitionPolicy.revealDurationMillis == 160)
-        #expect(EntryTransitionPolicy.androidRevealDelayMillis == 220 && EntryTransitionPolicy.androidPremeetingFadeMillis == 120)
-        #expect(EntryPresentation.legacyOverlay.armsLegacyOverlay && !EntryPresentation.native.armsLegacyOverlay)
     }
 
     @Test func theEntryFixturesReachTheirStates() {
@@ -266,12 +260,13 @@ struct ENT5EntryTransitionTests {
             .failedServerBusy: { $0.lobbyStatus?.mode == .connecting },
             .retryAfter: { $0.lobbyStatus?.mode == .connecting },
             .recoveringBeforeAdmission: { $0.root.root == .premeeting && $0.root.showsReconnecting && $0.lobbyStatus?.mode == .connecting },
-            .waitingLocked: { $0.lobbyStatus?.waitingKind == .locked },
-            .waitingNoHost: { $0.lobbyStatus?.waitingKind == .noHost },
-            .waitingHostAvailable: { $0.lobbyStatus?.waitingKind == .hostAvailable },
-            .waitingReconnecting: { $0.lobbyStatus?.mode == .waiting && $0.lobbyStatus?.waitingKind == .reconnecting },
-            .waitingOffline: { $0.lobbyStatus?.waitingKind == .offline },
-            .waitingServerRestarting: { $0.lobbyStatus?.waitingKind == .serverRestarting && !($0.lobbyStatus?.waitingText ?? "").isEmpty },
+            .waitingNoHost: { $0.lobbyStatus?.card.title == .nobodyHere },
+            .waiting: { $0.lobbyStatus?.card.detail == .hostCanLetIn && $0.lobbyStatus?.card.detailText == "Samuel" },
+            .waitingHostAvailable: { $0.lobbyStatus?.card.detail == .someoneCanLetIn },
+            .waitingReconnecting: { $0.lobbyStatus?.mode == .waiting && $0.lobbyStatus?.card.title == .reconnecting },
+            .waitingOffline: { $0.lobbyStatus?.card.title == .offline && $0.lobbyStatus?.card.detail == .keepsPlace },
+            .waitingServerRestarting: { $0.lobbyStatus?.card.title == .reconnecting },
+            .askedTooOften: { $0.lobbyStatus?.card.detail == .askAgainLater && $0.lobbyStatus?.card.button == .askAgain },
             .waitingToAdmitted: { $0.lobbyStatus?.mode == .waiting },
             .waitingDenied: { $0.lobbyStatus?.mode == .waiting }
         ]
@@ -282,16 +277,6 @@ struct ENT5EntryTransitionTests {
             #expect(check(session.premeeting), "\(state)")
             #expect(session.premeeting.lobbyMedia != nil, "\(state): the card stays with live toggles")
         }
-    }
-}
-
-private enum SlowNoticeExpectations {
-    static func policyRows() -> Bool {
-        EntrySlowNoticePolicy.runs(mode: .connecting, isLobbyVisible: true, alreadyShown: false)
-            && !EntrySlowNoticePolicy.runs(mode: .connecting, isLobbyVisible: false, alreadyShown: false)
-            && !EntrySlowNoticePolicy.runs(mode: .connecting, isLobbyVisible: true, alreadyShown: true)
-            && !EntrySlowNoticePolicy.runs(mode: .waiting, isLobbyVisible: true, alreadyShown: false)
-            && EntrySlowNoticePolicy.delayMillis == 8000
     }
 }
 
@@ -343,31 +328,4 @@ private func ent5Settle(_ condition: () -> Bool) async -> Bool {
     }
     return condition()
 }
-
-#if os(macOS)
-
-@MainActor
-@Suite(.serialized)
-struct ENT5EntryCoreDeltaTests {
-    private func viewModel() -> MeetingViewModel {
-        let viewModel = isolatedViewModel()
-        viewModel.state = MeetingState(userId: "local@example.com#local-session", sessionId: "local-session")
-        return viewModel
-    }
-
-    @Test func theNativeRouteNeverArmsTheLegacyEntryOverlay() {
-        let native = viewModel()
-        native.entryPresentation = EntryPresentation.native
-        native.beginMeetingEntry(action: .join)
-        #expect(!native.state.isEnteringMeeting, "8 l7: isEnteringMeeting stays false on the native route")
-        #expect(!native.isMeetingEntrySafetyTaskArmed, "no 12 s safety task")
-        let legacy = viewModel()
-        legacy.beginMeetingEntry(action: .join)
-        #expect(legacy.state.isEnteringMeeting, "the legacy route keeps its overlay")
-        #expect(legacy.isMeetingEntrySafetyTaskArmed)
-        legacy.clearMeetingEntry()
-        #expect(!legacy.isMeetingEntrySafetyTaskArmed)
-    }
-}
-#endif
 #endif

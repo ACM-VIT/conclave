@@ -12,7 +12,7 @@ struct CountdownText: View {
 
         let key: LocalizedStringKey = "Starts in \(Text(timerInterval: now...end, countsDown: true))"
         Text(key, bundle: .module)
-            .font(.title.monospacedDigit())
+            .font(.title2.monospacedDigit())
             .accessibilityIdentifier("webinar.countdown")
     }
 }

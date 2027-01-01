@@ -30,16 +30,14 @@ struct PrejoinAudioOnlySnapshotTests {
             let blocked = device(camera: .denied)
             let media = LobbySnapshotPolicy.media(routeId: 1, micIntentOn: true, cameraIntentOn: false, device: blocked,
                                                   avatarName: "Avery", avatarSeed: "", audioOnlyOn: true)
-            #expect(LobbyStatusPolicy.rows(status: nil, media: media, supportsRationale: android, offersAppInfo: android)
-                .allSatisfy { $0.mediaKind != .camera }, "android \(android)")
+            #expect(LobbyStatusPolicy.row(media: media, supportsRationale: android) == nil, "android \(android)")
             #expect(media.preview == .off, "no blocked-camera overlay in audio-only mode")
 
             let bothBlocked = LobbySnapshotPolicy.media(routeId: 1, micIntentOn: true, cameraIntentOn: false,
                                                         device: device(microphone: .denied, camera: .denied),
                                                         avatarName: "Avery", avatarSeed: "", audioOnlyOn: true)
-            let rows = LobbyStatusPolicy.rows(status: nil, media: bothBlocked, supportsRationale: android, offersAppInfo: android)
-            #expect(rows.contains { $0.kind == .microphone }, "the microphone still needs permission, android \(android)")
-            #expect(!rows.contains { $0.kind == .media || $0.kind == .camera }, "android \(android)")
+            #expect(LobbyStatusPolicy.row(media: bothBlocked, supportsRationale: android)?.kind == .microphone,
+                    "the microphone still needs permission, android \(android)")
         }
     }
 }
@@ -150,7 +148,7 @@ struct PrejoinAudioOnlyLobbyTests {
         lobby.startOrJoin()
         #expect(viewModel.state.isAudioOnlyMode)
         #expect(await settle { viewModel.state.connectionState == .joined })
-        #expect(call.calls.count("consume:mic") > 0)
+        #expect(await settle { call.calls.count("consume:mic") > 0 && !viewModel.isSettingUpJoinMedia })
         #expect(call.calls.count("consume:camera") == 0)
         #expect(call.calls.count("consume:screen") == 0)
         #expect(viewModel.state.participant(for: cameraUser)?.isCameraOff == false)

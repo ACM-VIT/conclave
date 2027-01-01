@@ -9,84 +9,84 @@ struct WebinarLandingView: View {
 
     var body: some View {
         let snapshot = premeeting.webinar?.routeId == route.id ? premeeting.webinar : nil
-        let status = snapshot?.status ?? .loading
-        let isJoining = WebinarLandingPolicy.isJoining(status)
-        WebinarLandingContent(snapshot: snapshot, premeeting: premeeting)
-            .safeAreaInset(edge: .top, spacing: 0) {
-                if WebinarLandingPolicy.showsTopBar(status) {
-                    ConclaveTopBar {
-                        ConclaveBackButton { dismiss() }
-                    } trailing: {
-                        EmptyView()
-                    }
-                }
+        let isJoining = snapshot?.card?.button == .joining
+        Group {
+            if let snapshot, let card = snapshot.card {
+                WebinarPage(snapshot: snapshot, card: card, premeeting: premeeting)
+            } else {
+                ConclaveLoadingStatus(label: ConclaveStrings.text("Loading Webinar"), identifier: "webinar.loading")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .background(HostingTheme.background.ignoresSafeArea())
-            .background { ConclaveSwipeBack(isEnabled: !isJoining) }
-            .navigationTitle(ConclaveStrings.text("Webinar"))
-            .toolbar(.hidden, for: .navigationBar)
-            .task(id: route.id) {
-                premeeting.webinarDidAppear(routeId: route.id)
-            }
-            .onDisappear {
-                premeeting.webinarDidDisappear(routeId: route.id)
-            }
-            .onChange(of: scenePhase) { _, phase in
-
-                premeeting.webinarSceneDidChange(isActive: phase == .active)
-            }
-            .onChange(of: snapshot?.status) { previous, current in
-
-                guard let previous, let current, previous != current, WebinarLandingPolicy.announces(current) else { return }
-                AccessibilityNotification.Announcement(WebinarLandingCopy.announcement(current)).post()
-            }
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("webinar")
-    }
-}
-
-private struct WebinarLandingContent: View {
-    let snapshot: WebinarLandingSnapshot?
-    let premeeting: PremeetingPresenter
-
-    var body: some View {
-        if let snapshot, snapshot.status != .loading {
-            switch snapshot.status {
-            case .joining, .almostThere, .waitingForHost:
-                WebinarProgress(snapshot: snapshot, premeeting: premeeting)
-            case .locked, .full, .unavailable, .ended, .cancelled, .failed:
-                WebinarStatusMessage(snapshot: snapshot, premeeting: premeeting)
-            default:
-                WebinarDetails(snapshot: snapshot, premeeting: premeeting)
-            }
-        } else {
-            ConclaveLoadingStatus(label: ConclaveStrings.text("Loading Webinar"), identifier: "webinar.loading")
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            ConclaveTopBar {
+                if isJoining {
+                    Button(ConclaveStrings.text("Cancel"), role: .cancel) { premeeting.cancelJoin() }
+                        .keyboardShortcut(.cancelAction)
+                        .accessibilityIdentifier("webinar.cancel")
+                } else {
+                    ConclaveBackButton { dismiss() }
+                }
+            } trailing: {
+                EmptyView()
+            }
+        }
+        .background(HostingTheme.background.ignoresSafeArea())
+        .background { ConclaveSwipeBack(isEnabled: !isJoining) }
+        .navigationTitle(ConclaveStrings.text("Webinar"))
+        .toolbar(.hidden, for: .navigationBar)
+        .task(id: route.id) {
+            premeeting.webinarDidAppear(routeId: route.id)
+        }
+        .onDisappear {
+            premeeting.webinarDidDisappear(routeId: route.id)
+        }
+        .onChange(of: scenePhase) { _, phase in
+            premeeting.webinarSceneDidChange(isActive: phase == .active)
+        }
+        .onChange(of: snapshot?.card) { previous, next in
+            guard let next, let snapshot else { return }
+            if next.button == .joining && previous?.button != .joining {
+                AccessibilityNotification.Announcement(WebinarLandingCopy.button(.joining)).post()
+            } else if next.announces(after: previous) {
+                AccessibilityNotification.Announcement(
+                    WebinarLandingCopy.title(next.title) + ". " + WebinarLandingCopy.detail(next.detail, snapshot: snapshot)).post()
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("webinar")
     }
 }
 
-private struct WebinarDetails: View {
+private struct WebinarPage: View {
     let snapshot: WebinarLandingSnapshot
+    let card: WebinarCard
     let premeeting: PremeetingPresenter
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var calendarDraft: WebinarCalendarDraft? = nil
 
-    private var startsInScroll: Bool { dynamicTypeSize.isAccessibilitySize }
+    private var buttonsInScroll: Bool { dynamicTypeSize.isAccessibilitySize }
+
+    private var asksForWords: Bool { card.button == .startWatching || card.button == .joining }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                WebinarHeader(tag: snapshot.tag, title: snapshot.title, hostName: snapshot.hostName)
-                if snapshot.status == .early {
-                    WebinarEarlySections(snapshot: snapshot) {
-                        calendarDraft = WebinarLandingCopy.calendarDraft(snapshot)
+                WebinarHeader(snapshot: snapshot)
+                WebinarStatusCard(snapshot: snapshot, card: card)
+                if asksForWords {
+                    Group {
+                        if snapshot.needsName {
+                            WebinarNameSection(routeId: snapshot.routeId, limit: snapshot.nameLimit, premeeting: premeeting)
+                        }
+                        if snapshot.needsInviteCode {
+                            WebinarInviteSection(routeId: snapshot.routeId, isInvalid: snapshot.inviteCodeInvalid, premeeting: premeeting)
+                        }
                     }
-                } else {
-                    WebinarOpenSections(snapshot: snapshot, premeeting: premeeting)
+                    .disabled(card.button == .joining)
                 }
-                if startsInScroll {
-                    WebinarPrimaryBar(snapshot: snapshot, premeeting: premeeting)
+                if buttonsInScroll {
+                    buttons
                 }
             }
             .frame(maxWidth: CGFloat(PremeetingLayoutPolicy.homeContentMaxWidth))
@@ -97,8 +97,8 @@ private struct WebinarDetails: View {
         .scrollDismissesKeyboard(.interactively)
         .conclaveScreenBackground()
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if !startsInScroll {
-                WebinarPrimaryBar(snapshot: snapshot, premeeting: premeeting)
+            if !buttonsInScroll {
+                buttons
                     .frame(maxWidth: CGFloat(PremeetingLayoutPolicy.homeContentMaxWidth))
                     .frame(maxWidth: .infinity)
                     .background(HostingTheme.background.ignoresSafeArea())
@@ -111,98 +111,92 @@ private struct WebinarDetails: View {
             .ignoresSafeArea()
         }
     }
+
+    private var buttons: some View {
+        VStack(spacing: 12) {
+            ConclaveButton(WebinarLandingCopy.button(card.button),
+                           role: card.button == .leave || card.button == .home ? .tonal : .primary,
+                           isEnabled: card.button != .startWatching || snapshot.isPrimaryEnabled,
+                           isPending: card.button == .joining, identifier: "webinar." + card.button.rawValue, action: press)
+            if card.button == .addToCalendar, let url = URL(string: snapshot.link), !snapshot.link.isEmpty {
+                ShareLink(item: url) {
+                    ConclaveBrandButtonLabel(title: ConclaveStrings.text("Share link"), systemImage: "", isPending: false, lineLimit: nil)
+                }
+                .buttonStyle(ConclaveBrandButtonStyle(isMain: false))
+                .accessibilityIdentifier("webinar.share")
+            }
+            if card.asksAgreement {
+                LegalAgreementLine(agreement: .joining)
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 12)
+        .padding(.bottom, card.asksAgreement ? 2 : 8)
+    }
+
+    private func press() {
+        switch card.button {
+        case .addToCalendar:
+            calendarDraft = WebinarLandingCopy.calendarDraft(snapshot)
+        case .startWatching:
+            premeeting.startWatching()
+        case .tryAgain:
+            premeeting.retryWebinar()
+        case .leave, .home:
+            premeeting.webinarBackHome()
+        case .joining:
+            break
+        }
+    }
 }
 
 private struct WebinarHeader: View {
-    let tag: WebinarLandingTag
-    let title: String
-    let hostName: String
+    let snapshot: WebinarLandingSnapshot
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if tag != .none {
-                Text(WebinarLandingCopy.tag(tag))
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(tag == .live ? HostingTheme.coralText : HostingTheme.secondaryText)
-                    .accessibilityIdentifier("webinar.tag")
-            }
-            Text(title.isEmpty ? ConclaveStrings.text("Join the Audience") : title)
-                .conclaveHeading(size: 26, relativeTo: .title)
+        let detail = WebinarLandingCopy.place(snapshot)
+        VStack(alignment: .leading, spacing: 5) {
+            Text(snapshot.title.isEmpty ? ConclaveStrings.text("Join the Audience") : snapshot.title)
+                .conclaveHeading(size: 23)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("webinar.title")
-            Text(hostName.isEmpty ? ConclaveStrings.text("Hosted by the organizer")
-                 : ConclaveStrings.format("Hosted by %@", hostName))
-                .font(.subheadline)
-                .foregroundStyle(HostingTheme.secondaryText)
-                .accessibilityIdentifier("webinar.host")
+            if !detail.isEmpty {
+                Text(detail)
+                    .font(.callout)
+                    .foregroundStyle(HostingTheme.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("webinar.host")
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 20)
     }
 }
 
-private struct WebinarEarlySections: View {
+private struct WebinarStatusCard: View {
     let snapshot: WebinarLandingSnapshot
-    let onAddToCalendar: () -> Void
-
-    private var opensNote: String {
-        guard snapshot.earlyEntryMinutes > 0 else { return "" }
-        return ConclaveStrings.format("The lobby opens %lld minutes before the start.", Int64(snapshot.earlyEntryMinutes))
-    }
+    let card: WebinarCard
 
     var body: some View {
-        LobbyGroupedSection(footer: opensNote, footerIdentifier: "webinar.opensNote") {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(ConclaveStrings.text("You\u{2019}re a Little Early"))
-                    .font(.headline)
-                if snapshot.startsAtMillis > 0.0 {
+        LobbyGroupedSection {
+            VStack(alignment: .leading, spacing: 4) {
+                if card.title == .startsIn {
                     CountdownText(startsAtMillis: snapshot.startsAtMillis)
+                } else {
+                    Text(WebinarLandingCopy.title(card.title))
+                        .font(.title2)
                 }
+                Text(WebinarLandingCopy.detail(card.detail, snapshot: snapshot))
+                    .font(.subheadline)
+                    .foregroundStyle(HostingTheme.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
             .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("webinar.early")
+            .accessibilityIdentifier("webinar.card." + card.title.rawValue)
         }
-        VStack(spacing: 10) {
-            if snapshot.startsAtMillis > 0.0 {
-                ConclaveButton(ConclaveStrings.text("Add to Calendar"), role: .tonal, identifier: "webinar.calendar",
-                               action: onAddToCalendar)
-            }
-            if let url = URL(string: snapshot.link), !snapshot.link.isEmpty {
-                ShareLink(item: url) {
-                    Text(ConclaveStrings.text("Share Link"))
-                        .fontWeight(.semibold)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.borderless)
-                .tint(HostingTheme.coralText)
-                .accessibilityIdentifier("webinar.share")
-            }
-        }
-        .padding(.horizontal, 20)
-    }
-}
-
-private struct WebinarOpenSections: View {
-    let snapshot: WebinarLandingSnapshot
-    let premeeting: PremeetingPresenter
-
-    var body: some View {
-        if snapshot.needsName {
-            WebinarNameSection(routeId: snapshot.routeId, limit: snapshot.nameLimit, premeeting: premeeting)
-        }
-        if snapshot.needsInviteCode {
-            WebinarInviteSection(routeId: snapshot.routeId, isInvalid: snapshot.inviteCodeInvalid, premeeting: premeeting)
-        }
-        Text(ConclaveStrings.text("You\u{2019}ll join as an attendee. Your camera and mic stay off."))
-            .font(.footnote)
-            .foregroundStyle(HostingTheme.secondaryText)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, 20)
-            .accessibilityIdentifier("webinar.attendeeNote")
     }
 }
 
@@ -278,130 +272,82 @@ private struct WebinarInviteSection: View {
     }
 }
 
-private struct WebinarProgress: View {
-    let snapshot: WebinarLandingSnapshot
-    let premeeting: PremeetingPresenter
-
-    var body: some View {
-        ConclaveFullScreenStatus(title: WebinarLandingCopy.progressTitle(snapshot.status), message: snapshot.title) {
-            ConclaveButton(ConclaveStrings.text("Cancel"), role: .tonal, identifier: "webinar.cancel") { premeeting.cancelJoin() }
-                .keyboardShortcut(.cancelAction)
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("webinar.progress")
-    }
-}
-
-private struct WebinarStatusMessage: View {
-    let snapshot: WebinarLandingSnapshot
-    let premeeting: PremeetingPresenter
-
-    var body: some View {
-        ConclaveFullScreenStatus(title: WebinarLandingCopy.messageTitle(snapshot.status), message: message) {
-            if snapshot.action == .tryAgain {
-                ConclaveButton(ConclaveStrings.text("Try Again"), identifier: "webinar.status.tryAgain") { premeeting.retryWebinar() }
-            } else if snapshot.action == .backHome {
-                ConclaveButton(ConclaveStrings.text("Back to Home"), role: .tonal, identifier: "webinar.status.backHome") {
-                    premeeting.webinarBackHome()
-                }
-            }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("webinar.status")
-    }
-
-    private var message: String {
-        [snapshot.title, WebinarLandingCopy.message(snapshot)].filter { !$0.isEmpty }.joined(separator: "\n")
-    }
-}
-
-private struct WebinarPrimaryBar: View {
-    let snapshot: WebinarLandingSnapshot
-    let premeeting: PremeetingPresenter
-
-    var body: some View {
-        if snapshot.action == .startWatching {
-            VStack(spacing: 12) {
-                ConclaveButton(ConclaveStrings.text("Start Watching"), role: .primary, isEnabled: snapshot.isPrimaryEnabled,
-                               identifier: "webinar.startWatching") {
-                    premeeting.startWatching()
-                }
-                LegalAgreementLine(agreement: .joining)
-            }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 12)
-        }
-    }
-}
-
 enum WebinarLandingCopy {
-    static func tag(_ tag: WebinarLandingTag) -> String {
-        switch tag {
+    static func title(_ title: WebinarCardTitle) -> String {
+        switch title {
+        case .startsIn, .startingSoon:
+            return ConclaveStrings.text("Starting soon")
         case .live:
             return ConclaveStrings.text("Live")
-        case .startsSoon:
-            return ConclaveStrings.text("Starts Soon")
         case .ended:
             return ConclaveStrings.text("Ended")
-        case .none:
-            return ""
-        }
-    }
-
-    static func progressTitle(_ status: WebinarLandingStatus) -> String {
-        switch status {
-        case .almostThere:
-            return ConclaveStrings.text("Almost There")
-        case .waitingForHost:
-            return ConclaveStrings.text("Waiting for the Host to Start")
-        default:
-            return ConclaveStrings.text("Getting You In")
-        }
-    }
-
-    static func messageTitle(_ status: WebinarLandingStatus) -> String {
-        switch status {
+        case .cancelled:
+            return ConclaveStrings.text("Cancelled")
         case .locked:
-            return ConclaveStrings.text("This webinar is locked.")
+            return ConclaveStrings.text("Locked")
         case .full:
-            return ConclaveStrings.text("This webinar is full.")
-        case .unavailable:
-            return ConclaveStrings.text("This webinar isn\u{2019}t available.")
-        case .ended:
-            return ConclaveStrings.text("Webinar Ended")
-        case .cancelled:
-            return ConclaveStrings.text("Webinar Cancelled")
-        default:
-            return ConclaveStrings.text("We Hit a Snag")
+            return ConclaveStrings.text("Full")
+        case .notAvailable:
+            return ConclaveStrings.text("Not available")
+        case .couldNotLoad:
+            return ConclaveStrings.text("Couldn\u{2019}t load")
+        case .couldNotJoin:
+            return ConclaveStrings.text("Couldn\u{2019}t join")
         }
     }
 
-    static func message(_ snapshot: WebinarLandingSnapshot) -> String {
-        switch snapshot.status {
-        case .ended:
-            return ConclaveStrings.text("Reach out to the organizer for a replay or about future sessions.")
-        case .cancelled:
-            return ConclaveStrings.text("The organizer cancelled this session. Reach out to them for an update.")
-        case .failed:
-            return ConclaveStrings.text("Couldn\u{2019}t load this webinar.")
-        default:
-            return ""
+    static func detail(_ detail: WebinarCardDetail, snapshot: WebinarLandingSnapshot) -> String {
+        switch detail {
+        case .opensBefore:
+            return ConclaveStrings.format("The lobby opens %lld minutes before", snapshot.earlyEntryMinutes)
+        case .opensAtStart:
+            return ConclaveStrings.text("The lobby opens at the start")
+        case .hostGettingReady:
+            return snapshot.hostName.isEmpty ? ConclaveStrings.text("The host is getting ready")
+                : ConclaveStrings.format("%@ is getting ready", snapshot.hostName)
+        case .listenOnly:
+            return ConclaveStrings.text("Your camera and mic stay off")
+        case .askForRecording:
+            return ConclaveStrings.text("Ask the host for a recording")
+        case .askForUpdate:
+            return ConclaveStrings.text("Ask the host for an update")
+        case .noOneElse:
+            return ConclaveStrings.text("No one else can join")
+        case .noRoom:
+            return ConclaveStrings.text("There\u{2019}s no room for more people")
+        case .checkLink:
+            return ConclaveStrings.text("Check the link with the host")
+        case .checkConnection:
+            return ConclaveStrings.text("Check your connection")
         }
     }
 
-    static func announcement(_ status: WebinarLandingStatus) -> String {
-        switch status {
-        case .openNow:
+    static func button(_ button: WebinarCardButton) -> String {
+        switch button {
+        case .addToCalendar:
+            return ConclaveStrings.text("Add to calendar")
+        case .startWatching:
             return ConclaveStrings.text("Start Watching")
-        case .waitingForHost:
-            return ConclaveStrings.text("Waiting for the Host to Start")
-        case .ended:
-            return ConclaveStrings.text("Webinar Ended")
-        case .cancelled:
-            return ConclaveStrings.text("Webinar Cancelled")
-        default:
-            return ""
+        case .joining:
+            return ConclaveStrings.text("Joining\u{2026}")
+        case .tryAgain:
+            return ConclaveStrings.text("Try again")
+        case .leave:
+            return ConclaveStrings.text("Leave")
+        case .home:
+            return ConclaveStrings.text("Home")
         }
+    }
+
+    static func place(_ snapshot: WebinarLandingSnapshot) -> String {
+        guard snapshot.startsAtMillis > 0.0 else { return snapshot.hostName }
+        let formatter = DateFormatter()
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .short
+        formatter.doesRelativeDateFormatting = true
+        formatter.formattingContext = .middleOfSentence
+        let start = formatter.string(from: Date(timeIntervalSince1970: snapshot.startsAtMillis / 1000.0))
+        return snapshot.hostName.isEmpty ? start.prefix(1).uppercased() + String(start.dropFirst()) : snapshot.hostName + ", " + start
     }
 
     static func calendarDraft(_ snapshot: WebinarLandingSnapshot) -> WebinarCalendarDraft {

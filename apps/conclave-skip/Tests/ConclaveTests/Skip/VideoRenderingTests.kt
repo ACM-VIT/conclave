@@ -9,6 +9,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -976,6 +977,27 @@ class VideoRenderingTests {
         shadowOf(Looper.getMainLooper()).idleFor(ShadowChoreographer.getFrameDelay())
     }
 
+    private class InvalidationCounter(context: android.content.Context) : android.widget.FrameLayout(context) {
+        var count = 0
+        override fun onDescendantInvalidated(child: android.view.View, target: android.view.View) {
+            count += 1
+            super.onDescendantInvalidated(child, target)
+        }
+    }
+
+    @Test fun aSurfaceTileAsksForTheFrameThatCreatesItsSurface() {
+        val activity = Robolectric.buildActivity(android.app.Activity::class.java).setup().get()
+        val parent = InvalidationCounter(activity)
+        activity.setContentView(parent)
+        val host = surfaceHost()
+        parent.addView(host)
+        host.layout(0, 0, 90, 160)
+        parent.count = 0
+        shadowOf(Looper.getMainLooper()).runOneTask()
+        settleMainFrames()
+        assertTrue("nothing asked for another frame", parent.count > 0)
+    }
+
     @Test fun aSurfaceTileStaysCoveredUntilItsFirstFrameIsOnScreen() {
         val host = surfaceHost()
         assertFalse(host.hasFrame)
@@ -988,6 +1010,41 @@ class VideoRenderingTests {
         shadowOf(Looper.getMainLooper()).idle()
         assertTrue(host.hasFrame)
         assertEveryFrameGivenBack()
+    }
+
+    private fun assertPictureIsAnnouncedOncePerImage(host: VideoHost) {
+        var pictures = 0
+        host.onPicture = { pictures += 1 }
+        fun draw() {
+            host.sink.onFrame(frame())
+            backend.settle()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        assertEquals(0, pictures)
+        repeat(3) { draw() }
+        assertEquals(1, pictures)
+        host.clearImage()
+        draw()
+        assertEquals(2, pictures)
+        host.clearImage()
+        host.sink.onFrame(frame())
+        backend.settle()
+        host.clearImage()
+        backend.settle()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(2, pictures)
+    }
+
+    @Test fun aSurfaceTileAnnouncesItsPictureOnceAndAgainAfterAClear() {
+        val host = surfaceHost()
+        host.surfaceAvailable("window")
+        assertPictureIsAnnouncedOncePerImage(host)
+    }
+
+    @Test fun aTextureTileAnnouncesItsPictureOnceAndAgainAfterAClear() {
+        val host = textureHost()
+        host.onSurfaceTextureAvailable(CountingTexture(), 320, 180)
+        assertPictureIsAnnouncedOncePerImage(host)
     }
 
     @Test fun losingTheSurfaceCoversTheTileAgainAndAnOldFirstFrameCannotUncoverTheNewSurface() {

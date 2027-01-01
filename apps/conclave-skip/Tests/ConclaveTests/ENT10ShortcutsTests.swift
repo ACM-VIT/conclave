@@ -106,7 +106,7 @@ struct ENT10ShortcutsTests {
     }
 
     @Test(arguments: ["new_meeting", "recent"])
-    func aShortcutOnTheOutcomeScreenDismissesItAndOpensItsLobby(type: String) throws {
+    func aShortcutOverAnEndedCallClearsItsCardAndOpensItsLobby(type: String) throws {
         let intake = ShortcutIntake()
         let presenter = PremeetingPresenter()
         let saved = record("lily-zoro-iris", title: "Lily", joinMode: .meeting, at: presenter.nowMillis() - 60_000)
@@ -116,11 +116,10 @@ struct ENT10ShortcutsTests {
         let removed = PremeetingInputs.make(callSession: 1, phase: .outcome, outcomeId: 9, outcomeKind: .removed,
                                             hasBeenAdmittedThisSession: true)
         presenter.apply(removed)
-        #expect(presenter.root.showsOutcome)
+        #expect(presenter.home.card?.kind == .removed)
 
         intake.handle(type: type, payload: saved.id)
-        #expect(presenter.outcome == nil)
-        #expect(!presenter.root.showsOutcome)
+        #expect(presenter.home.card?.kind != .removed)
         let target = try #require(lobbyTarget(presenter))
         if type == "new_meeting" {
             #expect(target.intent == .newMeeting)
@@ -129,7 +128,7 @@ struct ENT10ShortcutsTests {
         }
 
         presenter.apply(removed)
-        #expect(presenter.outcome == nil, "the dismissed outcome does not come back")
+        #expect(presenter.home.card?.kind != .removed, "the dismissed card does not come back")
     }
 
     @Test func unknownShortcutTypesAreRefused() {

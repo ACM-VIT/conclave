@@ -162,11 +162,6 @@ internal fun AccountScreen(
                             AccountNote(conclaveString("pm_signin_failed"), "account.signInFailed", scheme.error, announces = true)
                         }
                     }
-                    if (snapshot.showsAppleFootnote) {
-                        item("appleFootnote") {
-                            AccountNote(conclaveString("pm_apple_unavailable"), "account.appleFootnote", scheme.onSurfaceVariant)
-                        }
-                    }
                     item("guestName") {
                         AccountGuestNameField(
                             initialName = snapshot.guestName,

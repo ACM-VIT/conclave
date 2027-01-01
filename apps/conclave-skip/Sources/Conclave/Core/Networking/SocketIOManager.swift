@@ -411,192 +411,101 @@ final class SocketIOManager {
     private var pendingResolvedRoomAlias: String?
     private var activeAuthToken: String?
     private var activeSfuURL: String?
-    private var pendingConnectFailure: (@MainActor (Error) -> Void)?
-    private var pendingConnectAttemptId: UUID?
-    private static let connectTimeout: TimeInterval = 15
+    private var opening: SfuOpening?
     private static let maxJoinRoomRedirects = 1
     private static let closeConsumerMaxAttempts = 4
     private static let closeConsumerRetryDelayNanoseconds: UInt64 = 500_000_000
     private static let closeConsumerRetryWindowSeconds: TimeInterval = 30
     private static let startGameAckTimeout: TimeInterval = 45
 
-    func connect(sfuURL: String, token: String) async throws {
-        let normalizedToken = token.trimmingCharacters(in: .whitespacesAndNewlines)
-        let normalizedSfuURL = sfuURL.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        guard !normalizedToken.isEmpty else {
-            let error = SocketError.connectionFailed("Missing token for SFU connection")
-            connectionError = error
-            onError?(error)
+    func connect(_ opening: SfuOpening) async throws {
+        disconnect()
+        self.opening = opening
+        do {
+            let link = try await opening.open()
+            guard self.opening === opening else {
+                link.close()
+                throw SfuConnectionError.closed
+            }
+            try adopt(link)
+        } catch {
+            if self.opening === opening {
+                self.opening = nil
+                connectionError = error
+                onError?(error)
+            }
             throw error
         }
-        if isConnected {
-            if activeAuthToken == normalizedToken, activeSfuURL == normalizedSfuURL {
-                return
-            }
-            disconnect()
-        }
-        if socket != nil || manager != nil {
-            disconnect()
-        }
+    }
 
-        guard let url = URL(string: normalizedSfuURL) else {
-            throw SocketError.invalidURL
-        }
-
-        activeAuthToken = normalizedToken
-        activeSfuURL = normalizedSfuURL
+    func adopt(_ link: SfuLink) throws {
+        opening = nil
+        disconnect()
+        guard link.isOpen else { throw SfuConnectionError.closed }
+        link.handOver()
+        let manager = link.manager
+        let socket = link.socket
+        activeAuthToken = link.token
+        activeSfuURL = link.route.url
         isIntentionalDisconnect = false
-
-        let manager = SocketManager(
-            socketURL: url,
-            config: [
-                .log(false),
-                .compress,
-                .forceNew(true),
-                .reconnects(true),
-                .reconnectAttempts(8),
-                .reconnectWait(1),
-                .reconnectWaitMax(5)
-            ]
-        )
-
-        let socket = manager.defaultSocket
         self.manager = manager
         self.socket = socket
-
         registerEventHandlers(socket)
+        watchConnection(socket, manager)
+        isConnected = true
+        connectionError = nil
+        onConnected?()
+    }
 
-        let connectAttemptId = UUID()
-        pendingConnectAttemptId = connectAttemptId
+    private func watchConnection(_ socket: SocketIOClient, _ manager: SocketManager) {
+        var isReconnecting = false
 
-        try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-                var didResume = false
-                var isReconnecting = false
-                var timeoutWorkItem: DispatchWorkItem?
+        socket.on(clientEvent: .connect) { [weak self] _, _ in
+            guard let self, self.socket === socket else { return }
+            self.isConnected = true
+            self.connectionError = nil
+            isReconnecting = false
+            self.onConnected?()
+        }
 
-                @MainActor
-                func finish(_ result: Result<Void, Error>) {
-                    guard !didResume else { return }
-                    didResume = true
-                    timeoutWorkItem?.cancel()
-                    self.pendingConnectFailure = nil
-                    self.pendingConnectAttemptId = nil
-
-                    switch result {
-                    case .success:
-                        continuation.resume()
-                    case .failure(let error):
-                        self.cleanupFailedConnect(socket: socket, manager: manager)
-                        continuation.resume(throwing: error)
-                    }
-                }
-
-                self.pendingConnectFailure = { error in
-                    finish(.failure(error))
-                }
-
-                if Task.isCancelled {
-                    finish(.failure(CancellationError()))
-                    return
-                }
-
-                let timeout = DispatchWorkItem { [weak self] in
-                    guard let self else { return }
-                    guard self.socket === socket,
-                          self.manager === manager,
-                          self.pendingConnectAttemptId == connectAttemptId else { return }
-                    let error = SocketError.timeout
-                    self.connectionError = error
-                    self.onError?(error)
-                    finish(.failure(error))
-                }
-                timeoutWorkItem = timeout
-                DispatchQueue.main.asyncAfter(deadline: .now() + Self.connectTimeout, execute: timeout)
-
-                socket.on(clientEvent: .connect) { [weak self] _, _ in
-                    guard let self, self.socket === socket else { return }
-                    self.isConnected = true
-                    self.connectionError = nil
-                    isReconnecting = false
-                    self.onConnected?()
-                    finish(.success(()))
-                }
-
-                socket.on(clientEvent: .disconnect) { [weak self] data, _ in
-                    guard let self, self.socket === socket else { return }
-                    self.isConnected = false
-                    let socketReason = data.first as? String
-                    let reason = socketReason == "Got Disconnect" ? "io server disconnect" : socketReason
-                    if !self.isIntentionalDisconnect {
-                        if isReconnecting, socketReason == "Reconnect Failed" {
-                            isReconnecting = false
-                            self.onReconnectFailed?()
-                        } else {
-                            self.onDisconnected?(reason)
-                        }
-                    }
-                    if !didResume {
-                        let suffix = reason.map { ": \($0)" } ?? ""
-                        finish(.failure(SocketError.connectionFailed("Socket disconnected before connection completed\(suffix)")))
-                    }
-                }
-
-                socket.on(clientEvent: .error) { [weak self] data, _ in
-                    guard let self, self.socket === socket else { return }
-                    let error = self.socketClientError(from: data, fallback: "Socket error")
-                    self.connectionError = error
-                    self.onError?(error)
-                    if isReconnecting, manager.status == .connected {
-                        isReconnecting = false
-                        self.onReconnectFailed?()
-                    }
-                    finish(.failure(error))
-                }
-
-                socket.on(clientEvent: .reconnect) { [weak self] data, _ in
-                    guard let self, self.socket === socket, self.isConnected, !self.isIntentionalDisconnect else { return }
-                    self.isConnected = false
-                    isReconnecting = true
-                    self.onDisconnected?(data.first as? String)
-                }
-
-                socket.connect(withPayload: ["token": normalizedToken])
-            }
-        } onCancel: { [weak self] in
-            Task { @MainActor in
-                self?.cancelPendingConnect(attemptId: connectAttemptId)
+        socket.on(clientEvent: .disconnect) { [weak self] data, _ in
+            guard let self, self.socket === socket else { return }
+            self.isConnected = false
+            let socketReason = data.first as? String
+            let reason = socketReason == "Got Disconnect" ? "io server disconnect" : socketReason
+            guard !self.isIntentionalDisconnect else { return }
+            if isReconnecting, socketReason == "Reconnect Failed" {
+                isReconnecting = false
+                self.onReconnectFailed?()
+            } else {
+                self.onDisconnected?(reason)
             }
         }
-    }
 
-    private func cancelPendingConnect(attemptId: UUID) {
-        guard pendingConnectAttemptId == attemptId else { return }
-        pendingConnectFailure?(CancellationError())
-    }
+        socket.on(clientEvent: .error) { [weak self] data, _ in
+            guard let self, self.socket === socket else { return }
+            let error = self.socketClientError(from: data, fallback: "Socket error")
+            self.connectionError = error
+            self.onError?(error)
+            if isReconnecting, manager.status == .connected {
+                isReconnecting = false
+                self.onReconnectFailed?()
+            }
+        }
 
-    private func cleanupFailedConnect(socket: SocketIOClient, manager: SocketManager) {
-        guard self.socket === socket, self.manager === manager, !isConnected else { return }
-        isIntentionalDisconnect = true
-        socket.removeAllHandlers()
-        manager.disconnect()
-        self.socket = nil
-        self.manager = nil
-        activeRoomId = nil
-        activeRoomAliases.removeAll()
-        pendingRoomAliases.removeAll()
-        pendingResolvedRoomAlias = nil
-        activeAuthToken = nil
-        activeSfuURL = nil
-        pendingConnectAttemptId = nil
+        socket.on(clientEvent: .reconnect) { [weak self] data, _ in
+            guard let self, self.socket === socket, self.isConnected, !self.isIntentionalDisconnect else { return }
+            self.isConnected = false
+            isReconnecting = true
+            self.onDisconnected?(data.first as? String)
+        }
     }
 
     func disconnect() {
         isIntentionalDisconnect = true
-        pendingConnectFailure?(SocketError.connectionFailed("Socket disconnected before connection completed"))
-        pendingConnectFailure = nil
-        pendingConnectAttemptId = nil
+        let abandoned = opening
+        opening = nil
+        abandoned?.cancel()
         let socketToDisconnect = socket
         let managerToDisconnect = manager
         socketToDisconnect?.disconnect()
@@ -623,7 +532,9 @@ final class SocketIOManager {
         displayName: String?,
         meetingInviteCode: String? = nil,
         webinarInviteCode: String? = nil,
-        roomRecoveryPass: String? = nil
+        roomRecoveryPass: String? = nil,
+        transports: JoinTransportsRequest? = nil,
+        answerWithinSeconds: Int = 30
     ) async throws -> JoinRoomResponse {
         let request = JoinRoomRequest(
             roomId: roomId,
@@ -631,13 +542,18 @@ final class SocketIOManager {
             displayName: displayName,
             webinarInviteCode: webinarInviteCode,
             meetingInviteCode: meetingInviteCode,
-            roomRecoveryPass: roomRecoveryPass
+            roomRecoveryPass: roomRecoveryPass,
+            transports: transports
         )
 
         var followedRedirects = 0
         while true {
             do {
-                return try await joinRoomOnce(request: request, requestedRoomId: roomId)
+                return try await joinRoomOnce(
+                    request: request,
+                    requestedRoomId: roomId,
+                    timeoutSeconds: followedRedirects == 0 ? TimeInterval(answerWithinSeconds) : 30
+                )
             } catch let redirect as JoinRoomRedirectAck {
                 guard followedRedirects < Self.maxJoinRoomRedirects else {
                     throw SocketError.serverError(redirect.message)
@@ -648,19 +564,27 @@ final class SocketIOManager {
                 followedRedirects += 1
                 let redirectedURL = SfuJoinService.platformReachableURLString(redirect.redirectUrl)
                 disconnect()
-                try await connect(sfuURL: redirectedURL, token: token)
+                try await connect(SfuOpening(url: redirectedURL, token: token))
             }
         }
     }
 
-    private func joinRoomOnce(request: JoinRoomRequest, requestedRoomId roomId: String) async throws -> JoinRoomResponse {
+    private func joinRoomOnce(
+        request: JoinRoomRequest,
+        requestedRoomId roomId: String,
+        timeoutSeconds: TimeInterval
+    ) async throws -> JoinRoomResponse {
         activeRoomId = nil
         activeRoomAliases.removeAll()
         pendingRoomAliases = roomAliasSet(requestedRoomId: roomId, resolvedRoomId: nil)
         pendingResolvedRoomAlias = nil
 
         do {
-            let data = try await emitAllowingServerError(event: SocketEvent.joinRoom, payload: request)
+            let data = try await emitAllowingServerError(
+                event: SocketEvent.joinRoom,
+                payload: request,
+                timeoutSeconds: timeoutSeconds
+            )
             if let errorAck = try? JSONDecoder().decode(JoinRoomErrorAck.self, from: data),
                let errorMessage = errorAck.error {
                 pendingRoomAliases.removeAll()
@@ -724,7 +648,8 @@ final class SocketIOManager {
         rtpParameters: RtpParameters,
         type: ProducerType,
         paused: Bool,
-        webcamReceiverCapacityTransition: WebcamReceiverCapacityTransition? = nil
+        webcamReceiverCapacityTransition: WebcamReceiverCapacityTransition? = nil,
+        reservedProducerId: String? = nil
     ) async throws -> String {
         let request = ProduceRequest(
             transportId: transportId,
@@ -734,7 +659,8 @@ final class SocketIOManager {
                 type: type.rawValue,
                 paused: paused,
                 webcamReceiverCapacityTransition: webcamReceiverCapacityTransition
-            )
+            ),
+            producerId: reservedProducerId
         )
         let data = try await emit(event: SocketEvent.produce, payload: request)
         let response = try JSONDecoder().decode(ProduceResponse.self, from: data)
@@ -1707,7 +1633,11 @@ final class SocketIOManager {
         }
     }
 
-    private func emitAllowingServerError<T: Encodable>(event: String, payload: T) async throws -> Data {
+    private func emitAllowingServerError<T: Encodable>(
+        event: String,
+        payload: T,
+        timeoutSeconds: TimeInterval = 30
+    ) async throws -> Data {
         guard let socket = socket else {
             throw SocketError.notConnected
         }
@@ -1715,7 +1645,7 @@ final class SocketIOManager {
         let payloadObject = try jsonObject(from: payload)
 
         return try await withCheckedThrowingContinuation { continuation in
-            socket.emitWithAck(event, payloadObject).timingOut(after: 30) { [weak self] data in
+            socket.emitWithAck(event, payloadObject).timingOut(after: timeoutSeconds) { [weak self] data in
                 guard let self else {
                     continuation.resume(returning: Data())
                     return

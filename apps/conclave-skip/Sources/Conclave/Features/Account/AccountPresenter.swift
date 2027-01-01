@@ -270,8 +270,6 @@ final class AccountPresenter {
         let signedIn = inputs.isSignedIn
         let context = AccountContextPolicy.context(isSignedIn: signedIn, deleted: deleted, signInRequired: signInRequired,
                                                    expired: expired)
-        let footnote = inputs.platform == AccountPlatform.android && !signedIn
-            && (state == ProvidersState.ready || state == ProvidersState.none)
         let next = AccountSnapshot(
             revision: snapshot.revision,
             isSignedIn: signedIn,
@@ -282,7 +280,6 @@ final class AccountPresenter {
             providersState: state,
             offersApple: hasLoadedProviders && offer.offersApple,
             offersGoogle: hasLoadedProviders && offer.offersGoogle,
-            showsAppleFootnote: footnote,
             pendingProvider: pendingProvider,
             isSigningOut: isSigningOut,
             isDeleting: isDeleting,

@@ -82,13 +82,13 @@ class TypographyHapticsGalleryBridgeTests {
     }
 
     @Test fun androidMapperMatchesContractTable() {
-        assertEquals(71, FeedbackHapticContract.rows.count)
+        assertEquals(70, FeedbackHapticContract.rows.count)
         for (api in listOf(28, 29, 30, 32, 33, 34, 36)) {
             for (kind in FeedbackKind.values()) {
                 assertEquals("${kind.rawValue} at API $api", FeedbackHapticContract.android(kind, api),
                     hapticConstantName(ConclaveHaptics.constant(kind, api)))
             }
-            assertEquals(71, NativeComponentGalleryRows(api).hapticMatches())
+            assertEquals(70, NativeComponentGalleryRows(api).hapticMatches())
         }
 
         fun silent(api: Int) = FeedbackKind.values().count { FeedbackHapticContract.isSilentOnAndroid(it, api) }
@@ -106,7 +106,7 @@ class TypographyHapticsGalleryBridgeTests {
     @Test fun gesturePartitionMatchesSwift() {
         val gestures = FeedbackKind.values().filter { !it.isAsyncOutcome }
         assertEquals(26, gestures.size)
-        assertEquals(45, FeedbackKind.values().size - gestures.size)
+        assertEquals(44, FeedbackKind.values().size - gestures.size)
         val contractKinds = mutableListOf<FeedbackKind>()
         for (row in FeedbackHapticContract.rows) contractKinds += row.kind
         assertEquals(FeedbackKind.values().toList(), contractKinds)
@@ -191,7 +191,7 @@ class TypographyHapticsGalleryBridgeTests {
         assertSame(first.specimenIDs, cache.current().specimenIDs)
         assertNotSame(first, NativeComponentGalleryRowsCache(api = 34).current())
         assertEquals(44, first.type.size)
-        assertEquals(71, first.haptics.size)
+        assertEquals(70, first.haptics.size)
         assertEquals(94, first.contrast.size)
         assertEquals(40, first.components.size)
         assertEquals(46, first.componentsWithLoading.size)
@@ -245,12 +245,12 @@ class TypographyHapticsGalleryBridgeTests {
         state.hapticsExpanded = true
         state.contrastExpanded = true
         val twoA = RecordingListScope().apply { nativeComponentGalleryItems(expanded = true, state = state) }
-        assertEquals(6 + 44 + 1 + 71 + 2 + 94 + 5, twoA.keys.size)
+        assertEquals(6 + 44 + 1 + 70 + 2 + 94 + 5, twoA.keys.size)
         for (section in nativeGalleryComponentSections) state.toggle(section)
         val open = RecordingListScope().apply { nativeComponentGalleryItems(expanded = true, state = state) }
 
         val components = (2 + 8) + (1 + 1 + 4) + (2 + 14) + (2 + 8 + 2) + (2 + 6)
-        assertEquals(6 + 44 + 1 + 71 + 2 + 94 + 5 + components, open.keys.size)
+        assertEquals(6 + 44 + 1 + 70 + 2 + 94 + 5 + components, open.keys.size)
         assertTrue(open.keys.contains(ComponentGalleryCatalog.controlRecordID))
         assertTrue(open.keys.contains(ComponentGalleryCatalog.bannerMotionID))
         assertFalse(open.keys.contains("button.primary.pending.app"))
@@ -295,7 +295,7 @@ class TypographyHapticsGalleryBridgeTests {
         assertEquals(2, overflow.measuredCount(standard, specimens))
         val rows = NativeComponentGalleryRows(api = 36)
 
-        assertEquals(44 + 71 + 94 + 2 * nativeGalleryLiveRoles.size + 40, rows.specimenIDs.size)
+        assertEquals(44 + 70 + 94 + 2 * nativeGalleryLiveRoles.size + 40, rows.specimenIDs.size)
         assertEquals(rows.specimenIDs.size + 6, rows.specimens(showLoading = true).size)
         assertSame(rows.specimenIDs, rows.specimens(showLoading = false))
         assertEquals(7, nativeGalleryLiveRoles.size)
