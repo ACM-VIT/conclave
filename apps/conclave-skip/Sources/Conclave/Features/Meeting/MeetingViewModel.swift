@@ -7156,6 +7156,8 @@ final class MeetingViewModel {
         )
 
         let redirectGeneration = meetingLifecycleGeneration
+        let keepsEntryMedia = endsBeforeTheCall
+        if keepsEntryMedia { settlePendingEntryMediaIntent() }
         redirectContinuationPending = true
         isIntentionalLeave = true
         isIntentionalTeardownInProgress = true
@@ -7163,7 +7165,7 @@ final class MeetingViewModel {
         state.connectionState = ConnectionState.joining
         state.errorMessage = nil
         socketManager.disconnect()
-        await cleanup(lifecycleGeneration: redirectGeneration)
+        await cleanup(lifecycleGeneration: redirectGeneration, keepsEntryMedia: keepsEntryMedia)
         // The user left (or another join started) while the old room was
         // being torn down: do not follow the redirect.
         guard meetingLifecycleGeneration == redirectGeneration else { return }
@@ -8034,6 +8036,7 @@ final class MeetingViewModel {
     private func finishMeetingEnded(showNotice: Bool, message: String?, outcome: MeetingTerminalOutcomeKind) async {
         guard !isIntentionalTeardownInProgress else { return }
         let endingGeneration = beginTerminalTransition()
+        let keepsEntryMedia = endsBeforeTheCall
         isIntentionalLeave = true
         isIntentionalTeardownInProgress = true
         shouldRejoinAfterReconnect = false
@@ -8051,7 +8054,7 @@ final class MeetingViewModel {
         state.serverRestartNotice = nil
         clearAdminNotice()
         socketManager.disconnect()
-        await cleanup(lifecycleGeneration: endingGeneration)
+        await cleanup(lifecycleGeneration: endingGeneration, keepsEntryMedia: keepsEntryMedia)
         guard meetingLifecycleGeneration == endingGeneration else { return }
         isIntentionalTeardownInProgress = false
     }

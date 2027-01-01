@@ -21,7 +21,7 @@ ADR 0094 did this on the web. The phones differ in three ways. Two user interfac
 
 **Cancel wins.** The socket closes at once, but tidying up takes a moment, and in that moment an answer already on its way would start a second join. `onJoinApproved` and `onJoinRejected` do nothing once the person has left.
 
-**The microphone and camera keep the person's choice until there has been a call.** A choice made while a join is running is written down when the next join starts or the entry ends (`settlePendingEntryMediaIntent`). An entry that ends before the call leaves both switches as they were (`keepsEntryMedia`). After a call both are off, as before.
+**The microphone and camera keep the person's choice until there has been a call.** A choice made while a join is running is written down when the next join starts or the entry ends (`settlePendingEntryMediaIntent`). An entry that ends before the call leaves both switches as they were (`keepsEntryMedia`), whoever ended it. That includes a host who ends the meeting or sends the person to another room. After a call both are off, as before.
 
 **An ended call is a card on Home.** Leaving, a lost connection, an ended meeting, a removal and a required update are one `HomeCard` above the recent meetings. Leaving and a lost connection offer Rejoin. A dropped call that the server does not let back in counts as a lost connection. A meeting that ends while someone is still waiting stays on the join card, because that person never was in it.
 

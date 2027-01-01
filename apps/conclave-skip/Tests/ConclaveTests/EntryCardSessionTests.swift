@@ -169,16 +169,56 @@ struct EntryCardSessionTests {
         await failed.call.finish()
     }
 
-    @Test func aCallThatEndsTurnsTheMicAndCameraOff() async {
-        let rig = Rig([.status("joined")])
-        rig.choose(mic: true, camera: false)
+    @Test func everyEndingTheServerSendsToSomeoneWhoWaitsKeepsTheirMicAndCamera() async {
+        let endings: [(String, EntryCardTitle, (SocketIOManager) -> Void)] = [
+            ("ended", .couldNotJoin, { $0.onRoomEnded?(RoomEndedNotification(roomId: "room-a", message: nil, endedBy: "host")) }),
+            ("closed", .couldNotJoin, { $0.onRoomClosed?(RoomClosedNotification(roomId: "room-a", reason: nil)) }),
+            ("kicked", .notLetIn, { $0.onKicked?(KickedNotification(reason: nil, roomId: "room-a")) }),
+            ("dropped", .couldNotJoin, { $0.onDisconnected?("io server disconnect") }),
+        ]
+        for (name, title, end) in endings {
+            let rig = Rig([.status("waiting")])
+            rig.join()
+            #expect(await rig.reaches(.waiting), "\(name)")
+            rig.choose(mic: true, camera: true)
+            end(rig.viewModel.socketManager)
+            #expect(await settle { rig.viewModel.lastJoinContext == nil }, "\(name)")
+            #expect(rig.media == [true, true], "\(name)")
+            #expect(rig.card?.title == title, "\(name)")
+            await rig.call.finish()
+        }
+    }
+
+    @Test func someoneSentToAnotherRoomWhileWaitingArrivesWithTheMicAndCameraTheyChose() async {
+        let rig = Rig([.status("waiting"), .status("waiting")])
         rig.join()
-        #expect(await rig.reaches(.joined))
-        rig.viewModel.leaveRoom()
-        #expect(await rig.reaches(.disconnected))
-        #expect(rig.media == [false, false])
-        #expect(rig.viewModel.premeeting.home.card?.kind == .left)
+        rig.choose(mic: true, camera: true)
+        #expect(await rig.reaches(.waiting))
+        #expect(rig.viewModel.state.pendingEntryMediaIntent != nil, "chosen while the join was on its way")
+        rig.viewModel.socketManager.onRedirect?(RedirectNotification(roomId: "room-a", userId: nil, newRoomId: "room-b"))
+        #expect(await settle { rig.asks == 2 && rig.viewModel.state.connectionState == .waiting })
+        #expect(rig.viewModel.lastJoinContext?.roomId == "room-b")
+        #expect(rig.media == [true, true])
         await rig.call.finish()
+    }
+
+    @Test func aCallThatEndsTurnsTheMicAndCameraOff() async {
+        let endings: [(HomeCardKind, (MeetingViewModel) -> Void)] = [
+            (.left, { $0.leaveRoom() }),
+            (.endedByHost, { $0.socketManager.onRoomEnded?(RoomEndedNotification(roomId: "room-a", message: nil, endedBy: "host")) }),
+        ]
+        for (kind, end) in endings {
+            let rig = Rig([.status("joined")])
+            rig.choose(mic: true, camera: false)
+            rig.join()
+            #expect(await rig.reaches(.joined), "\(kind)")
+            end(rig.viewModel)
+            #expect(await rig.reaches(.disconnected), "\(kind)")
+            #expect(await settle { rig.viewModel.lastJoinContext == nil }, "\(kind)")
+            #expect(rig.media == [false, false], "\(kind)")
+            #expect(rig.viewModel.premeeting.home.card?.kind == kind)
+            await rig.call.finish()
+        }
     }
 
     @Test func aChoiceMadeOnTheWayIntoTheQueueIsTheOneTheCallStartsWith() async {
