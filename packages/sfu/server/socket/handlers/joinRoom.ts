@@ -1346,6 +1346,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
             isReactionsDisabled: room.isReactionsDisabled,
             isParticipantUnmuteAllowed: room.isParticipantUnmuteAllowed,
             isParticipantVideoAllowed: room.isParticipantVideoAllowed,
+            isParticipantScreenShareAllowed: room.isParticipantScreenShareAllowed,
             meetingRequiresInviteCode: room.requiresMeetingInviteCode,
             webcamCodecPolicy: room.webcamCodecPolicy,
           });
@@ -1638,6 +1639,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
         socket.emit("participantMediaPermissionsChanged", {
           unmuteAllowed: context.currentRoom.isParticipantUnmuteAllowed,
           videoAllowed: context.currentRoom.isParticipantVideoAllowed,
+          screenShareAllowed: context.currentRoom.isParticipantScreenShareAllowed,
           roomId: context.currentRoom.id,
         });
 
@@ -1730,6 +1732,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
           isParticipantUnmuteAllowed:
             context.currentRoom.isParticipantUnmuteAllowed,
           isParticipantVideoAllowed: context.currentRoom.isParticipantVideoAllowed,
+          isParticipantScreenShareAllowed: context.currentRoom.isParticipantScreenShareAllowed,
           meetingRequiresInviteCode: context.currentRoom.requiresMeetingInviteCode,
           webinarRole: seatRole,
           isWebinarEnabled: webinarSnapshot.enabled,

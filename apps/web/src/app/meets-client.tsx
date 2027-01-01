@@ -660,6 +660,8 @@ export default function MeetsClient({
     setIsParticipantUnmuteAllowed,
     isParticipantVideoAllowed,
     setIsParticipantVideoAllowed,
+    isParticipantScreenShareAllowed,
+    setIsParticipantScreenShareAllowed,
     isBrowserAudioMuted,
     setIsBrowserAudioMuted,
     meetVolume,
@@ -1300,6 +1302,8 @@ export default function MeetsClient({
     !isAdminFlag && !isParticipantUnmuteAllowed;
   const isParticipantCameraActivationBlocked =
     !isAdminFlag && !isParticipantVideoAllowed;
+  const isScreenShareDisabledByHost =
+    !isAdminFlag && !isParticipantScreenShareAllowed;
 
   const [isCameraHeldBack, setIsCameraHeldBack] = useState(false);
   const {
@@ -1337,6 +1341,7 @@ export default function MeetsClient({
     cameraDisabled: viewSettings.audioOnlyMode,
     microphoneUnmuteDisabled: isParticipantMicrophoneActivationBlocked,
     cameraEnableDisabled: isParticipantCameraActivationBlocked,
+    screenShareDisabledByHost: isScreenShareDisabledByHost,
     isScreenSharing,
     setIsScreenSharing,
     activeScreenShareId,
@@ -2539,6 +2544,7 @@ export default function MeetsClient({
     setIsReactionsDisabled,
     setIsParticipantUnmuteAllowed,
     setIsParticipantVideoAllowed,
+    setIsParticipantScreenShareAllowed,
     setActiveScreenShareId,
     setActiveSpeakerId,
     setServerActiveSpeakerAvailable,
@@ -3583,6 +3589,14 @@ export default function MeetsClient({
           if (canModerateMeeting) {
             void socket.setParticipantMediaPermissions({
               unmuteAllowed: !isParticipantUnmuteAllowed,
+            });
+          }
+        }}
+        isParticipantScreenShareAllowed={isParticipantScreenShareAllowed}
+        onToggleParticipantScreenShareAllowed={() => {
+          if (canModerateMeeting) {
+            void socket.setParticipantMediaPermissions({
+              screenShareAllowed: !isParticipantScreenShareAllowed,
             });
           }
         }}

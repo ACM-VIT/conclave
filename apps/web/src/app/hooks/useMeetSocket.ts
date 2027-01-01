@@ -1084,6 +1084,7 @@ interface UseMeetSocketOptions {
   setIsReactionsDisabled: (value: boolean) => void;
   setIsParticipantUnmuteAllowed: (value: boolean) => void;
   setIsParticipantVideoAllowed: (value: boolean) => void;
+  setIsParticipantScreenShareAllowed: (value: boolean) => void;
   setActiveScreenShareId: (value: string | null) => void;
   setActiveSpeakerId: React.Dispatch<React.SetStateAction<string | null>>;
   setServerActiveSpeakerAvailable: (value: boolean) => void;
@@ -1207,6 +1208,7 @@ export function useMeetSocket({
   setIsReactionsDisabled,
   setIsParticipantUnmuteAllowed,
   setIsParticipantVideoAllowed,
+  setIsParticipantScreenShareAllowed,
   setActiveScreenShareId,
   setActiveSpeakerId,
   setServerActiveSpeakerAvailable,
@@ -8068,6 +8070,9 @@ export function useMeetSocket({
               setIsParticipantVideoAllowed(
                 response.isParticipantVideoAllowed ?? true,
               );
+              setIsParticipantScreenShareAllowed(
+                response.isParticipantScreenShareAllowed ?? true,
+              );
               resolve("waiting");
               return;
             }
@@ -8108,6 +8113,9 @@ export function useMeetSocket({
               );
               setIsParticipantVideoAllowed(
                 response.isParticipantVideoAllowed ?? true,
+              );
+              setIsParticipantScreenShareAllowed(
+                response.isParticipantScreenShareAllowed ?? true,
               );
               if (
                 Object.prototype.hasOwnProperty.call(response, "activeSpeakerId")
@@ -9974,15 +9982,18 @@ export function useMeetSocket({
               ({
                 unmuteAllowed,
                 videoAllowed,
+                screenShareAllowed,
                 roomId: eventRoomId,
               }: {
                 unmuteAllowed: boolean;
                 videoAllowed: boolean;
+                screenShareAllowed?: boolean;
                 roomId?: string;
               }) => {
                 if (!isRoomEvent(eventRoomId)) return;
                 setIsParticipantUnmuteAllowed(unmuteAllowed);
                 setIsParticipantVideoAllowed(videoAllowed);
+                setIsParticipantScreenShareAllowed(screenShareAllowed ?? true);
               },
             );
 
@@ -11419,6 +11430,7 @@ export function useMeetSocket({
     (permissions: {
       unmuteAllowed?: boolean;
       videoAllowed?: boolean;
+      screenShareAllowed?: boolean;
     }): Promise<boolean> => {
       const socket = socketRef.current;
       if (!socket) return Promise.resolve(false);

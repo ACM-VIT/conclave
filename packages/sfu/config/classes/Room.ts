@@ -402,6 +402,7 @@ export class Room {
   private _reactionsDisabled: boolean = false;
   private _participantUnmuteAllowed: boolean = true;
   private _participantVideoAllowed: boolean = true;
+  private _participantScreenShareAllowed: boolean = true;
   private _meetingInviteCodeHash: string | null = null;
   private _meetingInviteCodeVersion = "";
   public readonly apps: RoomApps;
@@ -3093,6 +3094,14 @@ export class Room {
 
   setParticipantVideoAllowed(allowed: boolean): void {
     this._participantVideoAllowed = allowed;
+  }
+
+  get isParticipantScreenShareAllowed(): boolean {
+    return this._participantScreenShareAllowed;
+  }
+
+  setParticipantScreenShareAllowed(allowed: boolean): void {
+    this._participantScreenShareAllowed = allowed;
   }
 
   get requiresMeetingInviteCode(): boolean {

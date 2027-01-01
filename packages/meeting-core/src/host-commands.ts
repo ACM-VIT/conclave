@@ -62,6 +62,7 @@ export const HOST_COMMAND_PAYLOADS = {
   setParticipantMediaPermissions: z.looseObject({
     unmuteAllowed: z.boolean().nullish(),
     videoAllowed: z.boolean().nullish(),
+    screenShareAllowed: z.boolean().nullish(),
   }),
   "admin:setPolicies": z.looseObject({
     locked: z.boolean().nullish(),
@@ -73,6 +74,7 @@ export const HOST_COMMAND_PAYLOADS = {
     reactionsDisabled: z.boolean().nullish(),
     participantUnmuteAllowed: z.boolean().nullish(),
     participantVideoAllowed: z.boolean().nullish(),
+    participantScreenShareAllowed: z.boolean().nullish(),
   }),
   "admin:broadcastNotice": z.looseObject({
     message: z.string().nullish(),

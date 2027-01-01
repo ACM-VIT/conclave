@@ -357,6 +357,8 @@ interface MeetsMainContentProps {
   onToggleParticipantUnmuteAllowed: () => void;
   isParticipantVideoAllowed: boolean;
   onToggleParticipantVideoAllowed: () => void;
+  isParticipantScreenShareAllowed: boolean;
+  onToggleParticipantScreenShareAllowed: () => void;
   meetingConfig: MeetingConfigSnapshot;
   webinarConfig?: WebinarConfigSnapshot | null;
   webinarRole?: "attendee" | "participant" | "host" | null;
@@ -642,6 +644,8 @@ export default function MeetsMainContent({
   onToggleParticipantUnmuteAllowed,
   isParticipantVideoAllowed,
   onToggleParticipantVideoAllowed,
+  isParticipantScreenShareAllowed,
+  onToggleParticipantScreenShareAllowed,
   meetingConfig,
   webinarConfig,
   webinarRole,
@@ -2064,6 +2068,7 @@ export default function MeetsMainContent({
     isCameraEnableDisabled: isParticipantCameraActivationBlocked,
     isAudioOnly: viewSettings.audioOnlyMode,
     isScreenSharing,
+    isScreenShareDisabledByHost: !isAdmin && !isParticipantScreenShareAllowed,
     activeScreenShareId,
     isChatOpen,
     isTranscriptOpen,
@@ -2908,6 +2913,8 @@ export default function MeetsMainContent({
             }
             isParticipantVideoAllowed={isParticipantVideoAllowed}
             onToggleParticipantVideoAllowed={onToggleParticipantVideoAllowed}
+            isParticipantScreenShareAllowed={isParticipantScreenShareAllowed}
+            onToggleParticipantScreenShareAllowed={onToggleParticipantScreenShareAllowed}
             meetingConfig={meetingConfig}
             onGetMeetingConfig={onGetMeetingConfig}
             onUpdateMeetingConfig={onUpdateMeetingConfig}

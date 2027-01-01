@@ -1215,6 +1215,7 @@ export const createSfuApp = ({
       reactionsDisabled: readBoolean(body, "reactionsDisabled"),
       participantUnmuteAllowed: readBoolean(body, "participantUnmuteAllowed"),
       participantVideoAllowed: readBoolean(body, "participantVideoAllowed"),
+      participantScreenShareAllowed: readBoolean(body, "participantScreenShareAllowed"),
     };
 
     const hasUpdates = Object.values(update).some((value) => value !== undefined);

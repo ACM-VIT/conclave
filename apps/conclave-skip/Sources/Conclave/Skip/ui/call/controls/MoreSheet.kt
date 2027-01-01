@@ -172,6 +172,7 @@ private fun moreShortReason(reason: ControlBlockedReason, name: String): String?
     ControlBlockedReason.offline -> conclaveString("ctl_reason_offline_short")
     ControlBlockedReason.remoteShareActive -> conclaveString("ds_is_presenting", name)
     ControlBlockedReason.audioOnly -> conclaveString("ctl_reason_audio_only_short")
+    ControlBlockedReason.disabledByHost -> conclaveString("ctl_reason_host_share")
     else -> null
 }
 

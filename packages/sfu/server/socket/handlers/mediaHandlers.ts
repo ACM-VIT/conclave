@@ -69,9 +69,14 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const getParticipantMediaActivationError = (
   client: Client,
   room: Room,
-  kind: "audio" | "video",
+  kind: "audio" | "video" | "screen",
 ): string | null => {
   if (client instanceof Admin && !client.isObserver) return null;
+  if (kind === "screen") {
+    return room.isParticipantScreenShareAllowed === false
+      ? "The host has blocked participants from sharing their screen"
+      : null;
+  }
   if (kind === "audio" && room.isParticipantUnmuteAllowed === false) {
     return "The host has blocked participants from unmuting";
   }
@@ -728,10 +733,15 @@ export const registerMediaHandlers = (context: ConnectionContext): void => {
           return;
         }
         const paused = appData.paused === true;
-        const activationError =
-          type === "webcam" && !paused
-            ? getParticipantMediaActivationError(currentClient, room, kind)
+        const refusedByPolicy = () =>
+          type === "screen" || !paused
+            ? getParticipantMediaActivationError(
+                currentClient,
+                room,
+                type === "screen" ? "screen" : kind,
+              )
             : null;
+        const activationError = refusedByPolicy();
         if (activationError) {
           respond(callback, { error: activationError });
           return;
@@ -843,10 +853,7 @@ export const registerMediaHandlers = (context: ConnectionContext): void => {
             : {}),
         });
 
-        const postCreationActivationError =
-          type === "webcam" && !paused
-            ? getParticipantMediaActivationError(currentClient, room, kind)
-            : null;
+        const postCreationActivationError = refusedByPolicy();
         if (postCreationActivationError) {
           if (capacityTransitionReservation) {
             room.cancelWebcamReceiverCapacityTransition(

@@ -1477,7 +1477,7 @@ export const bindAdminListenersOncePerSocket = (
   onHostAction(
     "setParticipantMediaPermissions",
     (
-      data: { unmuteAllowed?: boolean; videoAllowed?: boolean },
+      data: { unmuteAllowed?: boolean; videoAllowed?: boolean; screenShareAllowed?: boolean },
       cb?: AdminAck,
     ) => {
       const guard = ensureAdminRoom(context);
@@ -1491,7 +1491,9 @@ export const bindAdminListenersOncePerSocket = (
           : undefined;
       const videoAllowed =
         typeof data?.videoAllowed === "boolean" ? data.videoAllowed : undefined;
-      if (unmuteAllowed === undefined && videoAllowed === undefined) {
+      const screenShareAllowed =
+        typeof data?.screenShareAllowed === "boolean" ? data.screenShareAllowed : undefined;
+      if ([unmuteAllowed, videoAllowed, screenShareAllowed].every((each) => each === undefined)) {
         respond(cb, { error: "Invalid participant media permissions" });
         return;
       }
@@ -1499,12 +1501,14 @@ export const bindAdminListenersOncePerSocket = (
       const update = applyRoomPolicyUpdate(io, state, guard.room, {
         participantUnmuteAllowed: unmuteAllowed,
         participantVideoAllowed: videoAllowed,
+        participantScreenShareAllowed: screenShareAllowed,
       });
       respond(cb, {
         success: true,
         changed: update.changed,
         unmuteAllowed: guard.room.isParticipantUnmuteAllowed,
         videoAllowed: guard.room.isParticipantVideoAllowed,
+        screenShareAllowed: guard.room.isParticipantScreenShareAllowed,
       });
     },
   );
@@ -1522,6 +1526,7 @@ export const bindAdminListenersOncePerSocket = (
         reactionsDisabled?: boolean;
         participantUnmuteAllowed?: boolean;
         participantVideoAllowed?: boolean;
+        participantScreenShareAllowed?: boolean;
       },
       cb?: AdminAck,
     ) => {
@@ -1556,6 +1561,10 @@ export const bindAdminListenersOncePerSocket = (
           typeof data?.participantVideoAllowed === "boolean"
             ? data.participantVideoAllowed
             : undefined,
+        participantScreenShareAllowed:
+          typeof data?.participantScreenShareAllowed === "boolean"
+            ? data.participantScreenShareAllowed
+            : undefined,
       });
 
       respond(cb, {
@@ -1571,6 +1580,7 @@ export const bindAdminListenersOncePerSocket = (
           reactionsDisabled: guard.room.isReactionsDisabled,
           participantUnmuteAllowed: guard.room.isParticipantUnmuteAllowed,
           participantVideoAllowed: guard.room.isParticipantVideoAllowed,
+          participantScreenShareAllowed: guard.room.isParticipantScreenShareAllowed,
         },
       });
     },

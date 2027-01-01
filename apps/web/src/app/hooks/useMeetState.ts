@@ -75,6 +75,8 @@ export function useMeetState({ initialRoomId, deviceIntents }: UseMeetStateOptio
   const [isReactionsDisabled, setIsReactionsDisabled] = useState(false);
   const [isParticipantUnmuteAllowed, setIsParticipantUnmuteAllowed] =
     useState(true);
+  const [isParticipantScreenShareAllowed, setIsParticipantScreenShareAllowed] =
+    useState(true);
   const [isParticipantVideoAllowed, setIsParticipantVideoAllowed] =
     useState(true);
   const [isBrowserAudioMuted, setIsBrowserAudioMuted] = useState(false);
@@ -173,6 +175,8 @@ export function useMeetState({ initialRoomId, deviceIntents }: UseMeetStateOptio
     setIsParticipantUnmuteAllowed,
     isParticipantVideoAllowed,
     setIsParticipantVideoAllowed,
+    isParticipantScreenShareAllowed,
+    setIsParticipantScreenShareAllowed,
     isBrowserAudioMuted,
     setIsBrowserAudioMuted,
     meetVolume,

@@ -5644,6 +5644,9 @@
     "The host turned off microphones for participants." : {
       "extractionState" : "manual"
     },
+    "The host turned off screen sharing for participants." : {
+      "extractionState" : "manual"
+    },
     "The meeting server is restarting. Try again in a moment." : {
       "extractionState" : "manual"
     },

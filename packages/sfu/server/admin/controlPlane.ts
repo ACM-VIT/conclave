@@ -88,6 +88,7 @@ export type RoomSnapshot = {
     reactionsDisabled: boolean;
     participantUnmuteAllowed: boolean;
     participantVideoAllowed: boolean;
+    participantScreenShareAllowed: boolean;
     requiresMeetingInviteCode: boolean;
   };
   access: {
@@ -166,6 +167,7 @@ export type RoomPolicyUpdate = {
   reactionsDisabled?: boolean;
   participantUnmuteAllowed?: boolean;
   participantVideoAllowed?: boolean;
+  participantScreenShareAllowed?: boolean;
 };
 
 type ProducerInfo = ReturnType<Client["getProducerInfos"]>[number];
@@ -486,6 +488,7 @@ export const toRoomSnapshot = (room: Room): RoomSnapshot => {
       reactionsDisabled: room.isReactionsDisabled,
       participantUnmuteAllowed: room.isParticipantUnmuteAllowed,
       participantVideoAllowed: room.isParticipantVideoAllowed,
+      participantScreenShareAllowed: room.isParticipantScreenShareAllowed,
       requiresMeetingInviteCode: room.requiresMeetingInviteCode,
     },
     access: toAccessLists(room),
@@ -836,15 +839,21 @@ const closeMediaNotAllowed = (
   const kinds: MediaKind[] = [];
   if (!room.isParticipantUnmuteAllowed && isLive("audio")) kinds.push("audio");
   if (!room.isParticipantVideoAllowed && isLive("video")) kinds.push("video");
-  if (kinds.length === 0) return;
-  closeClientProducers({
-    io,
-    state,
-    room,
-    userId: client.id,
-    selector: { kinds, types: ["webcam"] },
-    reason: "Participant media permission revoked by host",
-  });
+  const target = { io, state, room, userId: client.id };
+  if (kinds.length > 0) {
+    closeClientProducers({
+      ...target,
+      selector: { kinds, types: ["webcam"] },
+      reason: "Participant media permission revoked by host",
+    });
+  }
+  if (!room.isParticipantScreenShareAllowed) {
+    closeClientProducers({
+      ...target,
+      selector: { types: ["screen"] },
+      reason: "Screen sharing disabled by host",
+    });
+  }
 };
 
 const askWaitingToJoinNow = (room: Room): void => {
@@ -970,12 +979,22 @@ export const applyRoomPolicyUpdate = (
     participantMediaPermissionsChanged = true;
   }
 
+  if (
+    typeof update.participantScreenShareAllowed === "boolean" &&
+    update.participantScreenShareAllowed !== room.isParticipantScreenShareAllowed
+  ) {
+    room.setParticipantScreenShareAllowed(update.participantScreenShareAllowed);
+    changed.participantScreenShareAllowed = update.participantScreenShareAllowed;
+    participantMediaPermissionsChanged = true;
+  }
+
   if (participantMediaPermissionsChanged) {
     for (const client of room.clients.values()) closeMediaNotAllowed(io, state, room, client);
 
     io.to(room.channelId).emit("participantMediaPermissionsChanged", {
       unmuteAllowed: room.isParticipantUnmuteAllowed,
       videoAllowed: room.isParticipantVideoAllowed,
+      screenShareAllowed: room.isParticipantScreenShareAllowed,
       roomId: room.id,
     });
   }
