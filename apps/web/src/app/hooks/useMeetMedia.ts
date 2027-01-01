@@ -39,6 +39,7 @@ import {
   captureDisplayMedia,
   captureGeneration,
   holdClone,
+  canShareScreen,
   isCaptureReleased,
   wasReturnedSince,
 } from "../lib/media-captures";
@@ -6286,6 +6287,15 @@ export function useMeetMedia({
 
     if (screenSharePublishingDisabledRef.current) return;
 
+    if (!canShareScreen()) {
+      setMeetError({
+        code: "UNKNOWN",
+        message: "This browser can’t share your screen",
+        recoverable: true,
+      });
+      return;
+    }
+
     if (activeScreenShareId && !takeOverFrom) {
       setMeetError(SOMEONE_ELSE_PRESENTING);
       return;
@@ -6553,8 +6563,16 @@ export function useMeetMedia({
       if ((err as Error).name === "NotAllowedError") {
         console.info("[Meets] Screen share cancelled by user");
       } else {
-        if (!isScreenShareTaken(err)) logCallError("[Meets] Error starting screen share", err);
-        setMeetError(createMeetError(err, "MEDIA_ERROR"));
+        if (isScreenShareTaken(err)) {
+          setMeetError(SOMEONE_ELSE_PRESENTING);
+          return;
+        }
+        logCallError("[Meets] Error starting screen share", err);
+        setMeetError({
+          code: "UNKNOWN",
+          message: "Couldn’t share your screen. Try again.",
+          recoverable: true,
+        });
       }
     } finally {
       screenShareStartInFlightRef.current = false;

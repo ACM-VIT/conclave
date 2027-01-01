@@ -125,6 +125,7 @@ import {
 import { useMirrorMyVideo } from "./hooks/useMirrorMyVideo";
 import { usePresentInstead } from "./hooks/usePresentInstead";
 import { useScreenWakeLock } from "./hooks/useScreenWakeLock";
+import { useBackLeavesCall } from "./hooks/useBackLeavesCall";
 import { useMeetingAddress } from "./hooks/useMeetingAddress";
 import { joinCardPhase, meetingOwnsMedia, type EntryAction } from "./lib/join-card";
 import { settledConnectionState } from "./lib/knocking";
@@ -3287,6 +3288,7 @@ export default function MeetsClient({
     connectionState,
     roomId,
   });
+  useBackLeavesCall({ isInCall: isJoined, onLeave: leaveRoom });
 
   if (!mounted) {
     return hideJoinUI || joinMode === "webinar_attendee" ? (

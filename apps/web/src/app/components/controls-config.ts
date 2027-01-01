@@ -65,7 +65,7 @@ export interface ControlsBarProps {
   reactionOptions: ReactionOption[];
   onToggleMute: () => void;
   onToggleCamera: () => void;
-  onToggleScreenShare: () => void;
+  onToggleScreenShare?: () => void;
   onToggleChat: () => void;
   onToggleTranscript?: () => void;
   onToggleHandRaised: () => void;
@@ -313,7 +313,7 @@ export function buildControlsConfig(p: ControlsBarProps): ControlsConfig {
     onPress: p.onToggleHandRaised,
   };
 
-  const screenShareDescriptor: ControlDescriptor = {
+  const screenShareDescriptor: ControlDescriptor | null = p.onToggleScreenShare ? {
     id: "screen-share",
     icon: Monitor,
     label: p.isAudioOnly && !p.isScreenSharing
@@ -325,7 +325,7 @@ export function buildControlsConfig(p: ControlsBarProps): ControlsConfig {
     variant: p.isScreenSharing ? "active" : "default",
     disabled: screenShareDisabled,
     onPress: p.onToggleScreenShare,
-  };
+  } : null;
 
   const overflow: OverflowRow[] = [];
   if (p.compact) {
@@ -350,15 +350,17 @@ export function buildControlsConfig(p: ControlsBarProps): ControlsConfig {
       disabled: handDescriptor.disabled,
       onPress: handDescriptor.onPress,
     });
-    overflow.push({
-      id: "screen-share",
-      icon: screenShareDescriptor.icon,
-      label: screenShareDescriptor.label,
-      hotkey: screenShareDescriptor.hotkey,
-      active: p.isScreenSharing,
-      disabled: screenShareDescriptor.disabled,
-      onPress: screenShareDescriptor.onPress,
-    });
+    if (screenShareDescriptor) {
+      overflow.push({
+        id: "screen-share",
+        icon: screenShareDescriptor.icon,
+        label: screenShareDescriptor.label,
+        hotkey: screenShareDescriptor.hotkey,
+        active: p.isScreenSharing,
+        disabled: screenShareDescriptor.disabled,
+        onPress: screenShareDescriptor.onPress,
+      });
+    }
   } else if (p.slim) {
     overflow.push({
       id: handDescriptor.id,
@@ -369,18 +371,20 @@ export function buildControlsConfig(p: ControlsBarProps): ControlsConfig {
       disabled: handDescriptor.disabled,
       onPress: handDescriptor.onPress,
     });
-    overflow.push({
-      id: "screen-share",
-      icon: screenShareDescriptor.icon,
-      label: screenShareDescriptor.label,
-      hotkey: screenShareDescriptor.hotkey,
-      active: p.isScreenSharing,
-      disabled: screenShareDescriptor.disabled,
-      onPress: screenShareDescriptor.onPress,
-    });
+    if (screenShareDescriptor) {
+      overflow.push({
+        id: "screen-share",
+        icon: screenShareDescriptor.icon,
+        label: screenShareDescriptor.label,
+        hotkey: screenShareDescriptor.hotkey,
+        active: p.isScreenSharing,
+        disabled: screenShareDescriptor.disabled,
+        onPress: screenShareDescriptor.onPress,
+      });
+    }
   } else {
     center.push(handDescriptor);
-    center.push(screenShareDescriptor);
+    if (screenShareDescriptor) center.push(screenShareDescriptor);
   }
   if (p.isPopoutSupported && (p.onOpenPopout || p.onClosePopout)) {
     overflow.push({
