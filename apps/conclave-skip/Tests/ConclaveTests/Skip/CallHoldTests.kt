@@ -1,6 +1,9 @@
 package conclave.module
 
 import android.os.Looper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.GlobalScope
+import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -28,6 +31,7 @@ class CallHoldTests {
         call = MeetingViewModel.shared
         adapters = call.callPresence.adapters
         call.callPresence.adapters = CallPresenceAdapters.none()
+        call.state.roomId = "hold-room"
         call.state.connectionState = ConnectionState.joined
     }
 
@@ -36,6 +40,7 @@ class CallHoldTests {
         call.state.connectionState = ConnectionState.disconnected
         call.deactivateCallPresence()
         call.callPresence.adapters = adapters
+        call.state.roomId = ""
     }
 
     private fun system(kind: SystemCallCommandKind) {
@@ -59,6 +64,53 @@ class CallHoldTests {
 
         assertEquals(false, call.state.isMuted)
         assertEquals(false, isOnHold())
+    }
+
+    private fun muteIsOnItsWay(token: skip.foundation.UUID?) {
+        MeetingViewModel::class.java.getDeclaredMethod("setMuteToggleToken", skip.foundation.UUID::class.java)
+            .apply { isAccessible = true }.invoke(call, token)
+    }
+
+    private fun hostMutes() = GlobalScope.launch(Dispatchers.Main) {
+        call.closeAdminEnforcedProducer(AdminMediaProducer(producerId = "own-voice", kind = "audio", type = "webcam"))
+    }
+
+    private fun resumeWhileTheMuteIsStillOnItsWay() {
+        call.state.isMuted = false
+        system(SystemCallCommandKind.hold)
+        muteIsOnItsWay(skip.foundation.UUID())
+        shadowOf(Looper.getMainLooper()).idle()
+        system(SystemCallCommandKind.resume)
+        assertTrue(call.state.isMuted)
+    }
+
+    @Test
+    fun theMicrophoneOpensHoweverLongTheMuteTook() {
+        resumeWhileTheMuteIsStillOnItsWay()
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(25))
+        assertTrue(call.state.isMuted)
+        muteIsOnItsWay(null)
+        assertFalse(call.state.isMuted)
+    }
+
+    @Test
+    fun aHostsMuteAfterTheHoldWins() {
+        resumeWhileTheMuteIsStillOnItsWay()
+        hostMutes()
+        shadowOf(Looper.getMainLooper()).idle()
+        muteIsOnItsWay(null)
+        assertTrue(call.state.isMuted)
+    }
+
+    @Test
+    fun theMuteLandingDuringTheHoldKeepsTheMicrophoneShut() {
+        call.state.isMuted = false
+        system(SystemCallCommandKind.hold)
+        shadowOf(Looper.getMainLooper()).idle()
+        muteIsOnItsWay(null)
+        assertTrue(call.state.isMuted)
+        system(SystemCallCommandKind.resume)
+        assertFalse(call.state.isMuted)
     }
 
     @Test

@@ -659,7 +659,13 @@ final class MeetingViewModel {
     private var pendingProducerRetryTask: Task<Void, Never>?
 
     private var muteToggleToken: UUID? = nil {
-        didSet { requestShellRefresh(); requestStageRefresh() }
+        didSet {
+            requestShellRefresh()
+            requestStageRefresh()
+            #if SKIP
+            unmuteAfterHold()
+            #endif
+        }
     }
     private var isMuteToggleInFlight: Bool { muteToggleToken != nil }
 
@@ -10094,24 +10100,9 @@ final class MeetingViewModel {
     #if SKIP
 
     private func unmuteAfterHold() {
-        guard unmutesAfterHold else { return }
+        guard unmutesAfterHold, !isCameraSuspendedForHold, !isMuteToggleInFlight else { return }
         unmutesAfterHold = false
-        guard state.isMuted else { return }
-        guard isMuteToggleInFlight else {
-            shell.toggleMicrophone()
-            return
-        }
-        let context = currentCallActionContext()
-        Task { @MainActor [weak self] in
-            for _ in 0..<50 {
-                try? await Task.sleep(nanoseconds: 100_000_000)
-                guard let self, self.isSameCallContext(context), self.state.isMuted, !self.isCameraSuspendedForHold else { return }
-                if !self.isMuteToggleInFlight {
-                    self.shell.toggleMicrophone()
-                    return
-                }
-            }
-        }
+        if state.isMuted { shell.toggleMicrophone() }
     }
     #endif
 
@@ -11114,6 +11105,7 @@ final class MeetingViewModel {
             return
         }
         guard !state.mediaPublishingDisabled else { return }
+        unmutesAfterHold = false
         if micReplay.isActive && state.isMuted { return }
         if isMuteToggleInFlight {
 
