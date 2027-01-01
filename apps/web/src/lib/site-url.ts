@@ -1,6 +1,6 @@
 import { webOrigin } from "./meeting-origin";
 
-const DEFAULT_PRODUCTION_SITE_URL = "https://conclave.acmvit.in";
+export const DEFAULT_PRODUCTION_SITE_URL = "https://conclave.acmvit.in";
 const DEFAULT_DEVELOPMENT_SITE_URL = "http://localhost:3000";
 
 const defaultSiteUrl =
