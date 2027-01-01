@@ -15,6 +15,10 @@ beforeEach(() => {
   vi.spyOn(window, "matchMedia").mockImplementation(
     (query) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList,
   );
+  const focus = HTMLElement.prototype.focus;
+  vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(function (this: HTMLElement) {
+    if (!this.closest('[style*="visibility: hidden"]')) focus.call(this);
+  });
   onLeave.mockClear();
   onEndForEveryone.mockClear();
   container = document.createElement("div");
