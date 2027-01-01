@@ -31,7 +31,6 @@ import { watchApp } from "@conclave/apps-sdk/watch/web";
 import { wheelApp } from "@conclave/apps-sdk/wheel/web";
 import { whiteboardApp } from "@conclave/apps-sdk/whiteboard/web";
 import MeetsErrorBanner from "./components/MeetsErrorBanner";
-import MeetsHeader from "./components/MeetsHeader";
 import MeetsMainContent, { type MeetingEntry } from "./components/MeetsMainContent";
 import { JoinCardLoading } from "./components/JoinCardLoading";
 import { WebinarCardLoading } from "./components/WebinarCard";
@@ -3391,7 +3390,6 @@ export default function MeetsClient({
 
   return renderWithApps(
     <div className="flex flex-col h-full w-full bg-[#18181b] text-white">
-      <MeetsHeader isJoined={isJoined} />
       <MeetsMainContent
         entry={entry}
         awaitingTopicConsent={aiConsentRequest?.use === "gameQuestions"}

@@ -57,6 +57,7 @@ import { PollsPanel } from "./polls/PollsPanel";
 import ToastQueue, { type ToastItem } from "./ToastQueue";
 import KnockPrompt from "./KnockPrompt";
 import MeetingAnnouncer from "./MeetingAnnouncer";
+import MeetsHeader from "./MeetsHeader";
 import MeetingInvite, { useMeetingInvite } from "./MeetingInvite";
 import RoomAiPanel from "./RoomAiPanel";
 import AndroidUpsellSheet from "./AndroidUpsellSheet";
@@ -2187,6 +2188,7 @@ export default function MeetsMainContent({
       }`}
       style={mainContentStyle}
     >
+      <MeetsHeader isJoined={isJoined} />
       {isJoined && !isWebinarAttendee ? (
         <MeetingAnnouncer
           isLive={connectionState === "joined"}
