@@ -8,6 +8,7 @@ import MeetingInvite, {
   type MeetingInvitePhase,
 } from "../src/app/components/MeetingInvite";
 import MeetingInfoTag from "../src/app/components/MeetingInfoTag";
+import OneTipPerCall from "../src/app/components/OneTipPerCall";
 import { DEFAULT_MEET_VIEW_SETTINGS } from "../src/app/lib/meet-view";
 import type { Participant } from "../src/app/lib/types";
 
@@ -437,7 +438,11 @@ describe("Toolbar copy hint", () => {
 
   const renderTag = (quietHint: boolean) =>
     act(async () =>
-      root.render(<MeetingInfoTag roomId="abc-defg-hij" quietHint={quietHint} />),
+      root.render(
+        <OneTipPerCall isInCall>
+          <MeetingInfoTag roomId="abc-defg-hij" quietHint={quietHint} />
+        </OneTipPerCall>,
+      ),
     );
 
   it("stays quiet while the invite explains the link, and keeps the copy action", async () => {

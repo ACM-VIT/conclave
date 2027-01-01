@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type RefObject } from "react";
 
 const STORAGE_PREFIX = "conclave:hint:";
-const TIP_OF_THIS_CALL_KEY = "conclave:tip-of-this-call";
 const TIME_ON_SCREEN_MS = 8000;
+
+export const TipOfThisCall = createContext<RefObject<string | null> | null>(null);
 
 interface UseOneTimeHintOptions {
   enabled?: boolean;
@@ -24,27 +25,11 @@ const isSeen = (id: string): boolean => {
   }
 };
 
-const claimThisCall = (id: string): boolean => {
-  try {
-    const claimedBy = window.sessionStorage.getItem(TIP_OF_THIS_CALL_KEY);
-    if (claimedBy !== null) return claimedBy === id;
-    window.sessionStorage.setItem(TIP_OF_THIS_CALL_KEY, id);
-  } catch {
-  }
-  return true;
-};
-
-export const allowTipInNextCall = (): void => {
-  try {
-    window.sessionStorage.removeItem(TIP_OF_THIS_CALL_KEY);
-  } catch {
-  }
-};
-
 export function useOneTimeHint(
   id: string,
   { enabled = true, delay = 0 }: UseOneTimeHintOptions = {},
 ): OneTimeHint {
+  const tipOfThisCall = useContext(TipOfThisCall);
   const [isShown, setIsShown] = useState(false);
   const timeLeftRef = useRef(TIME_ON_SCREEN_MS);
   const visible = isShown && enabled;
@@ -64,10 +49,12 @@ export function useOneTimeHint(
       return;
     }
     const timer = window.setTimeout(() => {
-      if (timeLeftRef.current > 0 && !isSeen(id) && claimThisCall(id)) setIsShown(true);
+      if (!tipOfThisCall || timeLeftRef.current <= 0 || isSeen(id)) return;
+      tipOfThisCall.current ??= id;
+      if (tipOfThisCall.current === id) setIsShown(true);
     }, delay);
     return () => window.clearTimeout(timer);
-  }, [id, enabled, delay]);
+  }, [id, enabled, delay, tipOfThisCall]);
 
   useEffect(() => {
     if (!visible) return;

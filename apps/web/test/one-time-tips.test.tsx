@@ -3,7 +3,7 @@ import { act, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ControlsBar from "../src/app/components/ControlsBar";
-import { allowTipInNextCall } from "../src/app/hooks/useOneTimeHint";
+import OneTipPerCall from "../src/app/components/OneTipPerCall";
 
 const noop = () => {};
 const FILTERS = "New filters to check out!";
@@ -15,28 +15,30 @@ let container: HTMLDivElement;
 const showCall = (options: Partial<ComponentProps<typeof ControlsBar>> = {}) =>
   act(() =>
     root.render(
-      <ControlsBar
-        isMuted
-        isCameraOff
-        isAdmin
-        isScreenSharing={false}
-        activeScreenShareId={null}
-        isChatOpen={false}
-        unreadCount={0}
-        isHandRaised={false}
-        reactionOptions={[]}
-        onToggleMute={noop}
-        onToggleCamera={noop}
-        onToggleScreenShare={noop}
-        onToggleChat={noop}
-        onToggleHandRaised={noop}
-        onSendReaction={noop}
-        onLeave={noop}
-        onToggleVideoEffects={noop}
-        onOpenWatch={noop}
-        onToggleGames={noop}
-        {...options}
-      />,
+      <OneTipPerCall isInCall>
+        <ControlsBar
+          isMuted
+          isCameraOff
+          isAdmin
+          isScreenSharing={false}
+          activeScreenShareId={null}
+          isChatOpen={false}
+          unreadCount={0}
+          isHandRaised={false}
+          reactionOptions={[]}
+          onToggleMute={noop}
+          onToggleCamera={noop}
+          onToggleScreenShare={noop}
+          onToggleChat={noop}
+          onToggleHandRaised={noop}
+          onSendReaction={noop}
+          onLeave={noop}
+          onToggleVideoEffects={noop}
+          onOpenWatch={noop}
+          onToggleGames={noop}
+          {...options}
+        />
+      </OneTipPerCall>,
     ),
   );
 
@@ -45,6 +47,8 @@ const openPage = () => {
   document.body.append(container);
   root = createRoot(container);
 };
+
+const leaveCall = () => act(() => root.render(<OneTipPerCall isInCall={false}>{null}</OneTipPerCall>));
 
 const closePage = () => {
   act(() => root.unmount());
@@ -67,40 +71,41 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   window.localStorage.clear();
-  window.sessionStorage.clear();
   openPage();
 });
 
 afterEach(() => {
   closePage();
   vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
 describe("one-time tips", () => {
-  it("show one in a call, also after a reload, and another in the next call", () => {
+  it.each([
+    ["in the same page", leaveCall],
+    ["in a new page", () => { closePage(); openPage(); }],
+  ])("show one in a call and another in the next call %s", (_where, startNext) => {
     showCall();
     expect(tipsOver(60)).toEqual([FILTERS]);
 
-    closePage();
-    openPage();
-    showCall();
-    expect(tipsOver(60)).toEqual([]);
-
-    allowTipInNextCall();
-    closePage();
-    openPage();
+    startNext();
     showCall();
     expect(tipsOver(60)).toEqual(["Watch together"]);
+  });
+
+  it("show one at a time in a browser that stores nothing", () => {
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("blocked"); });
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("blocked"); });
+    showCall();
+    expect(tipsOver(60)).toEqual([FILTERS]);
   });
 
   it("come back in a later call when they were on screen only for a moment", () => {
     showCall();
     expect(tipsOver(3)).toEqual([FILTERS]);
 
-    allowTipInNextCall();
-    closePage();
-    openPage();
+    leaveCall();
     showCall();
     expect(tipsOver(60)).toEqual([FILTERS]);
   });

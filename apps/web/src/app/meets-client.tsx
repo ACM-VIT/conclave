@@ -54,7 +54,7 @@ const MEETING_APPS =
     : [whiteboardApp, watchApp, wheelApp];
 
 import { useMeetAudioActivity } from "./hooks/useMeetAudioActivity";
-import { allowTipInNextCall } from "./hooks/useOneTimeHint";
+import OneTipPerCall from "./components/OneTipPerCall";
 import { useMeetChat, type ConclaveAssistantContext } from "./hooks/useMeetChat";
 import { formatTranscriptForAssistant } from "./lib/conclave-assistant";
 import { useMeetDisplayName } from "./hooks/useMeetDisplayName";
@@ -2443,7 +2443,6 @@ export default function MeetsClient({
       } = {},
     ): boolean => {
       stopTts();
-      allowTipInNextCall();
       const joinedAt = callJoinedAtRef.current;
       const call = latestCallRef.current;
       const endedRoomId = call.roomId.trim();
@@ -3367,7 +3366,7 @@ export default function MeetsClient({
                   askAiUse={askAiUse}
                   {...gameAnswers}
                 >
-                  {content}
+                  <OneTipPerCall isInCall={isJoined && !callOutcome}>{content}</OneTipPerCall>
                 </GameAnswersConsent>
               </PersonSafetyProvider>
               <AiConsentDialog request={aiConsentRequest} answer={answerAiConsent} />

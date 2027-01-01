@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ChatPanel from "../src/app/components/ChatPanel";
 import ControlsBar from "../src/app/components/ControlsBar";
+import OneTipPerCall from "../src/app/components/OneTipPerCall";
 import ParticipantVideo from "../src/app/components/ParticipantVideo";
 import { useIsCallStruggling } from "../src/app/hooks/useFrozenVideo";
 import type { Participant } from "../src/app/lib/types";
@@ -98,7 +99,7 @@ const Call = ({
     isAudioOnly,
   });
   return (
-    <>
+    <OneTipPerCall isInCall>
       <ParticipantVideo
         participant={participant}
         displayName="Maya"
@@ -139,7 +140,7 @@ const Call = ({
           holdTips={isCallStruggling}
         />
       )}
-    </>
+    </OneTipPerCall>
   );
 };
 
