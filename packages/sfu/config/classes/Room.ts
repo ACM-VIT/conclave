@@ -1459,6 +1459,21 @@ export class Room {
     return linked;
   }
 
+  takeRequestsNeedingNoHost(usesWaitingRoom: boolean): WaitingRequest[] {
+    if (this.isLocked) return [];
+    const released = [...this.pendingClients.values()].filter(
+      ({ userKey }) =>
+        !this.needsReadmission(userKey) &&
+        !(this.noGuests && isGuestUserKey(userKey)) &&
+        (!usesWaitingRoom || this.isAllowed(userKey)),
+    );
+    for (const { userKey } of released) {
+      this.lobbyOutcomes.set(userKey, "admitted");
+      this.removePendingClient(userKey);
+    }
+    return released;
+  }
+
   /** A host turned away the request `userKey` made to be let in. */
   denyWaitingRequest(userKey: string): void {
     const at = this.tick();

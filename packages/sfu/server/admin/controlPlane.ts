@@ -8,6 +8,7 @@ import type {
   ProducerKey,
   ProducerType,
 } from "../../config/classes/Client.js";
+import { config } from "../../config/config.js";
 import type { AdmissionScope } from "../../config/classes/AdmissionLedger.js";
 import type { HostBasis, Room, SettledWaitingRequest, WaitingRequest } from "../../config/classes/Room.js";
 import type { AppsAwarenessData } from "../../types.js";
@@ -809,6 +810,14 @@ export const closeClientProducers = (options: {
   return { closedCount: closedProducers.length, closedProducers };
 };
 
+const askWaitingToJoinNow = (room: Room): void => {
+  const policy = config.clientPolicies[room.clientId] ?? config.clientPolicies.default;
+  for (const request of room.takeRequestsNeedingNoHost(Boolean(policy?.useWaitingRoom))) {
+    request.socket.emit("joinApproved", { roomId: room.id });
+  }
+  publishLobby(room);
+};
+
 export const applyRoomPolicyUpdate = (
   io: SocketIOServer,
   state: SfuState,
@@ -857,6 +866,8 @@ export const applyRoomPolicyUpdate = (
       roomId: room.id,
     });
   }
+
+  if (changed.locked === false || changed.noGuests === false) askWaitingToJoinNow(room);
 
   if (
     typeof update.ttsDisabled === "boolean" &&

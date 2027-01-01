@@ -4491,14 +4491,24 @@ describe("who may come in, against a slow reading of every decision", () => {
       return events;
     }
     setLocked(locked: boolean) {
-      if (locked === this.locked) return;
+      const events = new Map<string, string>();
+      if (locked === this.locked) return events;
       this.locked = locked;
-      if (!locked) return;
+      if (!locked) {
+        for (const tab of tabs) {
+          if (this.status.get(tab.key) !== "pending" || this.removed(tab.pass)) continue;
+          this.status.set(tab.key, "idle");
+          events.set(tab.key, "joinApproved");
+        }
+        this.prune();
+        return events;
+      }
       this.lockedAt = this.tick();
       for (const tab of tabs) {
         if (this.status.get(tab.key) === "seated") this.admit(tab.key, ["lock"]);
       }
       this.prune();
+      return events;
     }
     unblock(key: string) {
       this.blocked.delete(key);
@@ -4737,7 +4747,7 @@ describe("who may come in, against a slow reading of every decision", () => {
         await hostAsks("kickUser", { userId: seatOf(next.key) });
       } else if (next.kind === "lock") {
         history.push(next.locked ? "lock" : "unlock");
-        oracle.setLocked(next.locked);
+        events = oracle.setLocked(next.locked);
         await hostAsks("lockRoom", { locked: next.locked });
       } else if (next.kind === "withdraw") {
         history.push(`withdraw ${next.key}`);
