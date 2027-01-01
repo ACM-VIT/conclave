@@ -3749,6 +3749,7 @@ export class Room {
         other.seatedAt > seat.heardAt &&
         otherKey !== undefined &&
         !this.isAbsent(other.id) &&
+        (seat.isWebinarAttendee || !other.isWebinarAttendee) &&
         this.isSamePerson(userKey, otherKey, "rights")
       );
     });

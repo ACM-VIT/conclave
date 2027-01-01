@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { config } from "../config/config.js";
 import { createTranscriptRelayRegistry } from "../server/transcript/relayRegistry.js";
 import { closeRecordedCalls, letIn, person, sit, startSfu, type Seat, type Sfu } from "./support/recordedCall.js";
+import { account, speak, watchAs, webinar } from "./support/webinarCall.js";
 
 vi.mock("../utilities/createWorkers.js", async (original) => ({
   ...(await original<object>()),
@@ -284,5 +285,19 @@ describe("coming back in a new tab", () => {
     ]);
     await letIn(amara, other, (userId) => amara.ask("admitUser", { userId }));
     expect(told(amara, "userLeft")).toEqual([]);
+  });
+
+  it.each([
+    ["had dropped before", true],
+    ["drops unnoticed just before", false],
+  ])("as a viewer does not end the same person's place on stage that %s", async (_when, noticed) => {
+    const { sfu, host, slug } = await webinar({ publicAccess: true });
+    const speaker = await speak(sfu, host, account("Omar"));
+    if (noticed) dies(speaker.seat);
+    else await goesSilent(sfu, speaker.seat);
+    await pass(noticed ? 5_000 : 500);
+    expect((await watchAs(sfu, slug, account("Omar", "tab-viewer"))).answer.status).toBe("joined");
+    await pass(30_000);
+    expect(told(host, "userLeft")).toEqual([]);
   });
 });

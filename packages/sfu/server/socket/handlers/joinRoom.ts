@@ -904,13 +904,11 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
               return [];
             }
             const candidateClient = room.getClient(candidateUserId);
-            if (
-              !(
-                isFormerSeat ||
-                room.isAbsent(candidateUserId) ||
-                candidateClient?.socket.connected === false
-              )
-            ) {
+            const isGone =
+              room.isAbsent(candidateUserId) ||
+              candidateClient?.socket.connected === false;
+            const isStageSeat = candidateClient?.isWebinarAttendee === false;
+            if (!isFormerSeat && (!isGone || (isWebinarAttendeeJoin && isStageSeat))) {
               return [];
             }
             return [

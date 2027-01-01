@@ -3249,10 +3249,7 @@ describe("what ending a seat releases", () => {
     expect(relays[0].closed).toBe(true);
   });
 
-  it.each([
-    ["to its own seat", "relay-watcher-1"],
-    ["to a new seat", "relay-watcher-2"],
-  ])("stops the transcript relay of a controller that comes back to the audience %s", async (_case, sessionId) => {
+  it("stops the transcript relay of a controller that comes back to the audience in its own seat", async () => {
     const state = makeState();
     const relays = relayRig(state);
     await join(state, guestHost);
@@ -3271,7 +3268,7 @@ describe("what ending a seat releases", () => {
     });
     dropConnection(before.peer);
 
-    const watching = await join(state, { ...controller, sessionId, joinMode: "webinar_attendee" }, "launch");
+    const watching = await join(state, { ...controller, joinMode: "webinar_attendee" }, "launch");
 
     expect(watching.ack).toHaveBeenCalledWith(expect.objectContaining({ status: "joined", webinarRole: "attendee" }));
     await stoppedFor(state, room, relays[0]);
