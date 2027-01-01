@@ -16,8 +16,11 @@ const perform = async (
   switch (action.kind) {
     case "ownership":
       return state.roomRecovery.forgetOwner(action.email, action.tenants);
-    case "cancellation":
+    case "cancellation": {
+      const meeting = await state.controlPlane.read((view) => view.get("meeting", action.meetingId)?.value);
+      if (meeting && meeting.status !== "cancelled") return;
       return sendBookingCancellation(action);
+    }
     case "calendars":
       return endGoogleAccess(state, action.calendars, {
         lastAttempt: retryDelay(task) === null,
