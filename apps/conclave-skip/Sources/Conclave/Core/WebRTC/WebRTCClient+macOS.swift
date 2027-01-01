@@ -79,7 +79,10 @@ final class WebRTCClient {
     func confirmTransports() async throws { try await testCallGate?("confirmTransports") }
     func createTransports() async throws { try await testCallGate?("createTransports") }
     func createReceiveTransport() async throws { try await testCallGate?("createReceiveTransport") }
-    func restartIce() async -> Bool { false }
+    func restartIce() async -> Bool {
+        try? await testCallGate?("restartIce")
+        return false
+    }
     func restartIce(transportKind: String) async -> Bool { false }
     func consumeProducer(producerId: String, producerUserId: String, producerKind: String? = nil, producerType: String = "webcam", preferHighWebcamLayer: Bool = false, initialReceiveConnectionQuality: ConnectionQuality = .unknown, roomId: String? = nil, meetingLifecycleGeneration: Int = 0) async throws {
         try await testCallGate?("consume:" + producerId)

@@ -769,6 +769,7 @@ final class MeetingViewModel {
     private var adminNoticeDismissToken: UUID?
     private let reactionCooldownSeconds: TimeInterval = 0.1
     private let maxProducerConsumeRetries = 4
+    private let iceRestartAnswerSeconds = 8.0
     private let transportDisconnectGraceNanoseconds = UInt64(5_000_000_000)
     private let audioUnmuteConfirmationRetryNanoseconds = UInt64(1_000_000_000)
     private let remoteProducerCloseReplacementGraceNanoseconds = UInt64(1_500_000_000)
@@ -3054,6 +3055,14 @@ final class MeetingViewModel {
     }
 
     private func restartIceOrRejoin(transportKind: String? = nil, context: SocketEventContext) async -> Bool {
+        let pause = recoveryPause
+        let answerSeconds = iceRestartAnswerSeconds
+        let deadline = Task { @MainActor [weak self] in
+            await pause(answerSeconds)
+            guard !Task.isCancelled, let self, self.isCurrentSocketEvent(context) else { return }
+            self.recoverLostLine()
+        }
+        defer { deadline.cancel() }
         let restarted: Bool
         if let transportKind {
             restarted = await webRTCClient.restartIce(transportKind: transportKind)

@@ -279,6 +279,19 @@ struct CallRecoveryTests {
         #expect(!rig.viewModel.state.isMuted)
         await rig.finish()
     }
+
+    @Test func anIceRestartWithoutAnAnswerBecomesARejoin() async {
+        let rig = Rig()
+        #expect(await rig.join())
+        rig.call.calls.hold("restartIce")
+        await rig.loseTheNetwork()
+        #expect(await rig.findANetwork())
+        #expect(await settle { rig.call.calls.isHolding("restartIce") && rig.clock.isPaused(for: 8) })
+        rig.clock.move(8)
+        #expect(await settle { rig.tries == 1 })
+        #expect(await rig.reaches(.joined))
+        await rig.finish()
+    }
 }
 
 private struct SocketLineAway: LocalizedError {
