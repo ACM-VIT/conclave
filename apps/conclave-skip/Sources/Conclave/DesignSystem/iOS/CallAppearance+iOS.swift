@@ -51,9 +51,12 @@ extension View {
 
 struct ConclaveAppAppearance: ViewModifier {
     let isCall: Bool
+    let isCallOpening: Bool
+    @Environment(\.colorScheme) private var currentScheme
 
     private var preference: ColorScheme? {
-        isCall ? .dark : AppearancePreference.shared.mode.colorScheme
+        if isCall { return .dark }
+        return AppearancePreference.shared.mode.colorScheme ?? (isCallOpening ? currentScheme : nil)
     }
 
     func body(content: Content) -> some View {

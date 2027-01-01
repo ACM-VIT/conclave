@@ -1307,6 +1307,32 @@ final class PremeetingPresenter {
         republishHome()
     }
 
+    private func cardLeftUnderTheCall(_ target: PremeetingRouteTarget) -> EntryCard? {
+        guard root.root == .call, target.intent != .promotion, let status = lobbyStatus,
+              status.routeId == target.routeId else { return nil }
+        return status.card
+    }
+
+    private func entryCard(for target: PremeetingRouteTarget, mode: LobbyMode, issue: LobbyIssue) -> EntryCard {
+        EntryCardPolicy.card(EntryCardInputs.make(
+            intent: target.intent,
+            mode: mode,
+            issue: issue,
+            serverText: issue == .failedServerText
+                ? MeetingErrorClassifier.cleanServerText(mode == .failed ? inputs.outcomeServerText : inputs.noticeText) : "",
+            roomLabel: target.title.isEmpty ? target.roomId : target.title,
+            needsName: needsName(for: target),
+            needsInviteCode: formIssue.needsInviteCode,
+            isSignedIn: inputs.isSignedIn,
+            isOffline: inputs.isNetworkOffline,
+            isCheckingCode: isStarting,
+            isSlow: slowNoticeShown,
+            isReconnecting: root.showsReconnecting
+                || !inputs.serverRestartText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            waitingFor: inputs.waitingFor
+        ))
+    }
+
     private func refreshLobby() {
 
         refreshWebinar()
@@ -1331,23 +1357,7 @@ final class PremeetingPresenter {
             intent: target.intent,
             mode: mode,
             issue: issue,
-            card: EntryCardPolicy.card(EntryCardInputs.make(
-                intent: target.intent,
-                mode: mode,
-                issue: issue,
-                serverText: issue == .failedServerText
-                    ? MeetingErrorClassifier.cleanServerText(mode == .failed ? inputs.outcomeServerText : inputs.noticeText) : "",
-                roomLabel: target.title.isEmpty ? target.roomId : target.title,
-                needsName: needsName(for: target),
-                needsInviteCode: formIssue.needsInviteCode,
-                isSignedIn: inputs.isSignedIn,
-                isOffline: inputs.isNetworkOffline,
-                isCheckingCode: isStarting,
-                isSlow: slowNoticeShown,
-                isReconnecting: root.showsReconnecting
-                    || !inputs.serverRestartText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                waitingFor: inputs.waitingFor
-            ))
+            card: cardLeftUnderTheCall(target) ?? entryCard(for: target, mode: mode, issue: issue)
         ))
         refreshMediaSnapshot()
         refreshPresenceSnapshot()
