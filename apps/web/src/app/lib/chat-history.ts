@@ -1,15 +1,6 @@
 import { normalizeChatMessage } from "./chat-commands";
 import type { AssistantChatMessage } from "./conclave-assistant";
-import { isUnconfirmedMessage } from "./public-chat";
 import type { ChatMessage } from "./types";
-
-const isReceiptOf = (received: ChatMessage, sent: ChatMessage): boolean =>
-  isUnconfirmedMessage(sent) &&
-  sent.userId === received.userId &&
-  sent.content === received.content &&
-  sent.gif?.url === received.gif?.url &&
-  sent.image?.id === received.image?.id &&
-  sent.replyTo?.id === received.replyTo?.id;
 
 const caughtUp = (message: ChatMessage, latest: ChatMessage): ChatMessage => {
   const reactions = latest.reactions?.length ? latest.reactions : undefined;
@@ -26,18 +17,23 @@ export const mergeChatHistory = (
   if (history.length === 0) return current;
   const merged = [...current];
   for (const entry of history) {
-    if (entry.isDirect || clearedIds.has(entry.id)) continue;
+    if (entry.isDirect) continue;
     const { message } = normalizeChatMessage(entry);
-    const known = merged.findIndex(({ id }) => id === message.id);
+    const { id, sendId } = message;
+    const known = merged.findIndex((shown) => shown.id === id);
     if (known >= 0) {
       merged[known] = caughtUp(merged[known], message);
       continue;
     }
-    const sent = merged.findIndex((mine) => isReceiptOf(message, mine));
-    if (sent >= 0) {
-      merged[sent] = {
+    const unconfirmed = sendId ? merged.findIndex((shown) => shown.sendId === sendId) : -1;
+    if (clearedIds.has(id) || (sendId && clearedIds.has(sendId))) {
+      if (unconfirmed >= 0) merged.splice(unconfirmed, 1);
+      continue;
+    }
+    if (unconfirmed >= 0) {
+      merged[unconfirmed] = {
         ...message,
-        clientRenderKey: merged[sent].id,
+        clientRenderKey: merged[unconfirmed].id,
       } as ChatMessage;
       continue;
     }

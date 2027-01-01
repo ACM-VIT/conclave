@@ -176,6 +176,7 @@ export function useMeetChat({
   const isChatOpenRef = useRef(false);
   const chatMessagesRef = useRef<ChatMessage[]>([]);
   const clearedMessageIdsRef = useRef<Set<string>>(new Set());
+  const deliveredMessagesRef = useRef<Map<string, ChatMessage>>(new Map());
   const currentMeetingRef = useRef(new AbortController());
   const assistantApiKeyRef = useRef("");
   const assistantModelChosenRef = useRef(false);
@@ -206,8 +207,11 @@ export function useMeetChat({
   }, [chatMessages]);
 
   const appendLocalMessage = useCallback(
-    (content: string) => {
-      setChatMessages((prev) => [...prev, createLocalChatMessage(content)]);
+    (content: string, sendId?: string) => {
+      setChatMessages((prev) => [
+        ...prev,
+        { ...createLocalChatMessage(content), sendId },
+      ]);
     },
     [setChatMessages],
   );
@@ -724,9 +728,11 @@ export function useMeetChat({
       replyTo?: ChatReplyPreview,
       image?: ChatImageAttachment,
       suppressEmbeds?: boolean,
-    ): ChatMessage =>
-      normalizeChatMessage({
-        id: unconfirmedMessageId(),
+    ): ChatMessage => {
+      const sendId = unconfirmedMessageId();
+      return normalizeChatMessage({
+        id: sendId,
+        sendId,
         userId: currentUserId,
         displayName: currentUserDisplayName,
         content,
@@ -735,7 +741,8 @@ export function useMeetChat({
         ...(image ? { image } : {}),
         ...(replyTo ? { replyTo } : {}),
         ...(suppressEmbeds ? { suppressEmbeds: true } : {}),
-      }).message,
+      }).message;
+    },
     [currentUserDisplayName, currentUserId],
   );
 
@@ -819,6 +826,9 @@ export function useMeetChat({
 
   const applyChatHistory = useCallback(
     (history: ChatMessage[]) => {
+      for (const message of history) {
+        if (message.sendId) deliveredMessagesRef.current.set(message.sendId, message);
+      }
       setChatMessages((current) =>
         mergeChatHistory(current, history, clearedMessageIdsRef.current),
       );
@@ -827,8 +837,9 @@ export function useMeetChat({
   );
 
   const clearChat = useCallback(() => {
-    for (const { id } of chatMessagesRef.current) {
+    for (const { id, sendId } of chatMessagesRef.current) {
       clearedMessageIdsRef.current.add(id);
+      if (sendId) clearedMessageIdsRef.current.add(sendId);
     }
     setChatMessages([]);
     setChatOverlayMessages([]);
@@ -871,19 +882,18 @@ export function useMeetChat({
 
       return new Promise((resolve) => {
         const loseMessage = () => {
-          const received = chatMessagesRef.current.find(
-            (message) =>
-              (message as LocalRenderChatMessage).clientRenderKey ===
-              optimisticMessage.id,
-          );
-          if (received) {
-            resolve(received);
+          const delivered = deliveredMessagesRef.current.get(optimisticMessage.id);
+          if (delivered) {
+            resolve(delivered);
             return;
           }
           setChatMessages((prev) =>
             prev.filter((message) => message.id !== optimisticMessage.id),
           );
-          appendLocalMessage(`This message may not have been sent: "${messageContent}"`);
+          appendLocalMessage(
+            `This message may not have been sent: "${messageContent}"`,
+            optimisticMessage.id,
+          );
           resolve(null);
         };
         emitWithAckTimeout(
@@ -892,6 +902,7 @@ export function useMeetChat({
           loseMessage,
           "sendChat",
           {
+            sendId: optimisticMessage.id,
             content: messageContent,
             ...(gif ? { gif } : {}),
             ...(image ? { image: { id: image.id } } : {}),
@@ -916,6 +927,7 @@ export function useMeetChat({
             if (response.message) {
               const { message, ttsText } = normalizeChatMessage(response.message);
               setChatMessages((prev) => {
+                if (clearedMessageIdsRef.current.has(optimisticMessage.id)) return prev;
                 const optimisticIndex = prev.findIndex(
                   (item) => item.id === optimisticMessage.id,
                 );

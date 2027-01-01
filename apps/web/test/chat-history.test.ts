@@ -27,16 +27,14 @@ describe("the chat after a reconnect", () => {
     expect(shown(after)).toEqual(["before", "just for you", "You're already muted.", "meet at gate 5", "after"]);
   });
 
-  it("shows your own message once when the line dropped before its receipt", () => {
-    const sending = said(unconfirmedMessageId(), 2, { userId: "omar", content: "I am at the station" });
+  it("shows each of your own messages once when the line dropped before their receipts", () => {
+    const [first, second] = [unconfirmedMessageId(), `${unconfirmedMessageId()}-2`];
+    const mine = (id: string, sendId: string, timestamp: number) =>
+      said(id, timestamp, { userId: "omar", content: "ok", sendId });
 
-    const after = mergeChatHistory([said("before", 1), sending], [
-      said("before", 1),
-      said("m2", 2, { userId: "omar", content: "I am at the station" }),
-    ]);
+    const after = mergeChatHistory([mine(first, first, 1), mine(second, second, 2)], [mine("m2", second, 2)]);
 
-    expect(shown(after)).toEqual(["before", "I am at the station"]);
-    expect(after[1].id).toBe("m2");
+    expect(after.map(({ id }) => id)).toEqual([first, "m2"]);
   });
 
   it("leaves a cleared chat cleared", () => {
