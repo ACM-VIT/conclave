@@ -129,3 +129,10 @@ it("makes the note tall enough for everything written in it", async () => {
   expect(lines.length).toBeGreaterThan(6);
   expect(lines.at(-1)!.y).toBeLessThan(written.y + written.height);
 });
+
+it("takes the text back with the first Undo after clicking away", async () => {
+  await writeNote("Order lunch");
+  expect(notes().map(({ text }) => text)).toEqual(["Order lunch"]);
+  await press("z", { ctrlKey: true });
+  expect(notes().map(({ text }) => text)).toEqual([""]);
+});

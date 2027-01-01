@@ -842,7 +842,7 @@ export function WhiteboardCanvas({
       if (selectedId === element.id) {
         setSelectedId(null);
       }
-    } else if (element) {
+    } else if (element && element.text !== text) {
       updateElement(doc, pageId, withText(element, text));
     }
     setEditingElementId(null);
