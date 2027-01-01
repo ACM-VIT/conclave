@@ -65,7 +65,6 @@ struct AccountSnapshot: Equatable {
     let offersApple: Bool
     let offersGoogle: Bool
 
-    let showsAppleFootnote: Bool
     let pendingProvider: String
     let isSigningOut: Bool
     let isDeleting: Bool
@@ -83,7 +82,7 @@ struct AccountSnapshot: Equatable {
 
     static let initial = AccountSnapshot(revision: 0, isSignedIn: false, name: "", email: "", avatarSeed: "", provider: "",
                                          providersState: ProvidersState.loading, offersApple: false, offersGoogle: false,
-                                         showsAppleFootnote: false, pendingProvider: "", isSigningOut: false,
+                                         pendingProvider: "", isSigningOut: false,
                                          isDeleting: false, errorKind: AccountErrorKind.none, context: AccountContext.none,
                                          guestName: "", outcome: AccountOutcomeKind.none, outcomeId: 0,
                                          outcomeText: "")
@@ -91,7 +90,7 @@ struct AccountSnapshot: Equatable {
     func revised(_ next: Int) -> AccountSnapshot {
         AccountSnapshot(revision: next, isSignedIn: isSignedIn, name: name, email: email, avatarSeed: avatarSeed,
                         provider: provider, providersState: providersState, offersApple: offersApple,
-                        offersGoogle: offersGoogle, showsAppleFootnote: showsAppleFootnote,
+                        offersGoogle: offersGoogle,
                         pendingProvider: pendingProvider, isSigningOut: isSigningOut, isDeleting: isDeleting,
                         errorKind: errorKind, context: context, guestName: guestName, outcome: outcome,
                         outcomeId: outcomeId, outcomeText: outcomeText)
