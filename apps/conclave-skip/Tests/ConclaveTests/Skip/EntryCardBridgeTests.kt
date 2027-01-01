@@ -137,6 +137,23 @@ class EntryCardBridgeTests {
         assertEquals("[pm_admitted]", LobbyCardCopy.announcement(context, from = before, to = waiting.lobbyStatus!!, room = "rose"))
     }
 
+    @Test fun theFirstResultOfAWebinarPageIsSpokenAfterLoading() {
+        var shown by mutableStateOf(webinar(WebinarLandingStatus.loading, null))
+        val stage = ComposeTestStage().also { opened.add(it) }
+        stage.show { WebinarAnnouncer(shown, shown.card) }
+        assertNull(stage.find("webinar.announcement"))
+        shown = webinar(WebinarLandingStatus.ended, WebinarCard(title = WebinarCardTitle.ended,
+            detail = WebinarCardDetail.hostGettingReady, button = WebinarCardButton.leave))
+        stage.settle()
+        val words = stage.tagged("webinar.announcement").config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString()
+        assertTrue(words.orEmpty().startsWith("[${WebinarLandingCopy.titleName(WebinarCardTitle.ended)}]"))
+    }
+
+    private fun webinar(status: WebinarLandingStatus, card: WebinarCard?) = WebinarLandingSnapshot(
+        revision = 1, routeId = 1, slug = "rose", status = status, card = card, title = "Rose", hostName = "Samuel",
+        startsAtMillis = 0.0, endsAtMillis = 0.0, earlyEntryMinutes = 0, needsName = false, nameLimit = 40, needsInviteCode = false,
+        inviteCodeInvalid = false, isPrimaryEnabled = true, failure = WebinarLandingFailure.none, link = "")
+
     private data class Frame(val heading: Rect, val rows: Rect, val button: Rect)
 
     private val longServerText = "This webinar is full. Ask the organiser to raise the limit, then try again."

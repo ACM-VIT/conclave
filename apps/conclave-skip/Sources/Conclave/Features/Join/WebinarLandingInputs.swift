@@ -27,8 +27,8 @@ struct WebinarCard: Equatable {
 
     var asksAgreement: Bool { button == .startWatching || button == .joining || title == .couldNotJoin }
 
-    func announces(after previous: WebinarCard) -> Bool {
-        title != .startsIn && (title != previous.title || detail != previous.detail)
+    func announces(after previous: WebinarCard?) -> Bool {
+        title != .startsIn && (title != previous?.title || detail != previous?.detail)
     }
 }
 

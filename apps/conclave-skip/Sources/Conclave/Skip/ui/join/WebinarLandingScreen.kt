@@ -121,7 +121,7 @@ internal fun WebinarLandingScreen(premeeting: PremeetingPresenter, key: Premeeti
                     if (buttonsInScroll) WebinarButtons(premeeting, snapshot, card, snackbarHostState)
                 }
             }
-            if (snapshot != null && card != null) WebinarAnnouncer(snapshot, card)
+            if (snapshot != null) WebinarAnnouncer(snapshot, card)
         }
     }
 }
@@ -269,14 +269,15 @@ private fun WebinarQuestions(premeeting: PremeetingPresenter, snapshot: WebinarL
 }
 
 @Composable
-private fun WebinarAnnouncer(snapshot: WebinarLandingSnapshot, card: WebinarCard) {
+internal fun WebinarAnnouncer(snapshot: WebinarLandingSnapshot, card: WebinarCard?) {
     val context = LocalContext.current
     var previous by remember(snapshot.routeId) { mutableStateOf(card) }
     var announcement by remember(snapshot.routeId) { mutableStateOf("") }
     LaunchedEffect(snapshot.routeId, card) {
         val prior = previous
         previous = card
-        if (card.button == WebinarCardButton.joining && prior.button != WebinarCardButton.joining) {
+        if (card == null) return@LaunchedEffect
+        if (card.button == WebinarCardButton.joining && prior?.button != WebinarCardButton.joining) {
             announcement = conclaveStringOf(context, "pm_joining")
         } else if (card.announces(prior)) {
             announcement = conclaveStringOf(context, WebinarLandingCopy.titleName(card.title)) + ". " +

@@ -152,6 +152,9 @@ struct ENT9WebinarLandingTests {
             try #require(WebinarLandingPolicy.card(status: status, answer: Self.live(), failure: .none, nowMillis: Self.t0))
         }
         #expect(try card(.openNow).announces(after: card(.early)))
+        #expect(try card(.openNow).announces(after: nil), "the first result after loading is spoken")
+        #expect(try card(.ended).announces(after: nil))
+        #expect(try !card(.early).announces(after: nil))
         #expect(try card(.waitingForHost).announces(after: card(.joining)))
         #expect(try card(.ended).announces(after: card(.waitingForHost)))
         #expect(try !card(.joining).announces(after: card(.openNow)), "the words are the same, the button says it is joining")

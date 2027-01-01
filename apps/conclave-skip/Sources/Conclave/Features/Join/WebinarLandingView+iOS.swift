@@ -45,8 +45,8 @@ struct WebinarLandingView: View {
             premeeting.webinarSceneDidChange(isActive: phase == .active)
         }
         .onChange(of: snapshot?.card) { previous, next in
-            guard let previous, let next, let snapshot else { return }
-            if next.button == .joining && previous.button != .joining {
+            guard let next, let snapshot else { return }
+            if next.button == .joining && previous?.button != .joining {
                 AccessibilityNotification.Announcement(WebinarLandingCopy.button(.joining)).post()
             } else if next.announces(after: previous) {
                 AccessibilityNotification.Announcement(
