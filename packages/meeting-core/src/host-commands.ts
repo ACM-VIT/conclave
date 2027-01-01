@@ -32,6 +32,7 @@ export const HOST_COMMAND_PAYLOADS = {
   "admin:stopUserScreenShare": target,
   "admin:muteUserAudio": target,
   promoteHost: target,
+  demoteHost: target,
   "admin:transferHost": target,
   "admin:allowUsers": z.looseObject({
     userKeys: userKeys.nullish(),

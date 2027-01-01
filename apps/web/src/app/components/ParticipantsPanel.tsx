@@ -54,6 +54,7 @@ interface ParticipantsPanelProps {
   };
   hostUserId?: string | null;
   hostUserIds?: string[];
+  ownerUserIds?: string[];
   webinarEnabled?: boolean;
   webinarAttendeeCount?: number;
   webinarQaEntries?: WebinarQaEntry[];
@@ -70,6 +71,8 @@ interface ParticipantsPanelProps {
   webinarQaWaiting?: boolean;
   webinarQaConnection?: unknown;
 }
+
+type HostChange = { userId: string; command: "promoteHost" | "demoteHost" };
 
 const ICON = 18;
 const STROKE = 1.75;
@@ -100,6 +103,7 @@ function ParticipantsPanel({
   localState,
   hostUserId,
   hostUserIds,
+  ownerUserIds = [],
   webinarEnabled = false,
   webinarAttendeeCount = 0,
   webinarQaEntries = [],
@@ -144,12 +148,12 @@ function ParticipantsPanel({
   const pendingList = pendingUsers ? Array.from(pendingUsers.entries()) : [];
   const [expandedUserId, setExpandedUserId] = useState<string | null>(null);
   const [isPendingExpanded, setIsPendingExpanded] = useState(true);
-  const [promotingHostUserId, setPromotingHostUserId] = useState<string | null>(
+  const [changingHostUserId, setChangingHostUserId] = useState<string | null>(
     null,
   );
-  const [pendingHostPromotionUserId, setPendingHostPromotionUserId] = useState<
-    string | null
-  >(null);
+  const [pendingHostChange, setPendingHostChange] = useState<HostChange | null>(
+    null,
+  );
   const [pendingKickUserId, setPendingKickUserId] = useState<string | null>(null);
   const [removingUserId, setRemovingUserId] = useState<string | null>(null);
   const [isAdmittingAll, setIsAdmittingAll] = useState(false);
@@ -269,45 +273,32 @@ function ParticipantsPanel({
     });
   };
 
-  const handlePromoteHost = (targetUserId: string) => {
-    const targetParticipant = participants.get(targetUserId);
-    const isWebinarAttendee = Boolean(
-      targetParticipant &&
-        "isWebinarAttendee" in targetParticipant &&
-        targetParticipant.isWebinarAttendee,
-    );
-    if (
-      !socket ||
-      !canManageHost ||
-      effectiveHostUserIds.has(targetUserId) ||
-      isWebinarAttendee
-    ) {
-      return;
-    }
+  const handleHostChange = (change: HostChange) => {
+    if (!socket || !canManageHost) return;
     setHostActionError(null);
-    setPromotingHostUserId(targetUserId);
+    setChangingHostUserId(change.userId);
     socket.emit(
-      "promoteHost",
-      { userId: targetUserId },
-      (res: { success?: boolean; hostUserId?: string; error?: string }) => {
-        setPromotingHostUserId(null);
-        setPendingHostPromotionUserId(null);
+      change.command,
+      { userId: change.userId },
+      (res: { success?: boolean; error?: string }) => {
+        setChangingHostUserId(null);
+        setPendingHostChange(null);
         if (res.error || !res.success) {
-          setHostActionError(res.error || "Failed to promote host.");
+          setHostActionError(res.error || "Couldn’t change who hosts.");
         }
       },
     );
   };
 
-  const beginHostPromotion = (targetUserId: string) => {
-    if (!canManageHost || effectiveHostUserIds.has(targetUserId)) return;
+  const beginHostChange = (change: HostChange) => {
+    if (!canManageHost) return;
     setHostActionError(null);
-    setPendingHostPromotionUserId(targetUserId);
+    setPendingHostChange(change);
   };
 
-  const cancelHostPromotion = () => {
-    if (promotingHostUserId) return;
-    setPendingHostPromotionUserId(null);
+  const cancelHostChange = () => {
+    if (changingHostUserId) return;
+    setPendingHostChange(null);
   };
 
   const beginKickUser = (targetUserId: string) => {
@@ -697,10 +688,17 @@ function ParticipantsPanel({
               participant as Participant & { isWebinarAttendee?: boolean }
             ).isWebinarAttendee,
           );
-          const canPromoteParticipant =
-            canManageHost && !isHost && !isWebinarAttendee;
-          const isPendingPromotion =
-            pendingHostPromotionUserId === participant.userId;
+          const isOwner = ownerUserIds.includes(participant.userId);
+          const canChangeHost =
+            canManageHost && !isOwner && !isWebinarAttendee;
+          const hostChange: HostChange = {
+            userId: participant.userId,
+            command: isHost ? "demoteHost" : "promoteHost",
+          };
+          const isConfirmingHostChange =
+            pendingHostChange?.userId === hostChange.userId &&
+            pendingHostChange.command === hostChange.command;
+          const isChangingHost = changingHostUserId === participant.userId;
           const displayName = formatDisplayName(
             getDisplayName(participant.userId),
           );
@@ -906,30 +904,26 @@ function ParticipantsPanel({
                   )}
                   {isAdmin && !isMe && (
                     <div className="mt-2.5 flex flex-wrap gap-1.5 border-t border-white/10 pt-2.5">
-                      {canPromoteParticipant && (
+                      {canChangeHost && (
                         <>
-                          {isPendingPromotion ? (
+                          {isConfirmingHostChange ? (
                             <>
                               <button
                                 type="button"
-                                onClick={() =>
-                                  handlePromoteHost(participant.userId)
-                                }
-                                disabled={
-                                  promotingHostUserId === participant.userId
-                                }
+                                onClick={() => handleHostChange(hostChange)}
+                                disabled={isChangingHost}
                                 className={hostActionClass}
                               >
-                                {promotingHostUserId === participant.userId
-                                  ? "Promoting…"
-                                  : "Confirm host"}
+                                {isHost
+                                  ? "Confirm"
+                                  : isChangingHost
+                                    ? "Promoting…"
+                                    : "Confirm host"}
                               </button>
                               <button
                                 type="button"
-                                onClick={cancelHostPromotion}
-                                disabled={
-                                  promotingHostUserId === participant.userId
-                                }
+                                onClick={cancelHostChange}
+                                disabled={isChangingHost}
                                 className={neutralActionClass}
                               >
                                 Cancel
@@ -938,20 +932,16 @@ function ParticipantsPanel({
                           ) : (
                             <button
                               type="button"
-                              onClick={() =>
-                                beginHostPromotion(participant.userId)
-                              }
-                              disabled={
-                                promotingHostUserId === participant.userId
-                              }
+                              onClick={() => beginHostChange(hostChange)}
+                              disabled={isChangingHost}
                               className={neutralActionClass}
                             >
-                              Make host
+                              {isHost ? "Take host away" : "Make host"}
                             </button>
                           )}
                         </>
                       )}
-                      {!isMe && (
+                      {!isOwner && (
                         <>
                           {pendingKickUserId === participant.userId ? (
                             <>

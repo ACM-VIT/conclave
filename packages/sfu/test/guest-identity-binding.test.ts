@@ -3597,7 +3597,7 @@ describe("a guest who is a co-host in two tabs, when one tab is removed", () => 
 
     expect(room.getClient(seatOf(tabB))).toBeUndefined();
     expect(room.isAdminUserKey(tabB.userId, tabB.guestProof)).toBe(false);
-    expect(broadcast).toHaveBeenCalledWith("adminUsersChanged", { roomId: "room", hostUserIds: [guestHostSeat] });
+    expect(broadcast).toHaveBeenCalledWith("adminUsersChanged", { roomId: "room", hostUserIds: [guestHostSeat], ownerUserIds: [guestHostSeat] });
 
     const commands = [...second.peer.handlers.keys()].filter((event) => event !== "joinRoom");
     expect(commands.length).toBeGreaterThan(30);

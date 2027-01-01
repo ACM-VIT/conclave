@@ -3164,6 +3164,19 @@ export class Room {
     return userIds;
   }
 
+  isInCharge(userKey: string): boolean {
+    return this.ownerEmail === null
+      ? this.isHostUserKey(userKey)
+      : this.hostReasonOf(userKey) === "owner";
+  }
+
+  getOwnerUserIds(): string[] {
+    return this.getAdminUserIds().filter((userId) => {
+      const userKey = this.userKeysById.get(userId);
+      return userKey !== undefined && this.isInCharge(userKey);
+    });
+  }
+
   get adminUserKeys(): ReadonlySet<string> {
     return new Set(this.hostReasonsByKey.keys());
   }
@@ -3248,6 +3261,7 @@ export class Room {
     const roomId = this.id;
     const hostUserId = this.getHostUserId();
     const hostUserIds = this.getAdminUserIds();
+    const ownerUserIds = this.getOwnerUserIds();
     for (const seat of change.promoted ?? []) {
       seat.socket.emit("hostAssigned", { roomId, hostUserId: hostUserId ?? seat.id });
     }
@@ -3256,7 +3270,7 @@ export class Room {
     }
     for (const client of this.clients.values()) {
       client.socket.emit("hostChanged", { roomId, hostUserId });
-      client.socket.emit("adminUsersChanged", { roomId, hostUserIds });
+      client.socket.emit("adminUsersChanged", { roomId, hostUserIds, ownerUserIds });
     }
   }
 

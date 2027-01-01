@@ -199,6 +199,22 @@ const activateHostSeat = (room: Room, seat: Admin, joining: ConnectionContext | 
   }
 };
 
+const settleDemotedSeats = (room: Room, demoted: readonly Client[]): void => {
+  for (const seat of demoted) {
+    const context = getSocketContext(seat.socket);
+    if (!context) continue;
+    grantWebinarQaList(context.state, room, seat);
+    closeMediaNotAllowed(context.io, context.state, room, seat);
+  }
+};
+
+export const takeHostAway = (room: Room, userKey: string): Client[] => {
+  const demoted = room.demoteToParticipant(userKey);
+  settleDemotedSeats(room, demoted);
+  tellWaitingWhoHosts(room);
+  return demoted;
+};
+
 export const applyHostGrant = (
   room: Room,
   grant: HostGrant,
@@ -211,10 +227,7 @@ export const applyHostGrant = (
   if (room.hostReasonOf(grant.userKey, grant.guestProof) === "owner") {
     const demoted = room.welcomeOwner(grant.userKey);
     room.tellOwnerTookOver(demoted);
-    for (const seat of demoted) {
-      const context = getSocketContext(seat.socket);
-      if (context) grantWebinarQaList(context.state, room, seat);
-    }
+    settleDemotedSeats(room, demoted);
   }
   tellWaitingWhoHosts(room);
   if (promoted.length === 0) return promoted;
@@ -277,6 +290,7 @@ export const ensureHost = (
           io.to(room.channelId).emit("adminUsersChanged", {
             roomId: room.id,
             hostUserIds: room.getAdminUserIds(),
+            ownerUserIds: room.getOwnerUserIds(),
           });
           return;
         }
@@ -324,6 +338,7 @@ export const ensureHost = (
   peers.emit("adminUsersChanged", {
     roomId: room.id,
     hostUserIds: room.getAdminUserIds(),
+    ownerUserIds: room.getOwnerUserIds(),
   });
 };
 
@@ -810,6 +825,28 @@ export const closeClientProducers = (options: {
   return { closedCount: closedProducers.length, closedProducers };
 };
 
+const closeMediaNotAllowed = (
+  io: SocketIOServer,
+  state: SfuState,
+  room: Room,
+  client: Client,
+): void => {
+  if (client instanceof Admin || client.isObserver) return;
+  const isLive = (kind: MediaKind) => client.getProducer(kind, "webcam")?.paused === false;
+  const kinds: MediaKind[] = [];
+  if (!room.isParticipantUnmuteAllowed && isLive("audio")) kinds.push("audio");
+  if (!room.isParticipantVideoAllowed && isLive("video")) kinds.push("video");
+  if (kinds.length === 0) return;
+  closeClientProducers({
+    io,
+    state,
+    room,
+    userId: client.id,
+    selector: { kinds, types: ["webcam"] },
+    reason: "Participant media permission revoked by host",
+  });
+};
+
 const askWaitingToJoinNow = (room: Room): void => {
   const policy = config.clientPolicies[room.clientId] ?? config.clientPolicies.default;
   for (const request of room.takeRequestsNeedingNoHost(Boolean(policy?.useWaitingRoom))) {
@@ -934,41 +971,7 @@ export const applyRoomPolicyUpdate = (
   }
 
   if (participantMediaPermissionsChanged) {
-    const revokedKinds: MediaKind[] = [];
-    if (changed.participantUnmuteAllowed === false) {
-      revokedKinds.push("audio");
-    }
-    if (changed.participantVideoAllowed === false) {
-      revokedKinds.push("video");
-    }
-
-    if (revokedKinds.length > 0) {
-      for (const client of room.clients.values()) {
-        if (client instanceof Admin || client.isObserver) {
-          continue;
-        }
-
-        const activeRevokedKinds = revokedKinds.filter((kind) => {
-          const producer = client.getProducer(kind, "webcam");
-          return Boolean(producer && !producer.paused);
-        });
-        if (activeRevokedKinds.length === 0) {
-          continue;
-        }
-
-        closeClientProducers({
-          io,
-          state,
-          room,
-          userId: client.id,
-          selector: {
-            kinds: activeRevokedKinds,
-            types: ["webcam"],
-          },
-          reason: "Participant media permission revoked by host",
-        });
-      }
-    }
+    for (const client of room.clients.values()) closeMediaNotAllowed(io, state, room, client);
 
     io.to(room.channelId).emit("participantMediaPermissionsChanged", {
       unmuteAllowed: room.isParticipantUnmuteAllowed,

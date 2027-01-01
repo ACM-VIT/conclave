@@ -345,6 +345,7 @@ interface MeetsMainContentProps {
   onClosePopout?: () => void;
   hostUserId: string | null;
   hostUserIds: string[];
+  ownerUserIds: string[];
   isNetworkOffline: boolean;
   serverRestartNotice?: string | null;
   adminNotice?: AdminNoticeNotification | null;
@@ -629,6 +630,7 @@ export default function MeetsMainContent({
   onClosePopout,
   hostUserId,
   hostUserIds,
+  ownerUserIds,
   isNetworkOffline,
   serverRestartNotice = null,
   adminNotice = null,
@@ -2866,6 +2868,7 @@ export default function MeetsMainContent({
           onPendingUserStale={handlePendingUserStale}
           hostUserId={hostUserId}
           hostUserIds={hostUserIds}
+          ownerUserIds={ownerUserIds}
           webinarEnabled={Boolean(webinarConfig?.enabled)}
           webinarAttendeeCount={webinarConfig?.attendeeCount ?? 0}
           webinarQaEntries={webinarQaEntries}

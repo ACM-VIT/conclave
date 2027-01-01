@@ -153,7 +153,7 @@ describe("host roster on join", () => {
     );
     expect(oldRoomEvents).toHaveBeenCalledWith("userLeft", { roomId: oldRoom.id, userId: "alice#a" });
     expect(oldRoomEvents).toHaveBeenCalledWith("hostChanged", { roomId: oldRoom.id, hostUserId: "bob#b" });
-    expect(oldRoomEvents).toHaveBeenCalledWith("adminUsersChanged", { roomId: oldRoom.id, hostUserIds: ["bob#b"] });
+    expect(oldRoomEvents).toHaveBeenCalledWith("adminUsersChanged", { roomId: oldRoom.id, hostUserIds: ["bob#b"], ownerUserIds: [] });
     expect(nextRoomEvents).not.toHaveBeenCalled();
   });
 
@@ -185,6 +185,7 @@ describe("host roster on join", () => {
     expect(guest.peer.emit).toHaveBeenCalledWith("adminUsersChanged", {
       roomId: room.id,
       hostUserIds: [host.id],
+      ownerUserIds: [host.id],
     });
     expect(broadcast).not.toHaveBeenCalledWith("hostChanged", expect.anything());
     expect(broadcast).not.toHaveBeenCalledWith("adminUsersChanged", expect.anything());
@@ -199,6 +200,7 @@ describe("host roster on join", () => {
     expect(broadcast).toHaveBeenCalledWith("adminUsersChanged", {
       roomId: room.id,
       hostUserIds: [host.id, "carol#cohost"],
+      ownerUserIds: [host.id],
     });
   });
 

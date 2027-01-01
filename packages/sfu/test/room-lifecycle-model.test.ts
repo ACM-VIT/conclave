@@ -2820,8 +2820,10 @@ describe("the room lifecycle model", () => {
         host("alice", "admit", "bob"),
         { kind: "second", actor: "bob", action: "open", claim: true, dropsWhileJoining: true },
         { kind: "expect", actor: "bob", tab: "main", role: "host" },
-        host("bob", "kick", "alice"),
-        { kind: "expect", actor: "alice", tab: "main", role: "out" },
+        open("carol"),
+        host("bob", "admit", "carol"),
+        host("bob", "kick", "carol"),
+        { kind: "expect", actor: "carol", tab: "main", role: "out" },
       ],
       { hostClaims: true },
     );

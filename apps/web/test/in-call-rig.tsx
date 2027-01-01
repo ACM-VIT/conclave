@@ -583,6 +583,7 @@ const SFU_ACKS: Record<string, (payload: Record<string, unknown>, world: World) 
       existingProducers: [],
       hostUserId: "host#session",
       hostUserIds: ["host#session"],
+      ownerUserIds: ["host#session"],
       roomId: "test-room",
     };
   },

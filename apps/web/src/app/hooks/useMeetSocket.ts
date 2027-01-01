@@ -1049,6 +1049,7 @@ interface UseMeetSocketOptions {
   setIsPublishingJoinMedia: (isPublishing: boolean) => void;
   setHostUserId: (userId: string | null) => void;
   setHostUserIds: React.Dispatch<React.SetStateAction<string[]>>;
+  setOwnerUserIds: (userIds: string[]) => void;
   setServerRestartNotice: (notice: string | null) => void;
   setAdminNotice: (notice: AdminNoticeNotification | null) => void;
   setWebinarConfig: React.Dispatch<
@@ -1177,6 +1178,7 @@ export function useMeetSocket({
   setIsPublishingJoinMedia,
   setHostUserId,
   setHostUserIds,
+  setOwnerUserIds,
   setServerRestartNotice,
   setAdminNotice,
   setWebinarConfig,
@@ -2330,6 +2332,7 @@ export function useMeetSocket({
         setDisplayNames(new Map());
         setHostUserId(null);
         setHostUserIds([]);
+        setOwnerUserIds([]);
         setWebinarRole(null);
         setWebinarSpeakerUserId(null);
         setWebinarQaEntries([]);
@@ -2475,6 +2478,7 @@ export function useMeetSocket({
       setPendingUsers,
       setHostUserId,
       setHostUserIds,
+      setOwnerUserIds,
       setWebinarRole,
       setWebinarSpeakerUserId,
       setWebinarQaEntries,
@@ -8291,6 +8295,7 @@ export function useMeetSocket({
       setConnectionState,
       setHostUserId,
       setHostUserIds,
+      setOwnerUserIds,
       setMeetingConfig,
       setWebinarConfig,
       setWebinarRole,
@@ -8776,13 +8781,16 @@ export function useMeetSocket({
               ({
                 roomId: eventRoomId,
                 hostUserIds,
+                ownerUserIds,
               }: {
                 roomId?: string;
                 hostUserIds?: string[];
+                ownerUserIds?: string[];
               }) => {
                 if (!isRoomEvent(eventRoomId)) return;
                 const nextHostUserIds = Array.isArray(hostUserIds) ? hostUserIds : [];
                 setHostUserIds(nextHostUserIds);
+                setOwnerUserIds(Array.isArray(ownerUserIds) ? ownerUserIds : []);
                 if (!nextHostUserIds.includes(userId)) setIsAdmin(false);
               },
             );

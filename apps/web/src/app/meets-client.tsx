@@ -668,6 +668,8 @@ export default function MeetsClient({
     setHostUserId,
     hostUserIds,
     setHostUserIds,
+    ownerUserIds,
+    setOwnerUserIds,
     isNetworkOffline,
     setIsNetworkOffline,
     meetingConfig,
@@ -2508,6 +2510,7 @@ export default function MeetsClient({
     setWaitingRoom,
     setHostUserId,
     setHostUserIds,
+    setOwnerUserIds,
     setServerRestartNotice,
     setAdminNotice,
     setWebinarConfig,
@@ -3629,6 +3632,7 @@ export default function MeetsClient({
         onClosePopout={closePopout}
         hostUserId={hostUserId}
         hostUserIds={hostUserIds}
+        ownerUserIds={ownerUserIds}
         isNetworkOffline={isNetworkOffline}
         serverRestartNotice={serverRestartNotice}
         adminNotice={adminNotice}

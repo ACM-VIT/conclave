@@ -1,6 +1,7 @@
 import type { MediaKind } from "mediasoup/types";
 import { Admin } from "../../../config/classes/Admin.js";
 import type { ProducerType } from "../../../config/classes/Client.js";
+import type { Room } from "../../../config/classes/Room.js";
 import type { RedirectData } from "../../../types.js";
 import { Logger } from "../../../utilities/loggers.js";
 import { canonicalizeClientId } from "../../clientIds.js";
@@ -22,6 +23,7 @@ import {
   rejectWaitingGuest,
   kickClient,
   rejectAllPendingUsers,
+  takeHostAway,
   toPendingUserSnapshots,
   toRoomSnapshot,
 } from "../../admin/controlPlane.js";
@@ -30,6 +32,9 @@ import {
   includesSuperAdminUserKey,
   isSuperAdminClient,
   NO_ONE_ADMITTED_ERROR,
+  OWNER_DEMOTION_ERROR,
+  OWNER_REMOVAL_ERROR,
+  OWNER_TRANSFER_ERROR,
   SUPER_ADMIN_REMOVAL_ERROR,
 } from "../../admin/moderation.js";
 import {
@@ -163,6 +168,16 @@ const ensureAdminRoom = (
   }
 
   return { room, adminId: currentClient.id };
+};
+
+const reachesTheOwner = (
+  { room, adminId }: { room: Room; adminId: string },
+  userKeys: readonly (string | undefined)[],
+): boolean => {
+  const ownKey = room.userKeysById.get(adminId);
+  if (ownKey !== undefined && room.isInCharge(ownKey)) return false;
+  if (isSuperAdminClient(room.getClient(adminId))) return false;
+  return userKeys.some((userKey) => userKey !== undefined && room.isInCharge(userKey));
 };
 
 const toBulkMediaOptions = (
@@ -402,6 +417,11 @@ export const bindAdminListenersOncePerSocket = (
         guard.room.isSamePerson(ownKey, targetKey, "removal"))
     ) {
       respond(cb, { error: "Cannot kick yourself" });
+      return;
+    }
+
+    if (reachesTheOwner(guard, [targetKey])) {
+      respond(cb, { error: OWNER_REMOVAL_ERROR });
       return;
     }
 
@@ -749,6 +769,35 @@ export const bindAdminListenersOncePerSocket = (
     });
   });
 
+  onHostAction("demoteHost", ({ userId: targetId }: { userId: string }, cb?: AdminAck) => {
+    const guard = ensureAdminRoom(context);
+    if ("error" in guard) {
+      respond(cb, guard);
+      return;
+    }
+    const { room, adminId } = guard;
+    const normalizedTargetId = normalizeUserId(targetId);
+    const target = normalizedTargetId ? room.getClient(normalizedTargetId) : undefined;
+    const targetKey = target && room.userKeysById.get(target.id);
+    if (!target || !targetKey) {
+      respond(cb, { error: "User not found" });
+      return;
+    }
+    const ownKey = room.userKeysById.get(adminId);
+    if (ownKey !== undefined && room.isSamePerson(ownKey, targetKey, "rights")) {
+      respond(cb, { error: "You can't take host away from yourself." });
+      return;
+    }
+    if (room.isInCharge(targetKey) || isSuperAdminClient(target)) {
+      respond(cb, { error: OWNER_DEMOTION_ERROR });
+      return;
+    }
+
+    takeHostAway(room, targetKey);
+    Logger.info(`Host privileges taken away in room ${room.id}: ${adminId} -> ${target.id}`);
+    respond(cb, { success: true, hostUserIds: room.getAdminUserIds() });
+  });
+
   onHostAction("admin:transferHost", ({ userId: targetId }: { userId: string }, cb?: AdminAck) => {
     const guard = ensureAdminRoom(context);
     if ("error" in guard) {
@@ -775,6 +824,12 @@ export const bindAdminListenersOncePerSocket = (
     const targetUserKey = currentRoom.userKeysById.get(normalizedTargetId);
     if (!targetUserKey) {
       respond(cb, { error: "User identity not found" });
+      return;
+    }
+
+    const ownerUserIds = currentRoom.getOwnerUserIds();
+    if (ownerUserIds.length > 0 && !ownerUserIds.includes(guard.adminId)) {
+      respond(cb, { error: OWNER_TRANSFER_ERROR });
       return;
     }
 
@@ -967,6 +1022,11 @@ export const bindAdminListenersOncePerSocket = (
         return;
       }
 
+      if (reachesTheOwner(guard, userKeys)) {
+        respond(cb, { error: OWNER_REMOVAL_ERROR });
+        return;
+      }
+
       const kickPresent = data?.kickPresent !== false;
       if (includesSuperAdminUserKey(guard.room, userKeys)) {
         Logger.warn(`Admin ${guard.adminId} attempted to block a super admin in room ${guard.room.id}`);
@@ -1072,6 +1132,11 @@ export const bindAdminListenersOncePerSocket = (
         return;
       }
 
+      if (reachesTheOwner(guard, userKeys)) {
+        respond(cb, { error: OWNER_REMOVAL_ERROR });
+        return;
+      }
+
       const revokeLocked = data?.revokeLocked !== false;
       for (const userKey of userKeys) {
         guard.room.revokeAllowedUser(userKey);
@@ -1105,6 +1170,10 @@ export const bindAdminListenersOncePerSocket = (
       }
       if (!normalizedRoomId) {
         respond(cb, { error: "Invalid target room ID" });
+        return;
+      }
+      if (reachesTheOwner(guard, [guard.room.userKeysById.get(normalizedTargetId)])) {
+        respond(cb, { error: OWNER_REMOVAL_ERROR });
         return;
       }
       const targetClient = guard.room.getClient(normalizedTargetId);

@@ -88,6 +88,7 @@ export function useMeetState({ initialRoomId, deviceIntents }: UseMeetStateOptio
   }, []);
   const [hostUserId, setHostUserId] = useState<string | null>(null);
   const [hostUserIds, setHostUserIds] = useState<string[]>([]);
+  const [ownerUserIds, setOwnerUserIds] = useState<string[]>([]);
   const [isNetworkOffline, setIsNetworkOffline] = useState(false);
   const [meetingConfig, setMeetingConfig] = useState<MeetingConfigSnapshot>({
     requiresInviteCode: false,
@@ -180,6 +181,8 @@ export function useMeetState({ initialRoomId, deviceIntents }: UseMeetStateOptio
     setHostUserId,
     hostUserIds,
     setHostUserIds,
+    ownerUserIds,
+    setOwnerUserIds,
     isNetworkOffline,
     setIsNetworkOffline,
     meetingConfig,

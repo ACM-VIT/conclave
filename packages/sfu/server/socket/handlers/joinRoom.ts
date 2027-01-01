@@ -1501,6 +1501,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
           (hasPeers && adminsChanged ? io.to(roomChannelId) : socket).emit("adminUsersChanged", {
             roomId,
             hostUserIds,
+            ownerUserIds: room.getOwnerUserIds(),
           });
         }
 

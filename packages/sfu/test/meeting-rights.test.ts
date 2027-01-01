@@ -148,6 +148,50 @@ describe("what a host decides about a person by their ID", () => {
     expect(await idOf(host)).toBe(hostId);
   });
 
+  it("leaves the owner in the meeting and a host, whatever another host sends", async () => {
+    const sfu = await startSfu();
+    const { host, member, hostId, memberId } = await callOfTwo(sfu);
+    await host.ask("promoteHost", { userId: memberId });
+    await member.heard("hostAssigned");
+    const owner = personOf(hostId);
+
+    for (const [command, payload] of [
+      ["kickUser", { userId: hostId }],
+      ["admin:blockUsers", { userKeys: [owner] }],
+      ["admin:revokeAllowedUsers", { userKeys: [owner] }],
+      ["redirectUser", { userId: hostId, newRoomId: "qrs-tuvw-xyz" }],
+      ["demoteHost", { userId: hostId }],
+      ["admin:transferHost", { userId: memberId }],
+    ] as const) {
+      expect((await member.tell(command, payload)).error, command).toMatch(/owner/);
+    }
+
+    expect(await host.ask("lockRoom", { locked: false })).toMatchObject({ success: true });
+    host.leave();
+    const back = await ada(sfu, { opens: false });
+    const { status, hostUserIds } = await back.join();
+    expect(status).toBe("joined");
+    expect(hostUserIds).toContain(hostId);
+  });
+
+  it("makes a host a participant again at once, who stays in and may be made host again", async () => {
+    const sfu = await startSfu();
+    const { host, member, hostId, memberId } = await callOfTwo(sfu);
+    await host.ask("promoteHost", { userId: memberId });
+    await member.heard("hostAssigned");
+
+    await host.ask("demoteHost", { userId: memberId });
+    expect((await member.tell("lockRoom", { locked: false })).error).toBe("Admin privileges required");
+    await member.heard("hostRemoved");
+    await host.heard("adminUsersChanged", (sent) => String(sent.hostUserIds) === hostId);
+
+    member.leave();
+    const back = await ben(sfu);
+    expect(await back.join()).toMatchObject({ status: "joined", hostUserIds: [hostId] });
+    await host.ask("promoteHost", { userId: memberId });
+    await back.heard("hostAssigned");
+  });
+
   it("removes only the stay the host was shown, when the same tab leaves and comes back", async () => {
     const sfu = await startSfu();
     const { host, member, memberId } = await callOfTwo(sfu);
