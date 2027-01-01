@@ -60,6 +60,8 @@ import KnockPrompt from "./KnockPrompt";
 import MeetingAnnouncer from "./MeetingAnnouncer";
 import MeetingInvite, { useMeetingInvite } from "./MeetingInvite";
 import RoomAiPanel from "./RoomAiPanel";
+import { buildMeetingPath } from "../../lib/meeting-links";
+import { storeAppPath } from "../../lib/native-app-links";
 import AndroidUpsellSheet from "./AndroidUpsellSheet";
 import {
   mayUseSharedBrowser,
@@ -2709,6 +2711,7 @@ export default function MeetsMainContent({
         <AndroidUpsellSheet
           isOpen={showAndroidUpsell}
           onClose={dismissAndroidUpsell}
+          meetingPath={storeAppPath(buildMeetingPath({ roomCode: roomId, clientId: clientId ?? "" }), clientId)}
         />
       )}
 
