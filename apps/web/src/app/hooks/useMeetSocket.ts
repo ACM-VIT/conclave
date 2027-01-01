@@ -8210,13 +8210,19 @@ export function useMeetSocket({
                     "[Meets] Failed to restore screen share after reconnect:",
                     screenErr,
                   );
+                  const shareOfSomebodyElse = Array.from(
+                    producerMapRef.current,
+                  ).find(
+                    ([, { kind, type }]) => kind === "video" && type === "screen",
+                  )?.[0];
                   stopScreenShareCapture();
                   setIsScreenSharing(false);
-                  setActiveScreenShareId(null);
+                  setActiveScreenShareId(shareOfSomebodyElse ?? null);
                   setMeetError({
                     code: "TRANSPORT_ERROR",
-                    message:
-                      "Reconnected, but screen sharing could not be restored. Please share again.",
+                    message: shareOfSomebodyElse
+                      ? "Someone else started presenting while you were reconnecting."
+                      : "Reconnected, but screen sharing could not be restored. Please share again.",
                     recoverable: true,
                   });
                 }
