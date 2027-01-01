@@ -1,0 +1,205 @@
+// @vitest-environment happy-dom
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { SchedulingEventType } from "@conclave/meeting-core/scheduling";
+import ScheduleClient from "../src/app/schedule/schedule-client";
+
+
+type Update = Partial<SchedulingEventType>;
+
+let container: HTMLDivElement;
+let root: Root;
+let eventTypes: SchedulingEventType[];
+let failure: string | null;
+let clock: number;
+
+const draft = (id: string, title: string, slug: string): SchedulingEventType => ({
+  id,
+  clientId: "conclave",
+  profileId: "amara",
+  userId: "amara",
+  slug,
+  title,
+  description: "",
+  durationMinutes: 30,
+  minimumNoticeMinutes: 60,
+  bookingWindowDays: 30,
+  bufferBeforeMinutes: 0,
+  bufferAfterMinutes: 0,
+  isActive: false,
+  requiresCalendar: false,
+  createdAt: clock,
+  updatedAt: clock,
+});
+
+const answer = (path: string, init?: RequestInit): [number, unknown] => {
+  clock += 1;
+  if (path === "/api/scheduling/bookings") return [200, { bookings: [] }];
+  if (path === "/api/scheduling/profile") {
+    return [
+      200,
+      {
+        profile: { name: "Amara", username: "amara", timeZone: "UTC" },
+        availability: { timeZone: "UTC", windows: [], overrides: [] },
+        calendar: { provider: "google", status: "not_connected", email: null },
+        eventTypes,
+      },
+    ];
+  }
+  if (failure) return [500, { error: failure }];
+  const input = JSON.parse(String(init?.body)) as Update;
+  if (init?.method === "POST") {
+    const created = draft(`event-${clock}`, "New event type", "new-event-type");
+    eventTypes = [...eventTypes, created];
+    return [201, { eventType: created }];
+  }
+  const id = path.split("/").at(-1);
+  const saved = eventTypes.find((eventType) => eventType.id === id);
+  if (!saved) return [404, { error: "Event type not found." }];
+  const taken = eventTypes.some((other) => other.id !== id && other.slug === input.slug);
+  const next = {
+    ...saved,
+    ...input,
+    slug: taken ? `${input.slug}-2` : (input.slug ?? saved.slug),
+    updatedAt: clock,
+  };
+  eventTypes = eventTypes.map((eventType) => (eventType.id === id ? next : eventType));
+  return [200, { eventType: next }];
+};
+
+const button = (name: string): HTMLButtonElement => {
+  const found = [...container.querySelectorAll("button")].find(
+    (el) => (el.getAttribute("aria-label") ?? el.textContent)?.trim() === name,
+  );
+  if (!found) throw new Error(`No ${name} button`);
+  return found;
+};
+const press = (name: string) => act(async () => button(name).click());
+const field = (label: string): HTMLInputElement => {
+  const input = [...container.querySelectorAll("label")]
+    .find((el) => el.querySelector("span")?.textContent === label)
+    ?.querySelector("input");
+  if (!input) throw new Error(`No ${label} field`);
+  return input;
+};
+const type = (label: string, value: string) =>
+  act(async () => {
+    const input = field(label);
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+const saveAndClose = async () => {
+  await press("Save changes");
+  await press("Close");
+};
+const listedLinks = () =>
+  [...container.querySelectorAll('a[title="Open booking page"]')].map((el) =>
+    el.getAttribute("href"),
+  );
+const open = async () => {
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () => root.render(<ScheduleClient user={{ name: "Amara", email: "" }} />));
+};
+const close = async () => {
+  await act(async () => root.unmount());
+  container.remove();
+};
+
+beforeEach(async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  window.localStorage.clear();
+  clock = 1_000;
+  failure = null;
+  eventTypes = [];
+  vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+    const [status, body] = answer(path, init);
+    return new Response(JSON.stringify(body), { status });
+  });
+  await open();
+});
+
+afterEach(async () => {
+  await close();
+  vi.unstubAllGlobals();
+});
+
+describe("the address of a booking link", () => {
+  it("follows the title until the link is published, then stays", async () => {
+    await press("New event type");
+    await type("Title", "Réunion d'équipe");
+    await saveAndClose();
+    expect(listedLinks()).toEqual(["/book/amara/reunion-d-equipe"]);
+
+    await close();
+    await open();
+    await press("Edit");
+    await type("Title", "Product Review");
+    await saveAndClose();
+    expect(listedLinks()).toEqual(["/book/amara/product-review"]);
+
+    await press("Publish Product Review");
+    await press("Publish Product Review");
+    await press("Edit");
+    await type("Title", "Design Review");
+    await saveAndClose();
+    expect(container.textContent).toContain("Design Review");
+    expect(listedLinks()).toEqual(["/book/amara/product-review"]);
+  });
+
+  it("stays as typed once someone has typed it", async () => {
+    await press("New event type");
+    await press("Advanced");
+    await type("Link slug", "chat-");
+    await type("Link slug", `${field("Link slug").value}with amara`);
+    await type("Title", "Product Review");
+    await saveAndClose();
+    await press("Edit");
+    await type("Title", "Design Review");
+    await saveAndClose();
+    expect(listedLinks()).toEqual(["/book/amara/chat-with-amara"]);
+  });
+
+  it("keeps the address it was given when another event has the same title", async () => {
+    eventTypes = [draft("first", "Product Review", "product-review")];
+    await close();
+    await open();
+    await press("New event type");
+    await type("Title", "Product Review");
+    await press("Save changes");
+    await type("Title", "Product Reviews");
+    await type("Title", "Product Review");
+    expect(container.querySelector("h2 + p")?.textContent).toBe("/book/amara/product-review-2");
+  });
+});
+
+describe("saving a booking link", () => {
+  const save = () => button("Delete event type").previousElementSibling;
+
+  it("says when it saved and when it did not", async () => {
+    await press("New event type");
+    await type("Title", "Product Review");
+    expect(save()?.textContent).toBe("Save changes");
+
+    failure = "Could not save.";
+    await press("Save changes");
+    expect(save()?.textContent).toBe("Save changes");
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe("Could not save.");
+    expect(field("Title").value).toBe("Product Review");
+
+    await type("Title", "New event type");
+    expect(save()?.textContent).toBe("Saved");
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+
+    failure = null;
+    await type("Title", "Product Review");
+    await press("Save changes");
+    expect(save()?.textContent).toBe("Saved");
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+
+    await type("Title", "Design Review");
+    expect(save()?.textContent).toBe("Save changes");
+  });
+});

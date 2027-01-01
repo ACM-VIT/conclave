@@ -21,9 +21,16 @@ import type {
   SchedulingEventType,
   WeeklyAvailability,
 } from "@/lib/scheduling";
-import { buildMeetingPath } from "@/lib/meeting-links";
+import { buildMeetingPath } from "../../lib/meeting-links";
 import SiteFooter from "../components/SiteFooter";
 import ScheduleLoading from "./schedule-loading";
+import {
+  addressFollowsTitle,
+  addressForTitle,
+  recordAddressFollowsTitle,
+  slugify,
+  slugWhileTyping,
+} from "../lib/booking-address";
 import { readResponseError } from "../lib/utils";
 
 type Props = {
@@ -154,19 +161,12 @@ const fetchJson = async <T,>(path: string, init?: RequestInit): Promise<T> => {
       ...(init?.headers ?? {}),
     },
     cache: "no-store",
+  }).catch(() => {
+    throw new Error("Check your connection, then try again.");
   });
   if (!response.ok) throw new Error(await readError(response));
   return response.json() as Promise<T>;
 };
-
-const slugify = (value: string): string =>
-  value
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9-]+/g, "-")
-    .replace(/-+/g, "-")
-    .replace(/^-|-$/g, "")
-    .slice(0, 80);
 
 const isCalendarConnected = (calendar: CalendarConnectionSummary | null): boolean =>
   calendar?.status === "connected";
@@ -220,6 +220,10 @@ export default function ScheduleClient({ user: _user }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const [editing, setEditing] = useState<SchedulingEventType | null>(null);
+  const showEditor = useCallback((eventType: SchedulingEventType | null) => {
+    setError(null);
+    setEditing(eventType);
+  }, []);
 
   const load = useCallback(async () => {
     setStatus("loading");
@@ -323,7 +327,11 @@ export default function ScheduleClient({ user: _user }: Props) {
   }, []);
 
   const patchEventType = useCallback(
-    async (id: string, updates: Partial<SchedulingEventType>) => {
+    async (
+      id: string,
+      updates: Partial<SchedulingEventType>,
+      followsTitle = false,
+    ) => {
       startWork(id);
       setError(null);
       try {
@@ -331,6 +339,7 @@ export default function ScheduleClient({ user: _user }: Props) {
           `/api/scheduling/event-types/${encodeURIComponent(id)}`,
           { method: "PATCH", body: JSON.stringify(updates) },
         );
+        recordAddressFollowsTitle(data.eventType, followsTitle);
         setDashboard((current) =>
           current
             ? {
@@ -446,11 +455,12 @@ export default function ScheduleClient({ user: _user }: Props) {
                   <input
                     defaultValue={dashboard.profile.username}
                     onChange={(event) => {
-                      event.target.value = slugify(event.target.value);
+                      event.target.value = slugWhileTyping(event.target.value);
                     }}
                     onBlur={(event) => {
-                      const username = slugify(event.target.value);
-                      if (username && username !== dashboard.profile.username)
+                      const username = slugify(event.target.value) || dashboard.profile.username;
+                      event.target.value = username;
+                      if (username !== dashboard.profile.username)
                         void updateProfile({ username });
                     }}
                     className="min-w-0 flex-1 truncate bg-transparent outline-none"
@@ -474,7 +484,7 @@ export default function ScheduleClient({ user: _user }: Props) {
           </div>
 
           <div className="space-y-6 p-5 sm:p-6">
-            {error ? (
+            {error && !editing ? (
               <p className="rounded-xl border border-[#F95F4A]/30 bg-[#F95F4A]/10 px-4 py-2.5 text-[13px] text-[#ffb2a8]">
                 {error}
               </p>
@@ -541,7 +551,7 @@ export default function ScheduleClient({ user: _user }: Props) {
                   {dashboard.eventTypes.map((eventType) => (
                     <article
                       key={eventType.id}
-                      className="group flex flex-col gap-3 rounded-xl border border-white/10 bg-white/[0.02] p-3.5 transition-colors hover:border-white/20 hover:bg-white/[0.035] sm:flex-row sm:items-center sm:justify-between"
+                      className="group flex min-w-0 flex-col gap-3 rounded-xl border border-white/10 bg-white/[0.02] p-3.5 transition-colors hover:border-white/20 hover:bg-white/[0.035] sm:flex-row sm:items-center sm:justify-between"
                     >
                       <div className="min-w-0">
                         <div className="flex items-center gap-2.5">
@@ -601,7 +611,7 @@ export default function ScheduleClient({ user: _user }: Props) {
                         </a>
                         <button
                           type="button"
-                          onClick={() => setEditing(eventType)}
+                          onClick={() => showEditor(eventType)}
                           className={CHIP}
                         >
                           <Pencil className="h-3.5 w-3.5" />
@@ -666,7 +676,9 @@ export default function ScheduleClient({ user: _user }: Props) {
           username={dashboard.profile.username}
           calendarConnected={calendarConnected}
           working={workingKeys.has(editing.id)}
-          onClose={() => setEditing(null)}
+          error={error}
+          onEdit={() => setError(null)}
+          onClose={() => showEditor(null)}
           onDelete={async () => {
             startWork(editing.id);
             setError(null);
@@ -692,7 +704,9 @@ export default function ScheduleClient({ user: _user }: Props) {
               finishWork(editing.id);
             }
           }}
-          onSave={(updates) => void patchEventType(editing.id, updates)}
+          onSave={(updates, followsTitle) =>
+            void patchEventType(editing.id, updates, followsTitle)
+          }
         />
       ) : null}
     </div>
@@ -922,6 +936,8 @@ function EventEditor({
   username,
   calendarConnected,
   working,
+  error,
+  onEdit,
   onClose,
   onSave,
   onDelete,
@@ -930,16 +946,39 @@ function EventEditor({
   username: string;
   calendarConnected: boolean;
   working: boolean;
+  error: string | null;
+  onEdit: () => void;
   onClose: () => void;
-  onSave: (updates: Partial<SchedulingEventType>) => void;
+  onSave: (updates: Partial<SchedulingEventType>, followsTitle: boolean) => void;
   onDelete: () => void;
 }) {
   const [draft, setDraft] = useState(eventType);
+  const editDraft: typeof setDraft = (next) => {
+    onEdit();
+    setDraft(next);
+  };
+  const [followsTitle, setFollowsTitle] = useState(() => addressFollowsTitle(eventType));
   const [showAdvanced, setShowAdvanced] = useState(false);
 
   useEffect(() => {
     setDraft(eventType);
+    setFollowsTitle(addressFollowsTitle(eventType));
   }, [eventType]);
+
+  const updates = {
+    title: draft.title,
+    slug: draft.slug,
+    description: draft.description,
+    durationMinutes: draft.durationMinutes,
+    minimumNoticeMinutes: draft.minimumNoticeMinutes,
+    bookingWindowDays: draft.bookingWindowDays,
+    bufferBeforeMinutes: draft.bufferBeforeMinutes,
+    bufferAfterMinutes: draft.bufferAfterMinutes,
+    isActive: draft.isActive,
+  };
+  const isSaved = (Object.keys(updates) as Array<keyof typeof updates>).every(
+    (key) => updates[key] === eventType[key],
+  );
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -965,16 +1004,21 @@ function EventEditor({
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-5 py-5">
+        <div className="flex-1 overflow-y-auto px-5 pb-16 pt-5">
           <div className="grid gap-5">
             <label className="grid gap-1.5">
               <span className={LABEL}>Title</span>
               <input
                 className={FIELD}
                 value={draft.title}
-                onChange={(event) =>
-                  setDraft((current) => ({ ...current, title: event.target.value }))
-                }
+                onChange={(event) => {
+                  const title = event.target.value;
+                  editDraft((current) => ({
+                    ...current,
+                    title,
+                    slug: followsTitle ? addressForTitle(title, eventType) : current.slug,
+                  }));
+                }}
               />
             </label>
             <label className="grid gap-1.5">
@@ -984,7 +1028,7 @@ function EventEditor({
                 placeholder="What is this meeting about?"
                 value={draft.description}
                 onChange={(event) =>
-                  setDraft((current) => ({ ...current, description: event.target.value }))
+                  editDraft((current) => ({ ...current, description: event.target.value }))
                 }
               />
             </label>
@@ -997,7 +1041,7 @@ function EventEditor({
                     key={duration}
                     type="button"
                     onClick={() =>
-                      setDraft((current) => ({ ...current, durationMinutes: duration }))
+                      editDraft((current) => ({ ...current, durationMinutes: duration }))
                     }
                     className={`h-10 rounded-lg border text-[13px] font-medium transition-colors ${
                       draft.durationMinutes === duration
@@ -1024,7 +1068,7 @@ function EventEditor({
                 label="Accept bookings"
                 checked={draft.isActive}
                 onChange={(checked) =>
-                  setDraft((current) => ({ ...current, isActive: checked }))
+                  editDraft((current) => ({ ...current, isActive: checked }))
                 }
               />
             </div>
@@ -1047,11 +1091,15 @@ function EventEditor({
                     <input
                       className={FIELD}
                       value={draft.slug}
-                      onChange={(event) =>
-                        setDraft((current) => ({
+                      onChange={(event) => {
+                        setFollowsTitle(false);
+                        editDraft((current) => ({
                           ...current,
-                          slug: slugify(event.target.value),
-                        }))
+                          slug: slugWhileTyping(event.target.value),
+                        }));
+                      }}
+                      onBlur={() =>
+                        setDraft((current) => ({ ...current, slug: slugify(current.slug) }))
                       }
                     />
                   </label>
@@ -1061,7 +1109,7 @@ function EventEditor({
                       value={draft.minimumNoticeMinutes}
                       options={NOTICE_OPTIONS}
                       onChange={(value) =>
-                        setDraft((current) => ({ ...current, minimumNoticeMinutes: value }))
+                        editDraft((current) => ({ ...current, minimumNoticeMinutes: value }))
                       }
                     />
                     <EditorSelect
@@ -1069,7 +1117,7 @@ function EventEditor({
                       value={draft.bookingWindowDays}
                       options={WINDOW_OPTIONS}
                       onChange={(value) =>
-                        setDraft((current) => ({ ...current, bookingWindowDays: value }))
+                        editDraft((current) => ({ ...current, bookingWindowDays: value }))
                       }
                     />
                     <EditorSelect
@@ -1077,7 +1125,7 @@ function EventEditor({
                       value={draft.bufferBeforeMinutes}
                       options={BUFFER_OPTIONS}
                       onChange={(value) =>
-                        setDraft((current) => ({ ...current, bufferBeforeMinutes: value }))
+                        editDraft((current) => ({ ...current, bufferBeforeMinutes: value }))
                       }
                     />
                     <EditorSelect
@@ -1085,7 +1133,7 @@ function EventEditor({
                       value={draft.bufferAfterMinutes}
                       options={BUFFER_OPTIONS}
                       onChange={(value) =>
-                        setDraft((current) => ({ ...current, bufferAfterMinutes: value }))
+                        editDraft((current) => ({ ...current, bufferAfterMinutes: value }))
                       }
                     />
                   </div>
@@ -1095,27 +1143,29 @@ function EventEditor({
           </div>
         </div>
 
-        <div className="flex items-center gap-2 border-t border-white/10 px-5 py-4">
+        <div className="relative flex items-center gap-2 border-t border-white/10 px-5 py-4">
+          {error ? (
+            <p
+              role="alert"
+              className="absolute inset-x-0 bottom-full border-t border-white/10 bg-[#0c0c0e] px-5 py-3 text-[13px] text-[#ffb2a8]"
+            >
+              {error}
+            </p>
+          ) : null}
           <button
             type="button"
-            onClick={() =>
-              onSave({
-                title: draft.title,
-                slug: draft.slug,
-                description: draft.description,
-                durationMinutes: draft.durationMinutes,
-                minimumNoticeMinutes: draft.minimumNoticeMinutes,
-                bookingWindowDays: draft.bookingWindowDays,
-                bufferBeforeMinutes: draft.bufferBeforeMinutes,
-                bufferAfterMinutes: draft.bufferAfterMinutes,
-                isActive: draft.isActive,
-              })
-            }
-            disabled={working}
+            onClick={() => onSave(updates, followsTitle)}
+            disabled={working || isSaved}
             className={`${PRIMARY} h-11 flex-1`}
           >
-            {working ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-            Save changes
+            <span aria-live="polite" className="relative">
+              {working ? (
+                <Loader2 className="absolute right-full top-0.5 mr-2 h-4 w-4 animate-spin" />
+              ) : isSaved ? (
+                <Check className="absolute right-full top-0.5 mr-2 h-4 w-4" />
+              ) : null}
+              {isSaved ? "Saved" : "Save changes"}
+            </span>
           </button>
           <button
             type="button"
