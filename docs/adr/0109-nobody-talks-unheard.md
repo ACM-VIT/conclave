@@ -5,11 +5,12 @@
 
 ## Context
 
-People talked on a muted microphone until somebody else told them (2027-01 user sweep, findings `meet-bar` and `web-everyday` 5). Google Meet tells them after a moment.
+People talked on a muted microphone, or on one that gave no sound, until somebody else told them (2027-01 user sweep, findings `meet-bar` and `web-everyday` 5). Google Meet tells them after a moment.
 
 - A mute disables the microphone track and pauses the producer. The capture stays open, so an unmute is instant and the browser keeps its recording light on. A disabled track gives only zeros, so the sound has to come from somewhere else.
 - A clone of the track has its own `enabled`. In Chrome and WebKit the clone hears while the original stays disabled, and no light changes, because the capture never stopped. Firefox turns its recording light off when every track of the device is disabled, and an enabled clone turns it on again ([`MediaManager.cpp`](https://searchfox.org/mozilla-central/source/dom/media/MediaManager.cpp)).
 - A loud sound is not talk. Keyboards, music and the other people's voices out of the loudspeaker are all loud.
+- A dead headset, a headset with its own mute switch and a microphone muted in the system give samples that are exactly zero, or a `muted` track. A working microphone does not: recordings of rooms at -60, -72 and -84 dBFS, and one of single least significant bits, came out of Chrome's own processing without one zero sample.
 
 ## Decision
 
@@ -17,6 +18,8 @@ People talked on a muted microphone until somebody else told them (2027-01 user 
 2. **We never open a microphone to listen.** No open capture means no note. Firefox is left out, because its light must stay off while a person is muted. A call with nobody else in it and a page out of sight are not listened to either.
 3. **Talk is a voice that glides and pauses.** `createTalkDetector` looks at the last two seconds every 100 ms and asks four questions: does RNNoise, which the call already ships, call it speech; is it louder than half of what the loudspeaker plays (`RTCRtpReceiver.getSynchronizationSources`); does it pause as speech does; does its pitch glide as speech does and held notes do not.
 4. **The note comes once per talk.** It stays for six seconds and comes back after a minute without muted talk or after the next mute. A person who closes it does not see it again during that mute.
+5. **A live microphone is reported when it gives nothing at all.** `watchSilentMicrophone` reports five seconds of exact zeros, or two seconds of a `muted` track, and takes the report back at the first sound. A quiet person is never reported. The notice opens the microphone picker in Settings.
+6. **A noise gate is not a fault.** Some microphones and noise filters cut the pauses between words to zero. A microphone that came back from three short silences by itself is not reported for silence again on this page.
 
 ## Consequences
 
@@ -24,6 +27,8 @@ People talked on a muted microphone until somebody else told them (2027-01 user 
 - A person who talks at the same time as somebody else in the call is told later: after 7 seconds next to a voice that never stopped, against 2.6 seconds next to a quiet call.
 - Listening costs about 1% of one core while the person talks (Chrome on an Apple laptop, whole browser with and without it) and 0.35 ms of the page's main thread per check.
 - On a phone or computer that joined muted without opening the microphone, there is no note until the first unmute.
+- A headset that sends faint noise while its own switch is on mute cannot be told from a quiet room and is not reported.
+- A person who joins with a noise gate and says nothing for five seconds sees the notice until their first word.
 - Revisit when browsers ship the Media Session `voiceactivity` action for muted microphones everywhere.
 
 ## Alternatives considered
@@ -39,4 +44,6 @@ People talked on a muted microphone until somebody else told them (2027-01 user 
 - `apps/web/src/app/lib/talk-detector.ts`: `createTalkDetector`
 - `apps/web/src/app/lib/loudspeaker-level.ts`: `createLoudspeakerMeter`
 - `apps/web/src/app/hooks/useMutedTalkNote.ts`
-- `apps/web/test/talk-detector.test.ts`, `apps/web/test/muted-talk-note.test.tsx`
+- `apps/web/src/app/lib/silent-microphone.ts`: `watchSilentMicrophone`
+- `apps/web/src/app/hooks/useSilentMicrophone.ts`
+- `apps/web/test/talk-detector.test.ts`, `apps/web/test/muted-talk-note.test.tsx`, `apps/web/test/silent-microphone.test.tsx`

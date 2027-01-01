@@ -123,6 +123,7 @@ import {
 } from "./lib/producer-transport-network-profile";
 import { useMirrorMyVideo } from "./hooks/useMirrorMyVideo";
 import { useMutedTalkNote } from "./hooks/useMutedTalkNote";
+import { useSilentMicrophone } from "./hooks/useSilentMicrophone";
 import { useScreenWakeLock } from "./hooks/useScreenWakeLock";
 import { useMeetingAddress } from "./hooks/useMeetingAddress";
 import { joinCardPhase, meetingOwnsMedia, type EntryAction } from "./lib/join-card";
@@ -3258,6 +3259,10 @@ export default function MeetsClient({
     localStream,
     consumersRef: refs.consumersRef,
   });
+  const silentMicrophone = useSilentMicrophone({
+    isLive: connectionState === "joined" && !isWebinarAttendee && !isMuted,
+    localStream,
+  });
   const isMicrophoneStarting =
     connectionState === "joined" &&
     !isMuted &&
@@ -3465,6 +3470,7 @@ export default function MeetsClient({
         isMuted={isMuted}
         isMicrophoneStarting={isMicrophoneStarting}
         mutedTalkNote={mutedTalkNote}
+        silentMicrophone={silentMicrophone}
         isHandRaised={isHandRaised}
         participants={participants}
         isMirrorCamera={isMirrorCamera}
