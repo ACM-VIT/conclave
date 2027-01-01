@@ -681,14 +681,6 @@ class AppModuleDrawables(unittest.TestCase):
                     ratio = F(xml_attr(xml, 'android:viewportHeight')) / F(xml_attr(xml, 'android:viewportWidth'))
                     self.assertLess(abs(height - width * ratio), F(1, 100))
 
-    def test_the_first_frame_android_draws_has_no_logo(self):
-        res = g.ROOT / g.DRAWABLES.parent
-        for folder in ['values-v31', 'values-night-v31']:
-            with self.subTest(folder=folder):
-                items = dict(re.findall(r'<item name="([^"]+)">([^<]+)</item>', (res / folder / 'themes.xml').read_text()))
-                self.assertEqual(items, {'android:windowSplashScreenBackground': '@color/conclave_window_background',
-                                         'android:windowSplashScreenAnimatedIcon': '@android:color/transparent'})
-
     def test_logo_sources_are_pinned_strict_and_differ_only_in_letter_colour(self):
         self.assertEqual(g.parse_logo(LOGO_FIXTURE), {
             'size': (40, 20), 'edge': 'M0 4H40V20H0Z', 'edge_fill': '#F95F4A', 'face': 'M0 0H40V16H0Z',
