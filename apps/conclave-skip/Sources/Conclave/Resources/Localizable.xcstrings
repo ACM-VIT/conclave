@@ -4039,6 +4039,9 @@
     "Only http and https URLs are supported." : {
       "extractionState" : "manual"
     },
+    "Only the host can start a game." : {
+      "extractionState" : "manual"
+    },
     "Only the person sharing can control it." : {
       "extractionState" : "manual"
     },
@@ -5621,9 +5624,6 @@
       "extractionState" : "manual"
     },
     "The host has paused messaging. You'll be able to chat when it reopens." : {
-      "extractionState" : "manual"
-    },
-    "The host is picking a game." : {
       "extractionState" : "manual"
     },
     "The host limited video quality for this meeting." : {

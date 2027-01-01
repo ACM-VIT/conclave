@@ -304,7 +304,7 @@ private struct GamesSection: View {
                         .accessibilityIdentifier("activities.openVote")
                 }
             } else {
-                Text(ConclaveStrings.text("The host is picking a game.")).foregroundStyle(.secondary)
+                Text(ConclaveStrings.text("Only the host can start a game.")).foregroundStyle(.secondary)
             }
         } header: {
             Text(ConclaveStrings.text("Games"))
