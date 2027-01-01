@@ -174,3 +174,27 @@ describe("the address of a booking link", () => {
     expect(container.querySelector("h2 + p")?.textContent).toBe("/book/amara/product-review-2");
   });
 });
+
+describe("saving a booking link", () => {
+  const save = () => button("Delete event type").previousElementSibling;
+
+  it("says when it saved and when it did not", async () => {
+    await press("New event type");
+    await type("Title", "Product Review");
+    expect(save()?.textContent).toBe("Save changes");
+
+    failure = "Could not save.";
+    await press("Save changes");
+    expect(save()?.textContent).toBe("Save changes");
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe("Could not save.");
+    expect(field("Title").value).toBe("Product Review");
+
+    failure = null;
+    await press("Save changes");
+    expect(save()?.textContent).toBe("Saved");
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+
+    await type("Title", "Design Review");
+    expect(save()?.textContent).toBe("Save changes");
+  });
+});

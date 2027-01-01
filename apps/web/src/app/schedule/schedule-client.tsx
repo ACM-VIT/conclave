@@ -161,6 +161,8 @@ const fetchJson = async <T,>(path: string, init?: RequestInit): Promise<T> => {
       ...(init?.headers ?? {}),
     },
     cache: "no-store",
+  }).catch(() => {
+    throw new Error("Check your connection, then try again.");
   });
   if (!response.ok) throw new Error(await readError(response));
   return response.json() as Promise<T>;
@@ -218,6 +220,10 @@ export default function ScheduleClient({ user: _user }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const [editing, setEditing] = useState<SchedulingEventType | null>(null);
+  const showEditor = useCallback((eventType: SchedulingEventType | null) => {
+    setError(null);
+    setEditing(eventType);
+  }, []);
 
   const load = useCallback(async () => {
     setStatus("loading");
@@ -477,7 +483,7 @@ export default function ScheduleClient({ user: _user }: Props) {
           </div>
 
           <div className="space-y-6 p-5 sm:p-6">
-            {error ? (
+            {error && !editing ? (
               <p className="rounded-xl border border-[#F95F4A]/30 bg-[#F95F4A]/10 px-4 py-2.5 text-[13px] text-[#ffb2a8]">
                 {error}
               </p>
@@ -604,7 +610,7 @@ export default function ScheduleClient({ user: _user }: Props) {
                         </a>
                         <button
                           type="button"
-                          onClick={() => setEditing(eventType)}
+                          onClick={() => showEditor(eventType)}
                           className={CHIP}
                         >
                           <Pencil className="h-3.5 w-3.5" />
@@ -669,7 +675,8 @@ export default function ScheduleClient({ user: _user }: Props) {
           username={dashboard.profile.username}
           calendarConnected={calendarConnected}
           working={workingKeys.has(editing.id)}
-          onClose={() => setEditing(null)}
+          error={error}
+          onClose={() => showEditor(null)}
           onDelete={async () => {
             startWork(editing.id);
             setError(null);
@@ -927,6 +934,7 @@ function EventEditor({
   username,
   calendarConnected,
   working,
+  error,
   onClose,
   onSave,
   onDelete,
@@ -935,6 +943,7 @@ function EventEditor({
   username: string;
   calendarConnected: boolean;
   working: boolean;
+  error: string | null;
   onClose: () => void;
   onSave: (updates: Partial<SchedulingEventType>, followsTitle: boolean) => void;
   onDelete: () => void;
@@ -947,6 +956,21 @@ function EventEditor({
     setDraft(eventType);
     setFollowsTitle(addressFollowsTitle(eventType));
   }, [eventType]);
+
+  const updates = {
+    title: draft.title,
+    slug: draft.slug,
+    description: draft.description,
+    durationMinutes: draft.durationMinutes,
+    minimumNoticeMinutes: draft.minimumNoticeMinutes,
+    bookingWindowDays: draft.bookingWindowDays,
+    bufferBeforeMinutes: draft.bufferBeforeMinutes,
+    bufferAfterMinutes: draft.bufferAfterMinutes,
+    isActive: draft.isActive,
+  };
+  const isSaved = (Object.keys(updates) as Array<keyof typeof updates>).every(
+    (key) => updates[key] === eventType[key],
+  );
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -972,7 +996,7 @@ function EventEditor({
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-5 py-5">
+        <div className="flex-1 overflow-y-auto px-5 pb-16 pt-5">
           <div className="grid gap-5">
             <label className="grid gap-1.5">
               <span className={LABEL}>Title</span>
@@ -1111,30 +1135,29 @@ function EventEditor({
           </div>
         </div>
 
-        <div className="flex items-center gap-2 border-t border-white/10 px-5 py-4">
+        <div className="relative flex items-center gap-2 border-t border-white/10 px-5 py-4">
+          {error ? (
+            <p
+              role="alert"
+              className="absolute inset-x-0 bottom-full border-t border-white/10 bg-[#0c0c0e] px-5 py-3 text-[13px] text-[#ffb2a8]"
+            >
+              {error}
+            </p>
+          ) : null}
           <button
             type="button"
-            onClick={() =>
-              onSave(
-                {
-                  title: draft.title,
-                  slug: draft.slug,
-                  description: draft.description,
-                  durationMinutes: draft.durationMinutes,
-                  minimumNoticeMinutes: draft.minimumNoticeMinutes,
-                  bookingWindowDays: draft.bookingWindowDays,
-                  bufferBeforeMinutes: draft.bufferBeforeMinutes,
-                  bufferAfterMinutes: draft.bufferAfterMinutes,
-                  isActive: draft.isActive,
-                },
-                followsTitle,
-              )
-            }
-            disabled={working}
+            onClick={() => onSave(updates, followsTitle)}
+            disabled={working || isSaved}
             className={`${PRIMARY} h-11 flex-1`}
           >
-            {working ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-            Save changes
+            <span aria-live="polite" className="relative">
+              {working ? (
+                <Loader2 className="absolute right-full top-0.5 mr-2 h-4 w-4 animate-spin" />
+              ) : isSaved ? (
+                <Check className="absolute right-full top-0.5 mr-2 h-4 w-4" />
+              ) : null}
+              {isSaved ? "Saved" : "Save changes"}
+            </span>
           </button>
           <button
             type="button"
