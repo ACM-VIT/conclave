@@ -42,7 +42,8 @@ const booking = (attendeeName: string, status: string, scheduledStartAt: number)
   title: "Product Review",
   status,
   attendeeName,
-  attendeeEmail: `${attendeeName.toLowerCase()}@example.test`,
+  attendeeEmail: `${attendeeName.toLowerCase()}@example.test` as string | null,
+  hostEmail: "amara@example.test",
   scheduledStartAt,
   scheduledEndAt: scheduledStartAt + 1_800_000,
   emailNotificationStatus: "sent",
@@ -297,6 +298,24 @@ describe("cancelling a booking", () => {
     await close();
     await open();
     expect(upcoming()).toEqual(["Omar"]);
+  });
+
+  it("promises an email only when the guest gets one", async () => {
+    const base = booking("Mateo", "scheduled", 5_000);
+    const notices: Array<[Partial<typeof base>, string]> = [
+      [{}, "They get an email."],
+      [{ emailNotificationStatus: "not_configured" }, "so tell them: mateo@example.test."],
+      [{ attendeeEmail: null }, "We have no email address for them, so tell them yourself."],
+    ];
+    for (const [change, notice] of notices) {
+      bookings = [{ ...base, ...change }];
+      await close();
+      await open();
+      await press("Cancel");
+      const text = container.querySelector('[role="dialog"]')?.textContent;
+      expect(text).toContain(notice);
+      expect(text).not.toContain("null");
+    }
   });
 
   it("keeps the question open until the answer is in", async () => {

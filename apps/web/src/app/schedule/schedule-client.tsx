@@ -49,6 +49,7 @@ type Booking = {
   status: "scheduled" | "live" | "ended" | "cancelled";
   attendeeName?: string | null;
   attendeeEmail?: string | null;
+  hostEmail?: string;
   scheduledStartAt: number;
   scheduledEndAt: number;
   calendarSyncStatus?: string;
@@ -739,6 +740,14 @@ export default function ScheduleClient({ user: _user }: Props) {
   );
 }
 
+const guestNotice = ({ attendeeEmail, hostEmail, emailNotificationStatus }: Booking): string => {
+  if (!attendeeEmail) return "We have no email address for them, so tell them yourself.";
+  if (attendeeEmail.toLowerCase() === hostEmail?.toLowerCase()) return "";
+  return emailNotificationStatus === undefined || emailNotificationStatus === "not_configured"
+    ? `They get no email, so tell them: ${attendeeEmail}.`
+    : "They get an email.";
+};
+
 function CancelBookingDialog({
   booking,
   onClose,
@@ -751,9 +760,6 @@ function CancelBookingDialog({
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const guest = booking.attendeeName || booking.attendeeEmail || "Your guest";
-  const sendsEmail =
-    booking.emailNotificationStatus !== undefined &&
-    booking.emailNotificationStatus !== "not_configured";
 
   const cancel = async () => {
     setWorking(true);
@@ -774,11 +780,7 @@ function CancelBookingDialog({
   return (
     <ConfirmDialog
       title="Cancel this booking?"
-      description={`${guest}, ${formatDateTime(booking.scheduledStartAt)}. ${
-        sendsEmail
-          ? "They get an email."
-          : `They get no email, so tell them: ${booking.attendeeEmail}.`
-      }`}
+      description={`${guest}, ${formatDateTime(booking.scheduledStartAt)}. ${guestNotice(booking)}`}
       decline="Keep"
       accept="Cancel booking"
       working={working}
