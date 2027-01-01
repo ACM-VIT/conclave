@@ -22,6 +22,7 @@ vi.mock("@/lib/scheduled-meetings", () => ({
 }));
 vi.mock("@/lib/site-url", () => import("../src/lib/site-url"));
 vi.mock("@/lib/meeting-links", () => import("../src/lib/meeting-links"));
+vi.mock("@/lib/native-app-links", () => import("../src/lib/native-app-links"));
 vi.mock("@/lib/meeting-origin", () => import("../src/lib/meeting-origin"));
 vi.mock("@/lib/sfu-client-id", () => import("../src/lib/sfu-client-id"));
 vi.mock("@/lib/session-cookie", () => import("../src/lib/session-cookie"));
