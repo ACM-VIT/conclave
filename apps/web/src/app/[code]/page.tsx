@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import { headers as nextHeaders } from "next/headers";
 import MeetsClientShell from "../meets-client-shell";
@@ -11,7 +12,8 @@ import {
 import { auth } from "@/lib/auth";
 import { hasSessionCookie } from "@/lib/session-cookie";
 import { resolveMeetingClientId } from "@/lib/sfu-client-id";
-import { roomIdFromMeetingPath, webinarSlugFromPath, type RoomDestination } from "@/lib/meeting-links";
+import { meetingAppBanner, storeAppPath } from "@/lib/native-app-links";
+import { buildMeetingPath, roomIdFromMeetingPath, webinarSlugFromPath, type RoomDestination } from "@/lib/meeting-links";
 
 type MeetRoomPageProps = {
   params: Promise<{ code: string }>;
@@ -46,6 +48,16 @@ const resolveSessionEmail = async (): Promise<string | null> => {
     return null;
   }
 };
+
+export async function generateMetadata({
+  params,
+  searchParams,
+}: MeetRoomPageProps): Promise<Metadata> {
+  const { code } = await params;
+  const clientId = resolveMeetingClientId(getParamValue((await searchParams)?.clientId));
+  const roomCode = roomIdFromMeetingPath(decodeURIComponent(code));
+  return meetingAppBanner(storeAppPath(buildMeetingPath({ roomCode, clientId }), clientId));
+}
 
 export default async function MeetRoomPage({
   params,
