@@ -9279,7 +9279,7 @@ export function useMeetSocket({
               }) => {
                 if (!isRoomEvent(eventRoomId)) return;
                 if (mutedUserId === userId) {
-                  setIsMuted(muted);
+                  if (muted) setIsMuted(true);
                   return;
                 }
                 if (shouldIgnoreDepartedParticipant(mutedUserId)) return;

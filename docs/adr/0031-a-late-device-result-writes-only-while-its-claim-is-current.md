@@ -51,7 +51,7 @@ An operation takes a claim on a device before it waits. After every wait it writ
 - `apps/web/src/app/lib/device-intent.ts`: the reducer and its request numbers
 - `apps/web/src/app/lib/media-acquisition.ts`: `fillEmptySlots`
 - `apps/web/src/app/lib/media-retry.ts`: `retryFailedMediaDevices`
-- `apps/web/src/app/hooks/useMeetMedia.ts`: `requestMediaPermissions`, `confirmAudioProducerUnmuted`, `toggleCamera`, `isSendPathDown`, `publishByRecovery`
+- `apps/web/src/app/hooks/useMeetMedia.ts`: `requestMediaPermissions`, `sendMicrophoneChoice`, `toggleCamera`, `isSendPathDown`, `publishByRecovery`
 - `apps/web/src/app/hooks/useMeetSocket.ts`: `claimRequiredJoinMedia`, `ensureLiveLocalMediaForJoin`, `produce`
 - `apps/web/src/app/meets-client.tsx`: `handleRetryMedia`
 - `apps/web/test/in-call-device-intent.test.tsx`: "ADR 0031: a result that arrives after a newer press" and the seeded model with presses during a reconnect

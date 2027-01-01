@@ -696,7 +696,7 @@ function ControlsBar(props: ControlsBarProps) {
     !micMenuOpen &&
     !cameraMenuOpen;
   const filtersTip = useOneTimeHint("more-filters", {
-    enabled: mayShowTips && hasEffects,
+    enabled: mayShowTips && !compact && hasEffects,
     delay: 1800,
   });
   const hasChatControl = config.left.some(

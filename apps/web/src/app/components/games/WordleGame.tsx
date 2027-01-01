@@ -1118,6 +1118,7 @@ export default function WordleGame({
                   }
                 }}
                 placeholder="GUESS"
+                className="text-[15px]"
                 style={{
                   flex: 1,
                   padding: "10px 12px",
@@ -1127,7 +1128,6 @@ export default function WordleGame({
                   color: color.text,
                   letterSpacing: "0.18em",
                   fontFamily: HEAD_FONT,
-                  fontSize: 15,
                   textAlign: "center",
                 }}
               />

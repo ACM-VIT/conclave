@@ -40,6 +40,7 @@ export class World {
   sent: Array<{ producer: string; kind: Kind; source: string | null }> = [];
   background: "none" | "loading" | "ready" = "none";
   refusals = new Map<string, number>();
+  lostRequests = new Map<string, number>();
   unconnectedTransports = new Set<string>();
   onProduce = () => {};
   captureRefusalName = "NotReadableError";
@@ -651,6 +652,11 @@ const createSocket = (world: World) => {
     const payload = (typeof args[0] === "object" && args[0] !== null ? args[0] : {}) as Record<string, unknown>;
     world.socketEvents.push({ event, payload });
     if (typeof ack !== "function") return;
+    const lost = world.lostRequests.get(event) ?? 0;
+    if (lost > 0) {
+      world.lostRequests.set(event, lost - 1);
+      return;
+    }
     const refusals = world.refusals.get(event) ?? 0;
     if (refusals > 0) world.refusals.set(event, refusals - 1);
     if (refusals > 0 && /^connect\w+Transport$/.test(event)) {
