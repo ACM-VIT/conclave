@@ -836,12 +836,7 @@ describe("chooseStageMode", () => {
   const input = (overrides: Partial<StageModeInput> = {}): StageModeInput => ({
     count: 5,
     presenting: false,
-    pinned: false,
     ...overrides,
-  });
-
-  it("spotlights a pinned tile regardless of count", () => {
-    expect(chooseStageMode(input({ pinned: true, count: 20 }))).toBe("spotlight");
   });
 
   it("spotlights when two or fewer participants", () => {

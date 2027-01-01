@@ -1,9 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { MeetSelfViewCorner } from "../src/app/lib/meet-view";
+import { PRESENTATION_TILE_ID, type MeetSelfViewCorner } from "../src/app/lib/meet-view";
 import {
   LOCAL_TILE_ID,
   OVERFLOW_TILE_ID,
-  PRESENTATION_TILE_ID,
   resolveContentStagePlacement,
   resolveMeetingStageLayout,
   resolveTiledGridPlacement,

@@ -6514,21 +6514,17 @@ const run = async () => {
     await clickButton(cdp, "Pin to spotlight");
     await waitFor(
       cdp,
-      "pin overrides tiled layout to spotlight",
+      "pin overrides the tiled layout",
       `(() => {
         const grid = document.querySelector("[data-meet-view-layout]");
         return grid?.getAttribute("data-meet-view-requested") === "tiled" &&
-          grid?.getAttribute("data-meet-view-layout") === "spotlight" &&
-          grid?.getAttribute("data-meet-view-effective") === "spotlight" &&
-          grid?.getAttribute("data-meet-view-base-effective") === "tiled" &&
-          grid?.getAttribute("data-meet-view-pinned-spotlight") === "true" &&
-          grid?.getAttribute("data-meet-view-stage-rail-count") === "0" &&
-          grid?.getAttribute("data-meet-view-overflow-tile") === "false" &&
+          grid?.getAttribute("data-meet-view-layout") === "sidebar" &&
+          grid?.getAttribute("data-meet-view-effective") === "sidebar" &&
           Boolean(document.querySelector("[data-meet-stage-main]"));
       })()`,
       10000,
     );
-    await collectLayoutState(cdp, "layout_after_pin_spotlight_override");
+    await collectLayoutState(cdp, "layout_after_pin_override");
 
     const badLogs = cdp.logs.filter((log) =>
       badLogPatterns.some((pattern) => pattern.test(log.text)),

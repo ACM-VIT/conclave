@@ -694,8 +694,6 @@ export interface StageModeInput {
   count: number;
   /** Someone is screen-sharing / presenting. */
   presenting: boolean;
-  /** A tile is explicitly pinned to the stage. */
-  pinned: boolean;
   /** Above this count (no presentation) Meet uses a sidebar instead of tiled. */
   tiledThreshold?: number;
 }
@@ -705,8 +703,7 @@ export interface StageModeInput {
  * engine for the `tiled` mode and for the people rail in `sidebar`.
  */
 export function chooseStageMode(input: StageModeInput): StageMode {
-  const { count, presenting, pinned, tiledThreshold = 12 } = input;
-  if (pinned) return "spotlight";
+  const { count, presenting, tiledThreshold = 12 } = input;
   if (presenting) return "sidebar";
   if (count <= 2) return "spotlight";
   if (count <= tiledThreshold) return "tiled";

@@ -1,5 +1,9 @@
 import { computeStageRailLayout } from "@conclave/meeting-core";
-import { DEFAULT_MEET_VIEW_SETTINGS, type MeetSelfViewCorner } from "./meet-view";
+import {
+  DEFAULT_MEET_VIEW_SETTINGS,
+  PRESENTATION_TILE_ID,
+  type MeetSelfViewCorner,
+} from "./meet-view";
 import type { Participant } from "./types";
 import {
   placeCompactStageOverlay,
@@ -18,7 +22,6 @@ import {
   type StageSplit,
 } from "./stage-split";
 
-export const PRESENTATION_TILE_ID = "__presentation__";
 export const LOCAL_TILE_ID = "local";
 export const OVERFLOW_TILE_ID = "overflow";
 

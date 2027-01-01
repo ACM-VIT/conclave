@@ -1,13 +1,15 @@
 // @vitest-environment happy-dom
-import { act } from "react";
+import { act, type SetStateAction } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import GridLayout from "../src/app/components/GridLayout";
+import MeetViewPanel from "../src/app/components/MeetViewPanel";
 import {
   DEFAULT_MEET_VIEW_SETTINGS,
   type MeetSelfViewCorner,
   type MeetSelfViewMode,
   type MeetViewMode,
+  type MeetViewSettings,
 } from "../src/app/lib/meet-view";
 import { overlapArea, tileControlsRect, type StageRect } from "../src/app/lib/stage-overlay";
 import type { Participant } from "../src/app/lib/types";
@@ -89,6 +91,12 @@ function stageHarness(
   document.body.append(host);
   root = createRoot(host);
   const participants = new Map(remoteIds.map((id) => [id, cameraParticipant(id)]));
+  let settings: MeetViewSettings = { ...DEFAULT_MEET_VIEW_SETTINGS, selfViewMode, selfViewCorner };
+  let draw = () => {};
+  const setSettings = (update: SetStateAction<MeetViewSettings>) => {
+    settings = typeof update === "function" ? update(settings) : update;
+    draw();
+  };
   return (
     mode: MeetViewMode,
     size = DESKTOP,
@@ -96,26 +104,32 @@ function stageHarness(
     speaker = mode === "auto" ? remoteIds[0] ?? null : null,
   ) => {
     gridSize = size;
-    act(() => root!.render(
-      <GridLayout
-        localStream={null}
-        isCameraOff
-        isMuted
-        isHandRaised={false}
-        participants={participants}
-        userEmail="local"
-        currentUserId="local"
-        isMirrorCamera={false}
-        activeSpeakerId={speaker}
-        getDisplayName={(id) => id}
-        viewSettings={{ ...DEFAULT_MEET_VIEW_SETTINGS, mode, selfViewMode, selfViewCorner }}
-        isMobile={false}
-        presentationStream={presenting ? screen : null}
-        presenterName="carol"
-        presentationPresenterId="carol"
-        sidePanelReserve={DESKTOP.width - size.width}
-      />,
-    ));
+    settings = { ...settings, mode };
+    draw = () => root!.render(
+      <>
+        <GridLayout
+          localStream={null}
+          isCameraOff
+          isMuted
+          isHandRaised={false}
+          participants={participants}
+          userEmail="local"
+          currentUserId="local"
+          isMirrorCamera={false}
+          activeSpeakerId={speaker}
+          getDisplayName={(id) => id}
+          viewSettings={settings}
+          onViewSettingsChange={setSettings}
+          isMobile={false}
+          presentationStream={presenting ? screen : null}
+          presenterName="carol"
+          presentationPresenterId="carol"
+          sidePanelReserve={DESKTOP.width - size.width}
+        />
+        <MeetViewPanel settings={settings} onSettingsChange={setSettings} onClose={() => {}} />
+      </>,
+    );
+    act(draw);
     return host!.querySelector<HTMLElement>("[data-meet-view-layout]")!;
   };
 }
@@ -237,6 +251,39 @@ it.each(["auto", "tiled"] as const)("names the presenter outside the shared pict
   expect(label).toBeDefined();
   expect(picture.contains(label!)).toBe(false);
   expect(picture.querySelector("button")).toBeNull();
+});
+
+const chooseLayout = (label: string) => {
+  const option = [...host!.querySelectorAll<HTMLButtonElement>('[data-testid="meet-view-panel"] button[aria-pressed]')]
+    .find((button) => button.textContent === label);
+  act(() => option!.click());
+};
+const shownPeople = () =>
+  [...host!.querySelectorAll<HTMLElement>(".acm-video-tile[data-userid]")].map((tile) => tile.dataset.userid).sort();
+
+it.each(["bob", "yourself"])("keeps the others beside %s when pinned, and Tiled ends the pin", (pinned) => {
+  const grid = stageHarness(["bob", "carol", "dave"], "auto")("auto");
+  if (pinned === "bob") pinRemote(grid, "bob");
+  else act(() => grid.querySelector<HTMLButtonElement>('button[aria-label="Pin to spotlight"]')!.click());
+
+  expect(shownPeople()).toEqual(["bob", "carol", "dave"]);
+  expect(grid.querySelector("[data-meet-stage-main]")?.getAttribute("data-meet-stage-main")).toBe(
+    pinned === "bob" ? "bob" : "local",
+  );
+
+  chooseLayout("Tiled");
+  expect(host!.querySelector("[data-meet-stage-split]")).toBeNull();
+  expect(host!.querySelector('button[aria-label="Unpin"]')).toBeNull();
+  expect(shownPeople()).toEqual(["bob", "carol", "dave"]);
+});
+
+it("shows only a pinned share until another layout is chosen", () => {
+  const grid = stageHarness(["bob", "carol"], "auto")("auto", DESKTOP, true);
+  act(() => grid.querySelector<HTMLButtonElement>('[data-meet-presentation-tile] button[aria-label="Pin to spotlight"]')!.click());
+  expect(shownPeople()).toEqual([]);
+
+  chooseLayout("Sidebar");
+  expect(shownPeople()).toEqual(["bob", "carol"]);
 });
 
 it("brings a hidden person who talks beside the shared screen", () => {

@@ -59,7 +59,6 @@ import {
 import ParticipantVideo from "./ParticipantVideo";
 import { Avatar } from "@conclave/ui-tokens/web";
 import {
-  chooseStageMode,
   computeGridLayout,
   type GridTilePosition,
   type GridLayoutResult,
@@ -68,9 +67,12 @@ import {
   clampMeetViewTiles,
   DEFAULT_MEET_VIEW_SETTINGS,
   MEET_VIEW_MIN_TILES,
+  PRESENTATION_TILE_ID,
+  resolveMeetViewMode,
+  SELF_TILE_ID,
+  toggleMeetViewPin,
   type MeetSelfViewCorner,
   type MeetSelfViewMode,
-  type MeetViewMode,
   type MeetViewSettings,
 } from "../lib/meet-view";
 import { createPlaybackRecoveryScheduler } from "../lib/playback-recovery";
@@ -85,7 +87,6 @@ import { computeTileChrome } from "../lib/tile-chrome";
 import {
   LOCAL_TILE_ID,
   OVERFLOW_TILE_ID,
-  PRESENTATION_TILE_ID,
   countStageCameras,
   resolveMeetingStageLayout,
   resolveTiledGridPlacement,
@@ -259,7 +260,6 @@ const FLIP_DURATION_MS = 220;
 const REFLOW_DURATION_MS = 280;
 const FLIP_EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
 const FONT_SANS = "'PolySans Trial', system-ui, sans-serif";
-const LOCAL_STAGE_ID = "__local__";
 const LOCAL_CAMERA = { kind: "local" } as const;
 
 const remoteCamera = (participant: Participant | null) =>
@@ -847,7 +847,7 @@ function GridLayout({
     x: number;
     y: number;
   } | null>(null);
-  const [pinnedId, setPinnedId] = useState<string | null>(null);
+  const pinnedId = viewSettings.pinnedTileId;
   const [fullVideoTileIds, setFullVideoTileIds] = useState<Set<string>>(
     () => new Set(),
   );
@@ -873,16 +873,10 @@ function GridLayout({
     return callback;
   }, []);
   const togglePin = useCallback(
-    (userId: string) => setPinnedId((prev) => (prev === userId ? null : userId)),
-    [],
+    (tileId: string) => onViewSettingsChange?.((current) => toggleMeetViewPin(current, tileId)),
+    [onViewSettingsChange],
   );
-  const toggleLocalPin = useCallback(
-    () =>
-      setPinnedId((prev) =>
-        prev === LOCAL_STAGE_ID ? null : LOCAL_STAGE_ID,
-      ),
-    [],
-  );
+  const toggleLocalPin = useCallback(() => togglePin(SELF_TILE_ID), [togglePin]);
   const toggleFullVideoTile = useCallback((tileId: string) => {
     setFullVideoTileIds((prev) => {
       const next = new Set(prev);
@@ -896,7 +890,7 @@ function GridLayout({
   }, []);
   const canRenderSelfView = true;
   const isLocalActiveSpeaker = activeSpeakerId === currentUserId;
-  const isLocalPinned = pinnedId === LOCAL_STAGE_ID;
+  const isLocalPinned = pinnedId === SELF_TILE_ID;
   const hasPresentation = hasLiveVideo(presentationStream);
   const [presentationFrame, setPresentationFrame] = useState<{
     stream: MediaStream;
@@ -1066,22 +1060,10 @@ function GridLayout({
     canRenderSelfView && (effectiveSelfViewMode === "tile" || isLocalPinned);
   const featuredRemoteParticipant =
     remoteInput.find((participant) => participant.userId === featuredSpeakerId) ?? null;
-  const autoStageMode = chooseStageMode({
+  const renderedViewMode = resolveMeetViewMode(viewSettings, {
     count: remoteInput.length + (canRenderSelfView ? 1 : 0),
     presenting: hasPresentation,
-    pinned: Boolean(pinnedId),
   });
-  const effectiveViewMode: MeetViewMode =
-    viewSettings.mode === "auto" ? autoStageMode : viewSettings.mode;
-  const pinsCameraOverPresentation =
-    Boolean(pinnedId) && pinnedId !== PRESENTATION_TILE_ID && hasPresentation;
-  const renderedViewMode: MeetViewMode =
-    pinsCameraOverPresentation &&
-    (effectiveViewMode === "tiled" || effectiveViewMode === "spotlight")
-      ? "sidebar"
-      : pinnedId && effectiveViewMode === "tiled"
-        ? "spotlight"
-        : effectiveViewMode;
   const usesAutoDynamicCrop =
     viewSettings.mode === "auto" && renderedViewMode === "tiled";
   const gridVideoObjectFit: "cover" | "contain" = usesAutoDynamicCrop
@@ -1167,10 +1149,7 @@ function GridLayout({
         : usesMeasuredAutoTileLimit
           ? autoGridTileLimit
           : requestedMaxTiles;
-  const wantsStageLayout =
-    renderedViewMode === "sidebar" ||
-    renderedViewMode === "spotlight" ||
-    Boolean(pinnedId);
+  const wantsStageLayout = renderedViewMode !== "tiled";
   const hasGridPresentationTile = hasPresentation && !wantsStageLayout;
   const gridReservedTiles =
     (shouldShowSelfAsTile ? 1 : 0) + (hasGridPresentationTile ? 1 : 0);
@@ -1257,21 +1236,17 @@ function GridLayout({
       return next.size === prev.size ? prev : next;
     });
   }, [orderedRemoteParticipantIds]);
+  const isPinStale =
+    pinnedId === PRESENTATION_TILE_ID
+      ? !hasPresentation
+      : pinnedId !== null && !isLocalPinned && pinnedParticipant === null;
   useEffect(() => {
-    if (
-      pinnedId &&
-      pinnedId !== LOCAL_STAGE_ID &&
-      pinnedId !== PRESENTATION_TILE_ID &&
-      !orderedRemoteParticipants.some((p) => p.userId === pinnedId)
-    ) {
-      setPinnedId(null);
+    if (isPinStale && pinnedId) {
+      onViewSettingsChange?.((current) =>
+        current.pinnedTileId === pinnedId ? toggleMeetViewPin(current, pinnedId) : current,
+      );
     }
-  }, [pinnedId, orderedRemoteParticipants]);
-  useEffect(() => {
-    if (pinnedId === PRESENTATION_TILE_ID && !hasPresentation) {
-      setPinnedId(null);
-    }
-  }, [pinnedId, hasPresentation]);
+  }, [isPinStale, onViewSettingsChange, pinnedId]);
   const isSolo = allRemoteParticipants.length === 0 && !hasPresentation;
   const visibleParticipants = useMemo(() => {
     if (maxVisibleRemoteParticipants <= 0) {
@@ -1878,8 +1853,6 @@ function GridLayout({
       featuredSpeakerId,
       requestedMode: viewSettings.mode,
       renderedMode: renderedViewMode,
-      effectiveMode: effectiveViewMode,
-      autoStageMode,
       dynamicCrop: usesAutoDynamicCrop,
       presenting: hasPresentation,
       presentation: {
@@ -1966,10 +1939,8 @@ function GridLayout({
       featuredSpeakerId,
       actualSelfViewPlacement,
       autoGridTileLimit,
-      autoStageMode,
       currentUserId,
       effectiveSelfViewMode,
-      effectiveViewMode,
       fullVideoTileIdList,
       gridSize.height,
       gridSize.width,
@@ -2275,10 +2246,6 @@ function GridLayout({
         data-meet-view-layout={usesStageLayout ? renderedViewMode : "tiled"}
         data-meet-view-requested={viewSettings.mode}
         data-meet-view-effective={renderedViewMode}
-        data-meet-view-base-effective={effectiveViewMode}
-        data-meet-view-pinned-spotlight={
-          pinnedId && effectiveViewMode === "tiled" ? "true" : "false"
-        }
         data-meet-view-dynamic-crop={
           usesAutoDynamicCrop ? "true" : "false"
         }
@@ -2300,9 +2267,6 @@ function GridLayout({
         }
         data-meet-view-grid-video-fit={gridVideoObjectFit}
         data-meet-view-full-video-tiles={fullVideoTileIdList.join(",")}
-        data-meet-view-auto-mode={
-          viewSettings.mode === "auto" ? autoStageMode : undefined
-        }
         data-meet-view-presenting={hasPresentation ? "true" : "false"}
         data-meet-view-presentation-presenter={presentationPresenterId ?? ""}
         data-meet-view-grid-presentation={
