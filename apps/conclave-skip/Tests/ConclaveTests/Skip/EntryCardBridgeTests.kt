@@ -9,12 +9,11 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
-import java.io.File
-import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -25,7 +24,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.w3c.dom.Element
 
 @RunWith(RobolectricTestRunner::class)
 @Config(manifest = Config.NONE, sdk = [28])
@@ -39,8 +37,6 @@ class EntryCardBridgeTests {
     }
 
     @Test fun everyWordOfEveryCardIsInTheApp() {
-        val strings = resourceNames("string")
-        val plurals = resourceNames("plurals")
         val used = EntryCardTitle.allCases.toList().map { LobbyCardCopy.titleName(it) } +
             EntryCardDetail.allCases.toList().map { LobbyCardCopy.detailName(it) }.filter { it.isNotEmpty() } +
             EntryCardButton.allCases.toList().map { LobbyCardCopy.buttonName(it) } +
@@ -48,8 +44,8 @@ class EntryCardBridgeTests {
             WebinarCardDetail.allCases.toList().filter { it != WebinarCardDetail.opensBefore }.map { WebinarLandingCopy.detailName(it) } +
             WebinarCardButton.allCases.toList().map { WebinarLandingCopy.buttonName(it) } +
             homeWords() + spokenWords()
-        assertEquals(emptyList<String>(), used.distinct().filter { it !in strings })
-        assertTrue(WebinarLandingCopy.detailName(WebinarCardDetail.opensBefore) in plurals)
+        assertEquals(emptyList<String>(), used.distinct().filter { it !in AppWords.strings })
+        assertTrue(WebinarLandingCopy.detailName(WebinarCardDetail.opensBefore) in AppWords.plurals)
     }
 
     @Test fun aHomeCardSaysHowLongTheMeetingRan() {
@@ -67,7 +63,16 @@ class EntryCardBridgeTests {
             val measured = lobbyStates.map { state -> state to layout(state, fontScale) }
             val first = measured.first().second
             for ((state, frame) in measured) assertEquals("${state.rawValue} at $fontScale", first, frame)
-            assertTrue(first.button.height > 0f && first.heading.height > 0f)
+            assertTrue(first.button.height > 0f && first.heading.height > 0f && first.rows.height == 0f)
+        }
+    }
+
+    @Test fun theCameraIsOffRowStaysPutInEveryState() {
+        for (fontScale in listOf(1f, 2f)) {
+            val measured = lobbyStates.map { state -> state to layout(state, fontScale, camera = MediaPermissionState.denied) }
+            val first = measured.first().second
+            for ((state, frame) in measured) assertEquals("${state.rawValue} at $fontScale", first, frame)
+            assertTrue(first.rows.height > 0f)
         }
     }
 
@@ -105,7 +110,7 @@ class EntryCardBridgeTests {
         assertEquals("[pm_admitted]", LobbyCardCopy.announcement(context, from = before, to = waiting.lobbyStatus!!, room = "rose"))
     }
 
-    private data class Frame(val heading: Rect, val button: Rect)
+    private data class Frame(val heading: Rect, val rows: Rect, val button: Rect)
 
     private val lobbyStates = listOf(
         PremeetingFixtureState.lobby, PremeetingFixtureState.lobbyNameMissing, PremeetingFixtureState.lobbyOffline,
@@ -114,33 +119,47 @@ class EntryCardBridgeTests {
         PremeetingFixtureState.connectingOffline, PremeetingFixtureState.failedNetwork, PremeetingFixtureState.failedServerBusy,
         PremeetingFixtureState.failedMedia, PremeetingFixtureState.waitingNoHost, PremeetingFixtureState.waitingHostAvailable,
         PremeetingFixtureState.waitingReconnecting, PremeetingFixtureState.waitingOffline, PremeetingFixtureState.waitingDenied,
-        PremeetingFixtureState.askedTooOften,
+        PremeetingFixtureState.askedTooOften, PremeetingFixtureState.failedServerText,
     )
 
-    private fun layout(state: PremeetingFixtureState, fontScale: Float): Frame {
+    private fun layout(
+        state: PremeetingFixtureState, fontScale: Float, camera: MediaPermissionState = MediaPermissionState.granted,
+        before: (PremeetingPresenter) -> Unit = {}, look: (ComposeTestStage) -> Unit = {},
+    ): Frame {
         val session = PremeetingFixtureSession(state = state)
         session.start()
         val stage = ComposeTestStage().also { opened.add(it) }
         var heading by mutableStateOf(Rect.Zero)
+        var rows by mutableStateOf(Rect.Zero)
         var button by mutableStateOf(Rect.Zero)
         try {
             val presenter = session.premeeting
+            presenter.applyPermissions(microphone = MediaPermissionState.granted, camera = camera, canAskAgainMicrophone = false,
+                canAskAgainCamera = false)
+            before(presenter)
             val status = presenter.lobbyStatus ?: error("${state.rawValue} has no card")
             val key = PremeetingBackStack.from(presenter.path.toList()).last() as PremeetingKey.LobbyKey
             stage.show {
-                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
+                CompositionLocalProvider(
+                    LocalContext provides AppWords(LocalContext.current),
+                    LocalDensity provides Density(LocalDensity.current.density, fontScale),
+                ) {
                     Column {
                         Column(Modifier.onGloballyPositioned { heading = it.boundsInRoot() }) {
                             LobbyHeading(presenter, key, status.card, isGuest = true)
                         }
+                        Column(Modifier.onGloballyPositioned { rows = it.boundsInRoot() }) { LobbyStatusRows(presenter, key.routeId) }
                         EntryStatusBlock(presenter, status, Modifier.onGloballyPositioned { button = it.boundsInRoot() })
                     }
                 }
             }
+            val shown = stage.nodes(merged = false).flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }.map { it.text }
+            assertTrue(state.rawValue, shown.isNotEmpty() && shown.none { bracketed.containsMatchIn(it) })
+            look(stage)
         } finally {
             session.stop()
         }
-        return Frame(heading, button)
+        return Frame(heading, rows, button)
     }
 
     private fun inputs(phase: MeetingPhaseKind, waitingFor: WaitingFor? = null) = PremeetingInputs.make(callSession = 1, phase = phase,
@@ -171,12 +190,4 @@ class EntryCardBridgeTests {
 
     private fun spokenWords() = listOf("pm_announce_joining", "pm_admitted", "pm_cancel_joining", "pm_webinar_someone_getting_ready",
         "pm_webinar_today", "pm_webinar_today_alone", "pm_webinar_tomorrow", "pm_webinar_tomorrow_alone")
-
-    private fun resourceNames(tag: String): Set<String> {
-        val file = generateSequence(File(System.getProperty("user.dir")!!).canonicalFile) { it.parentFile }
-            .flatMap { sequenceOf(it, File(it, "apps/conclave-skip")) }
-            .map { File(it, "Android/app/src/main/res/values/strings.xml") }.first { it.isFile }
-        val nodes = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file).getElementsByTagName(tag)
-        return (0 until nodes.length).map { (nodes.item(it) as Element).getAttribute("name") }.toSet()
-    }
 }

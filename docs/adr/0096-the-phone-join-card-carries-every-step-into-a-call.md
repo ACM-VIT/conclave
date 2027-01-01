@@ -52,4 +52,4 @@ ADR 0094 did this on the web. The phones differ in three ways. Two user interfac
 - `apps/conclave-skip/Sources/Conclave/Features/Meeting/MeetingViewModel.swift`: `settlePendingEntryMediaIntent`, `endsBeforeTheCall`
 - `apps/conclave-skip/Sources/Conclave/Skip/ui/lobby/EntryStatusBlock.kt`: `LobbyCardCopy`
 - `apps/conclave-skip/Tests/ConclaveTests/EntryCardTests.swift`, `EntryCardSessionTests.swift`: the words, Cancel against a late answer, the kept choices
-- `apps/conclave-skip/Tests/ConclaveTests/Skip/EntryCardBridgeTests.kt`: the same height in every state at three text sizes
+- `apps/conclave-skip/Tests/ConclaveTests/Skip/EntryCardBridgeTests.kt`, `AppWords.kt`: the same height in every state at three text sizes
