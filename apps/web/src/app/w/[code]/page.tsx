@@ -1,8 +1,10 @@
 import { publicName } from "@conclave/meeting-core/public-name";
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import { headers as nextHeaders } from "next/headers";
 import { WebinarCardLoading } from "../../components/WebinarCard";
-import { webinarSlugFromPath } from "@/lib/meeting-links";
+import { buildWebinarPath, webinarSlugFromPath } from "@/lib/meeting-links";
+import { meetingAppBanner, storeAppPath } from "@/lib/native-app-links";
 import { canonicalizeSfuClientId } from "@/lib/sfu-client-id";
 import {
   resolveSfuClientId,
@@ -16,6 +18,16 @@ import WebinarLandingClient, {
 type WebinarRoomPageProps = {
   params: Promise<{ code: string }>;
   searchParams?: Promise<{ clientId?: string | string[] }>;
+};
+
+const resolveWebinarClientId = async (
+  searchParams: WebinarRoomPageProps["searchParams"],
+): Promise<string> => {
+  const requested = (await searchParams)?.clientId;
+  return (
+    canonicalizeSfuClientId(Array.isArray(requested) ? requested[0] : requested) ??
+    resolveSfuClientId(new Request("http://internal/lookup", { headers: await nextHeaders() }))
+  );
 };
 
 const lookupScheduledWebinar = async (
@@ -69,6 +81,13 @@ const lookupScheduledWebinar = async (
   }
 };
 
+export async function generateMetadata({ params, searchParams }: WebinarRoomPageProps): Promise<Metadata> {
+  const { code } = await params;
+  const clientId = await resolveWebinarClientId(searchParams);
+  const slug = webinarSlugFromPath(decodeURIComponent(code));
+  return meetingAppBanner(storeAppPath(buildWebinarPath({ slug, clientId }), clientId));
+}
+
 export default function WebinarRoomPage({ params, searchParams }: WebinarRoomPageProps) {
   return (
     <Suspense fallback={<WebinarCardLoading />}>
@@ -82,10 +101,7 @@ async function WebinarRoomContent({ params, searchParams }: WebinarRoomPageProps
 
   const rawCode = typeof code === "string" ? code : "";
   const webinarLinkCode = webinarSlugFromPath(decodeURIComponent(rawCode));
-  const requested = (await searchParams)?.clientId;
-  const clientId =
-    canonicalizeSfuClientId(Array.isArray(requested) ? requested[0] : requested) ??
-    resolveSfuClientId(new Request("http://internal/lookup", { headers: await nextHeaders() }));
+  const clientId = await resolveWebinarClientId(searchParams);
   const webinar = await lookupScheduledWebinar(webinarLinkCode, clientId);
 
   return (
