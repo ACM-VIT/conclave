@@ -21,5 +21,7 @@ The project already has an Android OAuth client for `com.acmvit.conclave`. Googl
 
 - Sign-in no longer depends on the signing certificate or on Google Play services.
 - People see a browser tab instead of a system dialog.
-- Another app can declare the same redirect scheme. It would get a code that it cannot redeem, because the verifier never leaves this app.
+- Another app can declare the same redirect scheme. If it takes the answer to our attempt, it cannot redeem the code, because the verifier never leaves this app.
+- A hostile app on the same phone can also start its own attempt with this public client id. If the person then picks an account on Google's page, that app gets a token the website accepts. The iPhone client, which the website also accepts, has the same limit. A redirect to a verified `https` link of ours would close it, and needs the website to run the exchange.
+- If Android ends the app while the tab is open, the attempt is lost and the person has to tap the button again. Opening the app from its icon instead of closing the tab counts as a cancel.
 - The website must be deployed before an app build with this change.
