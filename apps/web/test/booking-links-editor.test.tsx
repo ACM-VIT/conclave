@@ -48,6 +48,10 @@ const answer = (path: string, init?: RequestInit): [number, unknown] => {
     ];
   }
   if (failure) return [500, { error: failure }];
+  if (init?.method === "DELETE") {
+    eventTypes = eventTypes.filter((eventType) => !path.endsWith(`/${eventType.id}`));
+    return [200, { success: true }];
+  }
   const input = JSON.parse(String(init?.body)) as Update;
   if (init?.method === "POST") {
     const created = draft(`event-${clock}`, "New event type", "new-event-type");
@@ -201,5 +205,28 @@ describe("saving a booking link", () => {
 
     await type("Title", "Design Review");
     expect(save()?.textContent).toBe("Save changes");
+  });
+});
+
+describe("deleting a booking link", () => {
+  it("asks first once people may have the link", async () => {
+    eventTypes = [{ ...draft("live", "Product Review", "product-review"), isActive: true }];
+    await close();
+    await open();
+    await press("Edit");
+    await press("Delete event type");
+    expect(listedLinks()).toEqual(["/book/amara/product-review"]);
+    await press("Keep");
+    expect(field("Title").value).toBe("Product Review");
+
+    await press("Delete event type");
+    await press("Delete");
+    expect(listedLinks()).toEqual([]);
+  });
+
+  it("does not ask about a draft nobody ever published", async () => {
+    await press("New event type");
+    await press("Delete event type");
+    expect(listedLinks()).toEqual([]);
   });
 });

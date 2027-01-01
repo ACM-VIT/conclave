@@ -22,6 +22,7 @@ import type {
   WeeklyAvailability,
 } from "@/lib/scheduling";
 import { buildMeetingPath } from "../../lib/meeting-links";
+import ConfirmDialog from "../components/ConfirmDialog";
 import SiteFooter from "../components/SiteFooter";
 import ScheduleLoading from "./schedule-loading";
 import {
@@ -959,6 +960,7 @@ function EventEditor({
   };
   const [followsTitle, setFollowsTitle] = useState(() => addressFollowsTitle(eventType));
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const [question, setQuestion] = useState<"delete" | null>(null);
 
   useEffect(() => {
     setDraft(eventType);
@@ -1169,7 +1171,10 @@ function EventEditor({
           </button>
           <button
             type="button"
-            onClick={onDelete}
+            onClick={() => {
+              if (addressFollowsTitle(eventType)) onDelete();
+              else setQuestion("delete");
+            }}
             className={`${ICON_BTN} h-11 w-11`}
             aria-label="Delete event type"
             title="Delete event type"
@@ -1178,6 +1183,19 @@ function EventEditor({
           </button>
         </div>
       </section>
+      {question === "delete" ? (
+        <ConfirmDialog
+          title="Delete this booking link?"
+          description={`/book/${username}/${eventType.slug} stops working. Times already booked stay.`}
+          decline="Keep"
+          accept="Delete"
+          onClose={() => setQuestion(null)}
+          onAccept={() => {
+            setQuestion(null);
+            onDelete();
+          }}
+        />
+      ) : null}
     </div>
   );
 }
