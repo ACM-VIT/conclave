@@ -46,6 +46,7 @@ type Booking = {
   clientId: string;
   roomCode: string;
   title: string;
+  status: "scheduled" | "live" | "ended" | "cancelled";
   attendeeName?: string | null;
   attendeeEmail?: string | null;
   scheduledStartAt: number;
@@ -220,6 +221,7 @@ export default function ScheduleClient({ user: _user }: Props) {
   }, []);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
+  const [cancelling, setCancelling] = useState<Booking | null>(null);
   const [editing, setEditing] = useState<SchedulingEventType | null>(null);
   const showEditor = useCallback((eventType: SchedulingEventType | null) => {
     setError(null);
@@ -427,6 +429,9 @@ export default function ScheduleClient({ user: _user }: Props) {
   }
 
   const calendarConnected = isCalendarConnected(dashboard.calendar);
+  const upcoming = bookings
+    .filter(({ status }) => status === "scheduled" || status === "live")
+    .sort((a, b) => a.scheduledStartAt - b.scheduledStartAt);
 
   return (
     <div className="flex min-h-dvh items-center justify-center bg-[#0a0a0b] px-4 py-8 text-[#fafafa]">
@@ -633,15 +638,14 @@ export default function ScheduleClient({ user: _user }: Props) {
               onTimeZoneChange={changeTimeZone}
             />
 
-            {bookings.length > 0 ? (
+            {upcoming.length > 0 ? (
               <section>
                 <p className={`${LABEL} mb-3`}>Upcoming</p>
                 <div className="grid gap-2">
-                  {bookings.slice(0, 8).map((booking) => (
-                    <a
+                  {upcoming.map((booking) => (
+                    <article
                       key={booking.id}
-                      href={buildMeetingPath(booking) ?? undefined}
-                      className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.02] p-3 transition-colors hover:bg-white/[0.05]"
+                      className="flex min-w-0 flex-col gap-3 rounded-xl border border-white/10 bg-white/[0.02] p-3 sm:flex-row sm:items-center sm:justify-between"
                     >
                       <div className="min-w-0">
                         <p className="truncate text-[13.5px] font-medium">
@@ -659,9 +663,20 @@ export default function ScheduleClient({ user: _user }: Props) {
                         >
                           {emailStatusLabel(booking.emailNotificationStatus)}
                         </span>
-                        <span className={CHIP}>Open room</span>
+                        <a href={buildMeetingPath(booking) ?? undefined} className={CHIP}>
+                          Open room
+                        </a>
+                        {booking.status === "scheduled" ? (
+                          <button
+                            type="button"
+                            onClick={() => setCancelling(booking)}
+                            className={CHIP}
+                          >
+                            Cancel
+                          </button>
+                        ) : null}
                       </div>
-                    </a>
+                    </article>
                   ))}
                 </div>
               </section>
@@ -671,6 +686,16 @@ export default function ScheduleClient({ user: _user }: Props) {
         <SiteFooter className="mt-4" />
       </div>
 
+      {cancelling ? (
+        <CancelBookingDialog
+          booking={cancelling}
+          onClose={() => setCancelling(null)}
+          onCancelled={() => {
+            setBookings((current) => current.filter(({ id }) => id !== cancelling.id));
+            setCancelling(null);
+          }}
+        />
+      ) : null}
       {editing ? (
         <EventEditor
           eventType={editing}
@@ -711,6 +736,56 @@ export default function ScheduleClient({ user: _user }: Props) {
         />
       ) : null}
     </div>
+  );
+}
+
+function CancelBookingDialog({
+  booking,
+  onClose,
+  onCancelled,
+}: {
+  booking: Booking;
+  onClose: () => void;
+  onCancelled: () => void;
+}) {
+  const [working, setWorking] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const guest = booking.attendeeName || booking.attendeeEmail || "Your guest";
+  const sendsEmail =
+    booking.emailNotificationStatus !== undefined &&
+    booking.emailNotificationStatus !== "not_configured";
+
+  const cancel = async () => {
+    setWorking(true);
+    setError(null);
+    try {
+      const query = new URLSearchParams({ clientId: booking.clientId });
+      await fetchJson(
+        `/api/meetings/scheduled/${encodeURIComponent(booking.id)}/cancel?${query}`,
+        { method: "POST" },
+      );
+      onCancelled();
+    } catch (cancelError) {
+      setError((cancelError as Error).message || "Could not cancel the booking");
+      setWorking(false);
+    }
+  };
+
+  return (
+    <ConfirmDialog
+      title="Cancel this booking?"
+      description={`${guest}, ${formatDateTime(booking.scheduledStartAt)}. ${
+        sendsEmail
+          ? "They get an email."
+          : `They get no email, so tell them: ${booking.attendeeEmail}.`
+      }`}
+      decline="Keep"
+      accept="Cancel booking"
+      working={working}
+      error={error}
+      onClose={onClose}
+      onAccept={() => void cancel()}
+    />
   );
 }
 

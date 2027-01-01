@@ -210,6 +210,19 @@ describe("public booking confirmation", () => {
     expect(email?.sent.map((sent) => sent.type)).toEqual(["booking-attendee-confirmation", "booking-host-notification"]);
   });
 
+  it("mails the guest once when the host cancels, and offers the time again", async () => {
+    const { call, username, state } = await sfuWithClock();
+    const booked = await bookIntro(call, username);
+    const { id } = booked.body.booking as { id: string };
+    expect((await call("POST", `/scheduled-meetings/${id}/cancel`)).status).toBe(200);
+    expect((await call("POST", `/scheduled-meetings/${id}/cancel`)).status).toBe(200);
+    await drainAccountCleanup(state);
+    await drainAccountCleanup(state);
+    expect(email?.sent.slice(2)).toEqual([{ type: "booking-cancellation", meetingId: id, to: "guest@example.test" }]);
+    await vi.waitFor(() => expect(state.calendarTasks.draining).toBe(false));
+    expect((await bookIntro(call, username)).status).toBe(201);
+  });
+
   it.each([0, 1])("rejects a cancellation while email is in flight with %i result write conflicts", async (conflicts) => {
     const { call, username, seams, state } = await sfuWithClock();
     gates.parking.add("email");

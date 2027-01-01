@@ -11,6 +11,7 @@ type Update = Partial<SchedulingEventType>;
 let container: HTMLDivElement;
 let root: Root;
 let eventTypes: SchedulingEventType[];
+let bookings: Array<ReturnType<typeof booking>>;
 let failure: string | null;
 let clock: number;
 
@@ -33,9 +34,22 @@ const draft = (id: string, title: string, slug: string): SchedulingEventType => 
   updatedAt: clock,
 });
 
+const booking = (attendeeName: string, status: string, scheduledStartAt: number) => ({
+  id: attendeeName,
+  clientId: "conclave",
+  roomCode: "abc-mnop-xyz",
+  title: "Product Review",
+  status,
+  attendeeName,
+  attendeeEmail: `${attendeeName.toLowerCase()}@example.test`,
+  scheduledStartAt,
+  scheduledEndAt: scheduledStartAt + 1_800_000,
+  emailNotificationStatus: "sent",
+});
+
 const answer = (path: string, init?: RequestInit): [number, unknown] => {
   clock += 1;
-  if (path === "/api/scheduling/bookings") return [200, { bookings: [] }];
+  if (path === "/api/scheduling/bookings") return [200, { bookings }];
   if (path === "/api/scheduling/profile") {
     return [
       200,
@@ -48,6 +62,12 @@ const answer = (path: string, init?: RequestInit): [number, unknown] => {
     ];
   }
   if (failure) return [500, { error: failure }];
+  if (path.endsWith("/cancel?clientId=conclave")) {
+    bookings = bookings.map((entry) =>
+      path.includes(`/${entry.id}/`) ? { ...entry, status: "cancelled" } : entry,
+    );
+    return [200, {}];
+  }
   if (init?.method === "DELETE") {
     eventTypes = eventTypes.filter((eventType) => !path.endsWith(`/${eventType.id}`));
     return [200, { success: true }];
@@ -118,6 +138,7 @@ beforeEach(async () => {
   clock = 1_000;
   failure = null;
   eventTypes = [];
+  bookings = [];
   vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
     const [status, body] = answer(path, init);
     return new Response(JSON.stringify(body), { status });
@@ -228,5 +249,35 @@ describe("deleting a booking link", () => {
     await press("New event type");
     await press("Delete event type");
     expect(listedLinks()).toEqual([]);
+  });
+});
+
+describe("cancelling a booking", () => {
+  const upcoming = () =>
+    [...container.querySelectorAll("article")].map((row) => row.querySelector("p")?.textContent);
+
+  it("takes the booking off the list once the host confirms", async () => {
+    bookings = [
+      booking("Omar", "scheduled", 9_000),
+      booking("Mateo", "scheduled", 5_000),
+      booking("Ingrid", "ended", 1_000),
+      booking("Yuki", "cancelled", 7_000),
+    ];
+    await close();
+    await open();
+    expect(upcoming()).toEqual(["Mateo", "Omar"]);
+
+    failure = "Could not reach the server.";
+    await press("Cancel");
+    await press("Cancel booking");
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(failure);
+    expect(upcoming()).toEqual(["Mateo", "Omar"]);
+
+    failure = null;
+    await press("Cancel booking");
+    expect(upcoming()).toEqual(["Omar"]);
+    await close();
+    await open();
+    expect(upcoming()).toEqual(["Omar"]);
   });
 });
