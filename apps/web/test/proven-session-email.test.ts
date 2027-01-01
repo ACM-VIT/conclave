@@ -250,3 +250,17 @@ it("accepts the development sign-in's address only in development", async () => 
   development.on = false;
   expect((await joinAs(cookie)).email).toBeUndefined();
 });
+
+it("signs in a Google token made for the Android app and no other client", async () => {
+  vi.stubEnv("GOOGLE_ANDROID_CLIENT_ID", "google-android");
+  vi.resetModules();
+  const server = (await import("../src/lib/auth")).auth;
+  const statusFor = async (audience: string) => {
+    const token = await new SignJWT({ sub: "owner", email: victim, email_verified: true })
+      .setProtectedHeader({ kid: "fixture", alg: "RS256" }).setIssuedAt().setExpirationTime("5m")
+      .setIssuer(issuers.google.iss).setAudience(audience).sign(key.privateKey);
+    return (await post("sign-in/social", { provider: "google", disableRedirect: true, idToken: { token } }, "", server)).status;
+  };
+  expect(await statusFor("google-android")).toBe(200);
+  expect(await statusFor("another-app")).toBe(401);
+});

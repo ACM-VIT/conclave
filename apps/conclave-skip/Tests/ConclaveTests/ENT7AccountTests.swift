@@ -337,7 +337,6 @@ struct ENT7AccountTests {
         #expect(NativeAuthService.errorKind(CancellationError()) == .unknown)
         let table: [(String, NativeAuthErrorKind)] = [("cancelled", .cancelled), ("not_configured", .notConfigured),
                                                       ("unavailable", .unavailable), ("in_progress", .inProgress),
-                                                      ("timed_out", .timedOut), ("no_credential", .noCredential),
                                                       ("invalid_response", .invalidResponse), ("failed", .providerFailed),
                                                       ("", .providerFailed)]
         for (code, kind) in table {

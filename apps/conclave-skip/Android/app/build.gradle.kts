@@ -50,12 +50,7 @@ fun configuredValue(vararg keys: String): String {
     return ""
 }
 
-val googleSignInWebClientId = configuredValue(
-    "GOOGLE_SIGN_IN_WEB_CLIENT_ID",
-    "GOOGLE_WEB_CLIENT_ID",
-    "GOOGLE_CLIENT_ID",
-    "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID"
-)
+val googleAndroidClientId = configuredValue("GOOGLE_ANDROID_CLIENT_ID")
 
 val conclaveAuthBaseUrl = configuredValue(
     "CONCLAVE_AUTH_BASE_URL",
@@ -127,7 +122,7 @@ android {
     defaultConfig {
         minSdk = libs.versions.android.sdk.min.get().toInt()
         targetSdk = 36
-        manifestPlaceholders["GOOGLE_SIGN_IN_WEB_CLIENT_ID"] = googleSignInWebClientId
+        manifestPlaceholders["GOOGLE_ANDROID_CLIENT_ID"] = googleAndroidClientId
         manifestPlaceholders["CONCLAVE_AUTH_BASE_URL"] = conclaveAuthBaseUrl
         manifestPlaceholders["SFU_JOIN_URL"] = sfuJoinUrl
         manifestPlaceholders["CONCLAVE_DEBUG_VIEWER_PROFILE"] = "false"
