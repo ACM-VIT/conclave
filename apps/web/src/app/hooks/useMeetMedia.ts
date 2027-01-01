@@ -39,6 +39,7 @@ import {
   captureDisplayMedia,
   captureGeneration,
   holdClone,
+  canShareScreen,
   isCaptureReleased,
   wasReturnedSince,
 } from "../lib/media-captures";
@@ -46,7 +47,7 @@ import { createCameraSession, type CameraCaptureHolder, type CameraSession } fro
 import { captureOrDefault } from "../lib/picked-device";
 import { installProducer } from "../lib/producer-slot";
 import type { DeviceIntentStore } from "../lib/device-intent";
-import { deviceClaims, type DeviceClaim } from "../lib/device-claim";
+import { deviceClaims } from "../lib/device-claim";
 import {
   clearMediaDeviceError,
   createMediaDeviceError,
@@ -210,6 +211,10 @@ interface UseMeetMediaOptions {
   isPublishingJoinMedia?: boolean;
 }
 
+type MediaToggleAnswer =
+  | { ok: true }
+  | { ok: false; answered: boolean; error: string };
+
 export type ProducerTransportEnsureOptions = {
   forCameraPublish?: boolean;
 };
@@ -298,9 +303,7 @@ const getFallbackInputDeviceId = (devices: readonly MediaDeviceInfo[]) =>
   devices.find((device) => device.label && device.deviceId)?.deviceId;
 
 const NOTIFICATION_REVERB_SECONDS = 0.9;
-const TOGGLE_MUTE_STRICT_ACK_TIMEOUT_MS = 5000;
-const TOGGLE_MUTE_FAST_ACK_TIMEOUT_MS = 1500;
-const TOGGLE_MUTE_BACKGROUND_ACK_TIMEOUT_MS = 3000;
+const TOGGLE_MUTE_ACK_TIMEOUT_MS = 5000;
 const TOGGLE_CAMERA_ACK_TIMEOUT_MS = 5000;
 
 const getUsableProducerTransport = (
@@ -1143,18 +1146,19 @@ export function useMeetMedia({
     ) => {
       const socket = socketRef.current;
       if (!socket || !socket.connected) {
-        return Promise.resolve({
+        return Promise.resolve<MediaToggleAnswer>({
           ok: false,
+          answered: false,
           error: "Socket not connected",
         });
       }
 
-      return new Promise<{ ok: boolean; error?: string }>((resolve) => {
+      return new Promise<MediaToggleAnswer>((resolve) => {
         let settled = false;
         const timeout = window.setTimeout(() => {
           if (settled) return;
           settled = true;
-          resolve({ ok: false, error: `${eventName} timeout` });
+          resolve({ ok: false, answered: false, error: `${eventName} timeout` });
         }, timeoutMs);
 
         socket.emit(
@@ -1165,7 +1169,7 @@ export function useMeetMedia({
             settled = true;
             window.clearTimeout(timeout);
             if ("error" in response) {
-              resolve({ ok: false, error: response.error });
+              resolve({ ok: false, answered: true, error: response.error });
               return;
             }
             resolve({ ok: true });
@@ -1177,16 +1181,12 @@ export function useMeetMedia({
   );
 
   const emitToggleMute = useCallback(
-    (
-      producerId: string,
-      paused: boolean,
-      options?: { timeoutMs?: number },
-    ) =>
+    (producerId: string, paused: boolean) =>
       emitToggleMedia(
         "toggleMute",
         producerId,
         paused,
-        options?.timeoutMs ?? TOGGLE_MUTE_STRICT_ACK_TIMEOUT_MS,
+        TOGGLE_MUTE_ACK_TIMEOUT_MS,
       ),
     [emitToggleMedia],
   );
@@ -1221,94 +1221,38 @@ export function useMeetMedia({
     [audioProducerRef, intentionalLocalProducerCloseIdsRef, socketRef],
   );
 
-  const confirmAudioProducerMuted = useCallback(
-    async (producer: Producer, muteClaim: DeviceClaim) => {
-      const toggleResult = await emitToggleMute(producer.id, true, {
-        timeoutMs: TOGGLE_MUTE_STRICT_ACK_TIMEOUT_MS,
-      });
-      if (toggleResult.ok) return;
-      console.warn("[Meets] toggleMute failed, rolling back mute:", toggleResult.error);
-      if (
-        !claimIsCurrent(muteClaim) ||
-        producer.closed ||
-        audioProducerRef.current?.id !== producer.id
-      ) {
-        return;
-      }
-      (localStreamRef.current?.getAudioTracks() ?? []).forEach((track) => {
-        if (track.readyState === "live") setNoiseCancellationTrackEnabled(track, true);
-      });
-      try {
-        producer.resume();
-      } catch {}
-      settleClaim(muteClaim, true);
-      setMeetError({
-        code: "TRANSPORT_ERROR",
-        message: toggleResult.error || "Failed to mute microphone",
-        recoverable: true,
-        device: "microphone",
-      });
-    },
-    [audioProducerRef, claimIsCurrent, emitToggleMute, localStreamRef, setMeetError, settleClaim],
-  );
-
-  const confirmAudioProducerUnmuted = useCallback(
-    (producerId: string) => {
+  const sendMicrophoneChoice = useCallback(
+    async (producer: Producer) => {
       const claim = claimDevice("audio");
-      void (async () => {
-        const firstResult = await emitToggleMute(producerId, false, {
-          timeoutMs: TOGGLE_MUTE_FAST_ACK_TIMEOUT_MS,
-        });
-        if (firstResult.ok) return;
+      const paused = !microphoneChosen();
+      const isCurrent = () =>
+        claimIsCurrent(claim) &&
+        !producer.closed &&
+        audioProducerRef.current?.id === producer.id;
 
-        let currentProducer = audioProducerRef.current;
-        if (
-          !claimHolds(claim) ||
-          !currentProducer ||
-          currentProducer.id !== producerId ||
-          currentProducer.closed
-        ) {
-          return;
-        }
-
-        let confirmationError = firstResult.error;
-        if (firstResult.error === "toggleMute timeout") {
+      do {
+        const result = await emitToggleMute(producer.id, paused);
+        if (result.ok || !isCurrent()) return;
+        if (result.answered) {
           console.warn(
-            "[Meets] unmute ack timed out; confirming microphone state in background:",
-            firstResult.error,
+            "[Meets] The server refused the microphone state; replacing the producer:",
+            { paused, error: result.error },
           );
-          const retryResult = await emitToggleMute(producerId, false, {
-            timeoutMs: TOGGLE_MUTE_BACKGROUND_ACK_TIMEOUT_MS,
-          });
-          if (retryResult.ok) return;
-          confirmationError = retryResult.error;
-        }
-
-        currentProducer = audioProducerRef.current;
-        if (
-          !claimHolds(claim) ||
-          !currentProducer ||
-          currentProducer.id !== producerId ||
-          currentProducer.closed
-        ) {
+          closeLocalAudioProducerForReplacement(producer);
+          requestAudioProducerRecovery();
           return;
         }
-
-        console.warn(
-          "[Meets] unmute confirmation failed; refreshing microphone producer:",
-          confirmationError,
-        );
-        closeLocalAudioProducerForReplacement(currentProducer);
-        requestAudioProducerRecovery();
-      })();
+      } while (socketRef.current?.connected);
     },
     [
       audioProducerRef,
       claimDevice,
-      claimHolds,
+      claimIsCurrent,
       closeLocalAudioProducerForReplacement,
       emitToggleMute,
+      microphoneChosen,
       requestAudioProducerRecovery,
+      socketRef,
     ],
   );
 
@@ -3675,7 +3619,6 @@ export function useMeetMedia({
 
     if (!unmuting) {
       setIsMuted(true);
-      const muteClaim = claimDevice("audio");
       (localStreamRef.current?.getAudioTracks() ?? [])
         .filter((track) => track.readyState === "live")
         .forEach((track) => {
@@ -3685,7 +3628,7 @@ export function useMeetMedia({
       try {
         producer.pause();
       } catch {}
-      await confirmAudioProducerMuted(producer, muteClaim);
+      void sendMicrophoneChoice(producer);
       return;
     }
 
@@ -3778,7 +3721,7 @@ export function useMeetMedia({
           createdTrack = null;
           settleClaim(claim, true);
           setMediaError((current) => clearMediaDeviceError(current, "microphone"));
-          confirmAudioProducerUnmuted(producer.id);
+          void sendMicrophoneChoice(producer);
           return;
         }
 
@@ -3835,7 +3778,6 @@ export function useMeetMedia({
     stopLocalTrack,
     stopOwnTrack,
     buildAudioConstraints,
-    emitToggleMute,
     audioProducerRef,
     localStreamRef,
     commitLocalStream,
@@ -3843,7 +3785,7 @@ export function useMeetMedia({
     setMeetError,
     setMediaError,
     closeLocalAudioProducerForReplacement,
-    confirmAudioProducerUnmuted,
+    sendMicrophoneChoice,
     setIsMuted,
     requestAudioProducerRecovery,
     toggleMuteInFlightRef,
@@ -4093,17 +4035,13 @@ export function useMeetMedia({
           return;
         }
 
-        const pausedNow = !microphoneChosen() || microphoneUnmuteDisabledRef.current;
+        if (microphoneUnmuteDisabledRef.current) setIsMuted(true);
+        const pausedNow = !microphoneChosen();
         setNoiseCancellationTrackEnabled(audioTrack, !pausedNow);
         try {
           if (pausedNow) audioProducer.pause();
           else if (shouldStartPaused) audioProducer.resume();
         } catch {}
-        if (pausedNow && !shouldStartPaused) {
-          void confirmAudioProducerMuted(audioProducer, claimDevice("audio"));
-        } else if (!pausedNow && shouldStartPaused) {
-          confirmAudioProducerUnmuted(audioProducer.id);
-        }
 
         if (
           !installProducer(
@@ -4116,6 +4054,7 @@ export function useMeetMedia({
           removeCreatedTrackFromLocalStream();
           return;
         }
+        if (pausedNow !== shouldStartPaused) void sendMicrophoneChoice(audioProducer);
         createdTrack = null;
         setMediaError((current) => clearMediaDeviceError(current, "microphone"));
         audioProducer.on("transportclose", () => {
@@ -4187,8 +4126,7 @@ export function useMeetMedia({
     claimDevice,
     claimIsCurrent,
     settleClaim,
-    confirmAudioProducerMuted,
-    confirmAudioProducerUnmuted,
+    sendMicrophoneChoice,
   ]);
 
   useEffect(() => {
@@ -6347,6 +6285,15 @@ export function useMeetMedia({
 
     if (screenSharePublishingDisabledRef.current) return;
 
+    if (!canShareScreen()) {
+      setMeetError({
+        code: "UNKNOWN",
+        message: "This browser can’t share your screen",
+        recoverable: true,
+      });
+      return;
+    }
+
     if (activeScreenShareId) {
       setMeetError({
         code: "UNKNOWN",
@@ -6617,7 +6564,11 @@ export function useMeetMedia({
         console.info("[Meets] Screen share cancelled by user");
       } else {
         logCallError("[Meets] Error starting screen share", err);
-        setMeetError(createMeetError(err, "MEDIA_ERROR"));
+        setMeetError({
+          code: "UNKNOWN",
+          message: "Couldn’t share your screen. Try again.",
+          recoverable: true,
+        });
       }
     } finally {
       screenShareStartInFlightRef.current = false;

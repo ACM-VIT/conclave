@@ -8,6 +8,7 @@ import { READY_TO_JOIN, joinCardWords } from "../lib/join-card";
 import {
   CARD_FIELD,
   CARD_GHOST,
+  CARD_JOIN_BAR,
   CARD_JOIN_INLINE,
   CARD_LABEL,
   CARD_PREVIEW,
@@ -134,7 +135,7 @@ export function JoinCardLoading({
             )}
           </div>
         </div>
-        {isRoutedRoom ? mainButton : null}
+        {isRoutedRoom ? <div className={CARD_JOIN_BAR}>{mainButton}</div> : null}
       </WideCard>
     </CardPage>
   );

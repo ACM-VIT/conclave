@@ -88,6 +88,9 @@ export const captureUserMedia = (
   requestedIn = generation,
 ): Promise<MediaStream> => hold(requestedIn, () => navigator.mediaDevices.getUserMedia(constraints));
 
+export const canShareScreen = (): boolean =>
+  typeof navigator.mediaDevices?.getDisplayMedia === "function";
+
 export const captureDisplayMedia = (
   options?: DisplayMediaStreamOptions,
   requestedIn = generation,
