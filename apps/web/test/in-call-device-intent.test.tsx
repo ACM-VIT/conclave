@@ -2080,6 +2080,21 @@ describe("ADR 0100: a mute stays until the person unmutes", () => {
     }
   });
 
+  it("and is not sent again once an answer came, however late", async () => {
+    const rig = await join({ camera: false });
+    shortenAnswerWait();
+    world.holds.add("toggleMute");
+    await pressMicrophone(rig);
+    await until("a second request", () => pendingOf("toggleMute") === 2);
+    await act(async () => world.releaseOne(0));
+    const sent = pendingOf("toggleMute");
+    await outlastAnswerWait();
+
+    expect(pendingOf("toggleMute")).toBe(sent);
+    await releaseAll(rig);
+    expectMutedEverywhere(rig);
+  });
+
   it("and one choice is never sent by two loops at once", async () => {
     const rig = await join({ camera: false });
     await pressMicrophone(rig);
