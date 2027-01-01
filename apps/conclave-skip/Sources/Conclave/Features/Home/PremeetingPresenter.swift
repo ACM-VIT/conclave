@@ -1307,9 +1307,12 @@ final class PremeetingPresenter {
         republishHome()
     }
 
+    private func isUnderTheCall(_ target: PremeetingRouteTarget) -> Bool {
+        root.root == .call && target.intent != .promotion
+    }
+
     private func cardLeftUnderTheCall(_ target: PremeetingRouteTarget) -> EntryCard? {
-        guard root.root == .call, target.intent != .promotion, let status = lobbyStatus,
-              status.routeId == target.routeId else { return nil }
+        guard isUnderTheCall(target), let status = lobbyStatus, status.routeId == target.routeId else { return nil }
         return status.card
     }
 
@@ -1570,7 +1573,9 @@ final class PremeetingPresenter {
 
     private func refreshPresenceSnapshot() {
         guard lobbyRouteId != 0, let target = self.target(forRoute: lobbyRouteId) else { return }
-        let mode = root.lobbyMode ?? LobbyMode.editing
+        if isUnderTheCall(target) && lobbyPresence?.routeId == lobbyRouteId { return }
+        var mode = root.lobbyMode ?? LobbyMode.editing
+        if mode == .connecting && inputs.waitingFor != nil { mode = .waiting }
         let kind = LobbyPresencePolicy.kind(hasResult: presenceHasResult, count: presenceCount, intent: target.intent,
                                             mode: mode)
         publishLobbyPresence(LobbyPresenceSnapshot(routeId: lobbyRouteId, kind: kind,

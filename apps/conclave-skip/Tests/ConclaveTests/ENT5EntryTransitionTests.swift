@@ -68,10 +68,12 @@ struct ENT5EntryTransitionTests {
         let presenter = presenter()
         presenter.apply(entering())
         let joining = presenter.lobbyStatus?.card
-        #expect(joining?.button == .joining)
+        let presence = presenter.lobbyPresence
+        #expect(joining?.button == .joining && presence?.kind == .hidden)
         presenter.apply(PremeetingInputs.make(callSession: 1, phase: .inCall, roomLabel: Self.room,
                                               hasBeenAdmittedThisSession: true, currentRoomId: Self.room))
         #expect(presenter.lobbyStatus?.card == joining)
+        #expect(presenter.lobbyPresence == presence, "the line under the room name stays too")
         #expect(presenter.lobbyStatus?.mode == .editing, "the meeting is not being joined any more")
     }
 

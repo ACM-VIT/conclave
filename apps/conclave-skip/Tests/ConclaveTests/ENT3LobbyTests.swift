@@ -394,6 +394,26 @@ struct ENT3LobbyTests {
         #expect(LobbyPresencePolicy.kind(hasResult: true, count: 2, intent: .join, mode: .waiting) == .hidden)
     }
 
+    @Test func beingLetInDoesNotBringTheCountBack() async {
+        let hooks = ENT3HookRecorder()
+        hooks.answersPresenceOnDemand = true
+        defer { hooks.releasePresenceFetches() }
+        let presenter = presenter(hooks: hooks)
+        let routeId = openLinkLobby(presenter)
+        presenter.lobbyDidAppear(routeId: routeId)
+        #expect(await ent3Settle { hooks.waitingPresenceFetches == 1 })
+        hooks.answerPresence(3)
+        #expect(await ent3Settle { presenter.lobbyPresence?.count == 3 })
+        let room = presenter.path.last?.roomId ?? ""
+        for phase in [MeetingPhaseKind.waiting, .entering] {
+            presenter.apply(PremeetingInputs.make(callSession: 1, phase: phase, roomLabel: room, currentRoomId: room,
+                                                  waitingFor: WaitingFor(hostPresent: true, hostName: "Samuel")))
+            #expect(presenter.lobbyStatus?.routeId == routeId)
+            #expect(presenter.lobbyPresence?.kind == .hidden, "\(phase)")
+        }
+        presenter.setPath([])
+    }
+
     @Test func presenceStopsOnDisappearAndWhileTheAppIsInactive() async {
         let hooks = ENT3HookRecorder()
         hooks.repeatsLastAnswer = true
