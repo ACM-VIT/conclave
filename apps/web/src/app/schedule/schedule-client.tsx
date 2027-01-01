@@ -21,9 +21,15 @@ import type {
   SchedulingEventType,
   WeeklyAvailability,
 } from "@/lib/scheduling";
-import { buildMeetingPath } from "@/lib/meeting-links";
+import { buildMeetingPath } from "../../lib/meeting-links";
 import SiteFooter from "../components/SiteFooter";
 import ScheduleLoading from "./schedule-loading";
+import {
+  addressFollowsTitle,
+  addressForTitle,
+  recordAddressFollowsTitle,
+  slugify,
+} from "../lib/booking-address";
 import { readResponseError } from "../lib/utils";
 
 type Props = {
@@ -158,15 +164,6 @@ const fetchJson = async <T,>(path: string, init?: RequestInit): Promise<T> => {
   if (!response.ok) throw new Error(await readError(response));
   return response.json() as Promise<T>;
 };
-
-const slugify = (value: string): string =>
-  value
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9-]+/g, "-")
-    .replace(/-+/g, "-")
-    .replace(/^-|-$/g, "")
-    .slice(0, 80);
 
 const isCalendarConnected = (calendar: CalendarConnectionSummary | null): boolean =>
   calendar?.status === "connected";
@@ -323,7 +320,11 @@ export default function ScheduleClient({ user: _user }: Props) {
   }, []);
 
   const patchEventType = useCallback(
-    async (id: string, updates: Partial<SchedulingEventType>) => {
+    async (
+      id: string,
+      updates: Partial<SchedulingEventType>,
+      followsTitle = false,
+    ) => {
       startWork(id);
       setError(null);
       try {
@@ -331,6 +332,7 @@ export default function ScheduleClient({ user: _user }: Props) {
           `/api/scheduling/event-types/${encodeURIComponent(id)}`,
           { method: "PATCH", body: JSON.stringify(updates) },
         );
+        recordAddressFollowsTitle(data.eventType, followsTitle);
         setDashboard((current) =>
           current
             ? {
@@ -692,7 +694,9 @@ export default function ScheduleClient({ user: _user }: Props) {
               finishWork(editing.id);
             }
           }}
-          onSave={(updates) => void patchEventType(editing.id, updates)}
+          onSave={(updates, followsTitle) =>
+            void patchEventType(editing.id, updates, followsTitle)
+          }
         />
       ) : null}
     </div>
@@ -931,14 +935,16 @@ function EventEditor({
   calendarConnected: boolean;
   working: boolean;
   onClose: () => void;
-  onSave: (updates: Partial<SchedulingEventType>) => void;
+  onSave: (updates: Partial<SchedulingEventType>, followsTitle: boolean) => void;
   onDelete: () => void;
 }) {
   const [draft, setDraft] = useState(eventType);
+  const [followsTitle, setFollowsTitle] = useState(() => addressFollowsTitle(eventType));
   const [showAdvanced, setShowAdvanced] = useState(false);
 
   useEffect(() => {
     setDraft(eventType);
+    setFollowsTitle(addressFollowsTitle(eventType));
   }, [eventType]);
 
   useEffect(() => {
@@ -972,9 +978,14 @@ function EventEditor({
               <input
                 className={FIELD}
                 value={draft.title}
-                onChange={(event) =>
-                  setDraft((current) => ({ ...current, title: event.target.value }))
-                }
+                onChange={(event) => {
+                  const title = event.target.value;
+                  setDraft((current) => ({
+                    ...current,
+                    title,
+                    slug: followsTitle ? addressForTitle(title, eventType) : current.slug,
+                  }));
+                }}
               />
             </label>
             <label className="grid gap-1.5">
@@ -1047,12 +1058,13 @@ function EventEditor({
                     <input
                       className={FIELD}
                       value={draft.slug}
-                      onChange={(event) =>
+                      onChange={(event) => {
+                        setFollowsTitle(false);
                         setDraft((current) => ({
                           ...current,
                           slug: slugify(event.target.value),
-                        }))
-                      }
+                        }));
+                      }}
                     />
                   </label>
                   <div className="grid grid-cols-2 gap-3">
@@ -1099,17 +1111,20 @@ function EventEditor({
           <button
             type="button"
             onClick={() =>
-              onSave({
-                title: draft.title,
-                slug: draft.slug,
-                description: draft.description,
-                durationMinutes: draft.durationMinutes,
-                minimumNoticeMinutes: draft.minimumNoticeMinutes,
-                bookingWindowDays: draft.bookingWindowDays,
-                bufferBeforeMinutes: draft.bufferBeforeMinutes,
-                bufferAfterMinutes: draft.bufferAfterMinutes,
-                isActive: draft.isActive,
-              })
+              onSave(
+                {
+                  title: draft.title,
+                  slug: draft.slug,
+                  description: draft.description,
+                  durationMinutes: draft.durationMinutes,
+                  minimumNoticeMinutes: draft.minimumNoticeMinutes,
+                  bookingWindowDays: draft.bookingWindowDays,
+                  bufferBeforeMinutes: draft.bufferBeforeMinutes,
+                  bufferAfterMinutes: draft.bufferAfterMinutes,
+                  isActive: draft.isActive,
+                },
+                followsTitle,
+              )
             }
             disabled={working}
             className={`${PRIMARY} h-11 flex-1`}
