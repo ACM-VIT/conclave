@@ -299,24 +299,6 @@ describe("closing the editor", () => {
     expect(container.querySelector("h3")?.textContent).toBe("Product Review");
   });
 
-  it("leaves no draft behind when nothing was typed into a new one", async () => {
-    await press("New event type");
-    await press("Close");
-    await close();
-    await open();
-    expect(listedLinks()).toEqual([]);
-
-    await press("New event type");
-    await type("Title", "Product Review");
-    await press("Close");
-    await press("Discard");
-    await press("Edit");
-    await press("Close");
-    await close();
-    await open();
-    expect(listedLinks()).toEqual(["/book/amara/new-event-type"]);
-  });
-
   it("waits for a save in progress, and keeps the text when it fails", async () => {
     eventTypes = [draft("first", "Product Review", "product-review")];
     await close();

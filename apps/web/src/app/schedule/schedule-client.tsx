@@ -223,10 +223,8 @@ export default function ScheduleClient({ user: _user }: Props) {
   const [copied, setCopied] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState<Booking | null>(null);
   const [editing, setEditing] = useState<SchedulingEventType | null>(null);
-  const [newDraftId, setNewDraftId] = useState<string | null>(null);
   const showEditor = useCallback((eventType: SchedulingEventType | null) => {
     setError(null);
-    setNewDraftId(null);
     setEditing(eventType);
   }, []);
 
@@ -323,25 +321,12 @@ export default function ScheduleClient({ user: _user }: Props) {
           ? { ...current, eventTypes: [...current.eventTypes, data.eventType] }
           : current,
       );
-      setNewDraftId(data.eventType.id);
       setEditing(data.eventType);
     } catch (createError) {
       setError((createError as Error).message || "Could not create event type");
     } finally {
       finishWork("create-event");
     }
-  }, []);
-
-  const dropUntouchedDraft = useCallback((id: string) => {
-    setDashboard((current) =>
-      current
-        ? { ...current, eventTypes: current.eventTypes.filter((eventType) => eventType.id !== id) }
-        : current,
-    );
-    void fetch(`/api/scheduling/event-types/${encodeURIComponent(id)}`, {
-      method: "DELETE",
-      keepalive: true,
-    }).catch(() => undefined);
   }, []);
 
   const patchEventType = useCallback(
@@ -719,13 +704,7 @@ export default function ScheduleClient({ user: _user }: Props) {
           working={workingKeys.has(editing.id)}
           error={error}
           onEdit={() => setError(null)}
-          onClose={() => {
-            showEditor(null);
-            if (editing.id === newDraftId && editing.updatedAt === editing.createdAt) {
-              dropUntouchedDraft(editing.id);
-            }
-          }}
-          onDiscard={() => showEditor(null)}
+          onClose={() => showEditor(null)}
           onDelete={async () => {
             startWork(editing.id);
             setError(null);
@@ -1036,7 +1015,6 @@ function EventEditor({
   error,
   onEdit,
   onClose,
-  onDiscard,
   onSave,
   onDelete,
 }: {
@@ -1047,7 +1025,6 @@ function EventEditor({
   error: string | null;
   onEdit: () => void;
   onClose: () => void;
-  onDiscard: () => void;
   onSave: (updates: Partial<SchedulingEventType>, followsTitle: boolean) => void;
   onDelete: () => void;
 }) {
@@ -1296,7 +1273,7 @@ function EventEditor({
           decline="Keep editing"
           accept="Discard"
           onClose={() => setQuestion(null)}
-          onAccept={onDiscard}
+          onAccept={onClose}
         />
       ) : null}
       {question === "delete" ? (
