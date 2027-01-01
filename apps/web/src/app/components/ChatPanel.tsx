@@ -19,6 +19,7 @@ import { toRenderableReactions } from "../lib/chat-reactions";
 import {
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -56,6 +57,7 @@ import {
   isConclaveAssistantModel,
 } from "../lib/conclave-assistant";
 import { extractEmbedUrls } from "../lib/link-embeds";
+import { findPrivateRecipient, type MentionableParticipant } from "../lib/private-chat";
 import { formatDisplayName } from "../lib/utils";
 import {
   Conversation,
@@ -71,12 +73,6 @@ import { configureRoomAiForFeature, type RoomAiController } from "../hooks/useRo
 import PanelNoticeSlot from "./PanelNoticeSlot";
 import PanelHeader, { PANEL_ICON_BUTTON_CLASS } from "./PanelHeader";
 
-
-interface MentionableParticipant {
-  userId: string;
-  displayName: string;
-  mentionToken: string;
-}
 
 type MentionInputMode = "at" | "dm";
 
@@ -166,6 +162,7 @@ function ChatPanel({
   isTtsDisabled = false,
   isCallStruggling = false,
 }: ChatPanelProps) {
+  const privateLabelId = useId();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const pendingImageUrlRef = useRef<string | null>(null);
@@ -248,6 +245,11 @@ function ChatPanel({
     const length = match[1].trim().length;
     return { length, overLimit: length > TTS_MAX_TEXT_LENGTH };
   }, [chatInput]);
+
+  const privateRecipient = useMemo(
+    () => (isChatDisabled || !isDmEnabled ? null : findPrivateRecipient(chatInput, mentionableParticipants)),
+    [chatInput, isChatDisabled, isDmEnabled, mentionableParticipants],
+  );
 
   const mentionContext = useMemo<{ mode: MentionInputMode; query: string } | null>(() => {
     if (isChatDisabled || !isDmEnabled) return null;
@@ -1167,7 +1169,15 @@ function ChatPanel({
               ) : null}
             </div>
           ) : null}
-          <div className="flex items-end gap-2 rounded-2xl border border-white/10 bg-white/[0.04] py-2 pl-3 pr-2 transition-colors focus-within:border-white/20 focus-within:bg-white/[0.055]">
+          <div className="relative flex items-end gap-2 rounded-2xl border border-white/10 bg-white/[0.04] py-2 pl-3 pr-2 transition-colors focus-within:border-white/20 focus-within:bg-white/[0.055]">
+            {privateRecipient ? (
+              <p
+                id={privateLabelId}
+                className="pointer-events-none absolute -top-2 left-3 isolate max-w-[calc(100%-1.5rem)] truncate px-1 text-[11px] font-medium leading-4 text-amber-300/80 before:absolute before:inset-x-0 before:top-0 before:-z-10 before:h-2 before:bg-[#18181b]"
+              >
+                Private to {privateRecipient.displayName}
+              </p>
+            ) : null}
             <input
               ref={imageInputRef}
               type="file"
@@ -1191,10 +1201,11 @@ function ChatPanel({
             >
               <Paperclip size={17} strokeWidth={1.8} />
             </button>
-            <GifPicker disabled={isChatDisabled} showHint={!isCallStruggling && !assistantApiKeyPrompt.visible && !settingsOpen} onSelect={handleSendGif} />
+            <GifPicker disabled={isChatDisabled || privateRecipient !== null} showHint={!isCallStruggling && !assistantApiKeyPrompt.visible && !settingsOpen} onSelect={handleSendGif} />
             <textarea
               ref={textareaRef}
               value={chatInput}
+              aria-describedby={privateRecipient ? privateLabelId : undefined}
               onChange={(e) => onInputChange(e.target.value)}
               onKeyDown={handleKeyDown}
               onPaste={handlePaste}

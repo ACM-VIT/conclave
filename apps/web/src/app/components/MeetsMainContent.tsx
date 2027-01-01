@@ -111,6 +111,7 @@ import type {
 import type { EarlyConnections } from "../lib/early-connection";
 import type { SendChatImage } from "../lib/chat-image-upload";
 import type { ReactionStore } from "../lib/reaction-store";
+import { getMentionTokenForParticipant } from "../lib/private-chat";
 import {
   formatDisplayName,
   isBrowserVideoUserId,
@@ -413,19 +414,6 @@ const getLiveVideoStream = (stream: MediaStream | null): MediaStream | null => {
     return null;
   }
   return stream;
-};
-
-const normalizeMentionToken = (value: string): string =>
-  value.trim().toLowerCase().replace(/[^a-z0-9._-]/g, "");
-
-const getMentionTokenForParticipant = (
-  userId: string,
-  displayName: string,
-): string => {
-  return (
-    normalizeMentionToken(displayName) ||
-    normalizeMentionToken(userId.split("#")[0] ?? "")
-  );
 };
 
 type PipCorner = "top-left" | "top-right" | "bottom-left" | "bottom-right";
