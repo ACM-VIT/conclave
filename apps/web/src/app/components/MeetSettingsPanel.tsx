@@ -86,8 +86,6 @@ interface MeetSettingsPanelProps {
     update: MeetingUpdateRequest,
   ) => Promise<MeetingConfigSnapshot | null>;
   webinarConfig?: WebinarConfigSnapshot | null;
-  webinarLink?: string | null;
-  onSetWebinarLink?: (link: string | null) => void;
   onGetWebinarConfig?: () => Promise<WebinarConfigSnapshot | null>;
   onUpdateWebinarConfig?: (
     update: WebinarUpdateRequest,
@@ -456,16 +454,12 @@ function AttendeeCap({
 function WebinarLink({
   config,
   saves,
-  webinarLink,
-  onSetWebinarLink,
   onGetWebinarConfig,
   onUpdateWebinarConfig,
   onGenerateWebinarLink,
   onRotateWebinarLink,
 }: Pick<
   MeetSettingsPanelProps,
-  | "webinarLink"
-  | "onSetWebinarLink"
   | "onGetWebinarConfig"
   | "onUpdateWebinarConfig"
   | "onGenerateWebinarLink"
@@ -475,8 +469,7 @@ function WebinarLink({
   const [isReplacing, setIsReplacing] = useSecondPress(`${config.linkSlug}`);
   const isSaving = saves.isSaving("attendeeLink");
   const failure = saves.failureOf("attendeeLink");
-  const link =
-    config.linkSlug && webinarLink ? webinarLink.replace(/[^/]*$/, config.linkSlug) : "";
+  const link = config.link ?? "";
   const { status, copy } = useClipboardCopy(link);
   const ending = draftEnding ?? config.linkSlug ?? "";
   const isNewEnding = ending !== config.linkSlug;
@@ -499,10 +492,7 @@ function WebinarLink({
           isWorking={isSaving}
           onClick={() =>
             void saves.save("attendeeLink", () => onGenerateWebinarLink?.(), {
-              onSaved: async (response) => {
-                onSetWebinarLink?.(response.link);
-                return Boolean(await onGetWebinarConfig?.());
-              },
+              onSaved: async () => Boolean(await onGetWebinarConfig?.()),
               failure: "That didn't work. Try again.",
             })
           }
@@ -553,10 +543,7 @@ function WebinarLink({
           onConfirmingChange={setIsReplacing}
           onConfirm={() =>
             void saves.save("attendeeLink", () => onRotateWebinarLink?.(), {
-              onSaved: (response) => {
-                onSetWebinarLink?.(response.link);
-                dropSentEnding();
-              },
+              onSaved: dropSentEnding,
             })
           }
         />

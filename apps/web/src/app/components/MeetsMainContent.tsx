@@ -360,7 +360,6 @@ interface MeetsMainContentProps {
   webinarConfig?: WebinarConfigSnapshot | null;
   webinarRole?: "attendee" | "participant" | "host" | null;
   webinarSpeakerUserId?: string | null;
-  webinarLink?: string | null;
   webinar?: WebinarDetails | null;
   /** The old events' Q&A list for this connection, null until it is sent one. */
   webinarQaEntries?: WebinarQaEntry[] | null;
@@ -389,7 +388,6 @@ interface MeetsMainContentProps {
   onDemoteWebinarParticipant?: (
     userId: string,
   ) => Promise<{ ok: boolean; error?: string }>;
-  onSetWebinarLink?: (link: string | null) => void;
   onGetMeetingConfig?: () => Promise<MeetingConfigSnapshot | null>;
   onUpdateMeetingConfig?: (
     update: MeetingUpdateRequest,
@@ -644,7 +642,6 @@ export default function MeetsMainContent({
   webinarConfig,
   webinarRole,
   webinarSpeakerUserId,
-  webinarLink,
   webinar = null,
   webinarQaEntries: legacyQaEntries = null,
   webinarQaListFromThisConnection = false,
@@ -660,7 +657,6 @@ export default function MeetsMainContent({
   onSetWebinarHandRaised,
   onPromoteWebinarAttendee,
   onDemoteWebinarParticipant,
-  onSetWebinarLink,
   onGetMeetingConfig,
   onUpdateMeetingConfig,
   onGetWebinarConfig,
@@ -2157,8 +2153,6 @@ export default function MeetsMainContent({
     onClosePopout,
     webinarConfig,
     webinarRole,
-    webinarLink,
-    onSetWebinarLink,
     onGetMeetingConfig,
     onUpdateMeetingConfig,
     onGetWebinarConfig,
@@ -2909,8 +2903,6 @@ export default function MeetsMainContent({
             onGetMeetingConfig={onGetMeetingConfig}
             onUpdateMeetingConfig={onUpdateMeetingConfig}
             webinarConfig={webinarConfig}
-            webinarLink={webinarLink}
-            onSetWebinarLink={onSetWebinarLink}
             onGetWebinarConfig={onGetWebinarConfig}
             onUpdateWebinarConfig={onUpdateWebinarConfig}
             onGenerateWebinarLink={onGenerateWebinarLink}

@@ -18,8 +18,8 @@ import type { SfuState } from "./state.js";
 import {
   ensureWebinarLinkSlug,
   getOrCreateWebinarRoomConfig,
-  getWebinarBaseUrl,
   toWebinarConfigSnapshot,
+  webinarLinkOf,
 } from "./webinar.js";
 
 /**
@@ -344,12 +344,10 @@ export const getWebinarLinkResponse = (
     webinarLinks: state.webinarLinks,
     room,
   });
-  const base = getWebinarBaseUrl();
-  const path = `${base}/w/${encodeURIComponent(slug)}`;
 
   return {
     slug,
-    link: path,
+    link: webinarLinkOf(slug),
     publicAccess: options.publicAccess,
     linkVersion: options.linkVersion,
   };

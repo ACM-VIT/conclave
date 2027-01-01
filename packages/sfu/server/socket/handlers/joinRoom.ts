@@ -995,7 +995,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
 
         if (isWebinarAttendeeJoin) {
           if (!webinarConfig.enabled) {
-            respond(callback, { error: "Webinar is not enabled." });
+            await refuseWebinarNotLive(scheduledWebinarForAttendee ?? undefined);
             return;
           }
 

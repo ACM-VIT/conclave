@@ -357,15 +357,10 @@ export const unscheduledCodeOf = (webinarConfig: WebinarRoomConfig | undefined):
 export const updateWebinarRoomConfig = (
   webinarConfig: WebinarRoomConfig,
   update: WebinarUpdateRequest,
-): { changed: boolean; linkVersionBumped: boolean } => {
+): boolean => {
   let changed = false;
-  let linkVersionBumped = false;
 
   if (typeof update.enabled === "boolean" && webinarConfig.enabled !== update.enabled) {
-    if (webinarConfig.enabled && !update.enabled) {
-      webinarConfig.linkVersion += 1;
-      linkVersionBumped = true;
-    }
     webinarConfig.enabled = update.enabled;
     changed = true;
   }
@@ -407,7 +402,7 @@ export const updateWebinarRoomConfig = (
     changed = true;
   }
 
-  return { changed, linkVersionBumped };
+  return changed;
 };
 
 export const toWebinarConfigSnapshot = (
@@ -422,6 +417,7 @@ export const toWebinarConfigSnapshot = (
   requiresInviteCode: Boolean(webinarConfig.inviteCodeHash),
   inviteCodeVersion: webinarConfig.inviteCodeVersion,
   linkSlug: webinarConfig.linkSlug,
+  link: webinarConfig.linkSlug ? webinarLinkOf(webinarConfig.linkSlug) : null,
   feedMode: webinarConfig.feedMode,
   qaEnabled: webinarConfig.qaEnabled,
 });
@@ -433,3 +429,6 @@ export const getWebinarBaseUrl = (): string => {
   }
   return "https://conclave.acmvit.in";
 };
+
+export const webinarLinkOf = (slug: string): string =>
+  `${getWebinarBaseUrl()}/w/${encodeURIComponent(slug)}`;

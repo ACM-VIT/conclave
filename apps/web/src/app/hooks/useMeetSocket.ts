@@ -8045,6 +8045,7 @@ export function useMeetSocket({
                   previous?.requiresInviteCode ??
                   false,
                 linkSlug: previous?.linkSlug ?? null,
+                link: previous?.link ?? null,
                 feedMode: previous?.feedMode ?? "active-speaker",
                 qaEnabled:
                   response.webinarQaEnabled ?? previous?.qaEnabled ?? true,
@@ -8136,6 +8137,7 @@ export function useMeetSocket({
                   previous?.requiresInviteCode ??
                   false,
                 linkSlug: previous?.linkSlug ?? null,
+                link: previous?.link ?? null,
                 feedMode: previous?.feedMode ?? "active-speaker",
                 qaEnabled:
                   response.webinarQaEnabled ?? previous?.qaEnabled ?? true,
@@ -10047,6 +10049,7 @@ export function useMeetSocket({
                   requiresInviteCode: previous?.requiresInviteCode ?? false,
                   inviteCodeVersion: previous?.inviteCodeVersion,
                   linkSlug: previous?.linkSlug ?? null,
+                  link: previous?.link ?? null,
                   feedMode: previous?.feedMode ?? "active-speaker",
                   qaEnabled: previous?.qaEnabled ?? true,
                 }));

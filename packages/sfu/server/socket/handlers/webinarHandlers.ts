@@ -211,14 +211,7 @@ export const registerWebinarHandlers = (context: ConnectionContext): void => {
           state.webinarConfigs,
           room.channelId,
         );
-        const {
-          changed: baseChanged,
-          linkVersionBumped,
-        } = updateWebinarRoomConfig(
-          webinarConfig,
-          update,
-        );
-        let changed = baseChanged;
+        let changed = updateWebinarRoomConfig(webinarConfig, update);
 
         if (
           !disablingWebinar &&
@@ -245,18 +238,6 @@ export const registerWebinarHandlers = (context: ConnectionContext): void => {
             if (slugChanged) {
               webinarConfig.linkVersion += 1;
             }
-          }
-        }
-
-        if (disablingWebinar) {
-          const cleared = clearWebinarLinkSlug({
-            webinarConfig,
-            webinarLinks: state.webinarLinks,
-            roomChannelId: room.channelId,
-          });
-          changed = changed || cleared;
-          if (cleared && !linkVersionBumped) {
-            webinarConfig.linkVersion += 1;
           }
         }
 

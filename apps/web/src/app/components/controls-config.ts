@@ -151,8 +151,6 @@ export interface ControlsBarProps {
   onClosePopout?: () => void;
   webinarConfig?: WebinarConfigSnapshot | null;
   webinarRole?: "attendee" | "participant" | "host" | null;
-  webinarLink?: string | null;
-  onSetWebinarLink?: (link: string | null) => void;
   onGetMeetingConfig?: () => Promise<MeetingConfigSnapshot | null>;
   onUpdateMeetingConfig?: (
     update: MeetingUpdateRequest,

@@ -270,6 +270,7 @@ export interface WebinarConfigSnapshot {
   requiresInviteCode: boolean;
   inviteCodeVersion: string;
   linkSlug: string | null;
+  link: string | null;
   feedMode: WebinarFeedMode;
   qaEnabled: boolean;
 }

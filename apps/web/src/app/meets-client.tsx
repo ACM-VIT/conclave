@@ -676,8 +676,6 @@ export default function MeetsClient({
     setWebinarConfig,
     webinarRole,
     setWebinarRole,
-    webinarLink,
-    setWebinarLink,
     webinarSpeakerUserId,
     setWebinarSpeakerUserId,
     webinarQaEntries,
@@ -3636,7 +3634,6 @@ export default function MeetsClient({
         webinarConfig={webinarConfig}
         webinarRole={webinarRole}
         webinarSpeakerUserId={webinarSpeakerUserId}
-        webinarLink={webinarLink}
         webinar={webinar}
         webinarQaEntries={webinarQaEntries}
         webinarQaListFromThisConnection={webinarQaListFromThisConnection}
@@ -3664,7 +3661,6 @@ export default function MeetsClient({
         onDemoteWebinarParticipant={
           canModerateMeeting ? socket.demoteWebinarParticipant : undefined
         }
-        onSetWebinarLink={setWebinarLink}
         onGetMeetingConfig={
           canModerateMeeting ? socket.getMeetingConfig : undefined
         }
