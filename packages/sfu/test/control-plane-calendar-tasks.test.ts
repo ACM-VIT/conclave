@@ -248,6 +248,23 @@ describe("public booking confirmation", () => {
     expect(email?.sent.slice(2).map(({ type }) => type)).toEqual(["booking-cancellation"]);
   });
 
+  it("mails the guest once when the host starts and cancels again while the mail is on its way", async () => {
+    const { call, username, state } = await sfuWithClock();
+    const booked = await bookIntro(call, username);
+    const { id } = booked.body.booking as { id: string };
+    gates.parking.add("email");
+    expect((await call("POST", `/scheduled-meetings/${id}/cancel`)).status).toBe(200);
+    const firstDrain = drainAccountCleanup(state);
+    await vi.waitFor(() => expect(gates.parked.map((entry) => entry.kind)).toEqual(["email"]));
+    for (const step of ["start", "cancel"]) {
+      expect((await call("POST", `/scheduled-meetings/${id}/${step}`)).status).toBe(200);
+    }
+    gates.drain();
+    await firstDrain;
+    await drainAccountCleanup(state);
+    expect(email?.sent.slice(2).map(({ type }) => type)).toEqual(["booking-cancellation"]);
+  });
+
   it.each([0, 1])("rejects a cancellation while email is in flight with %i result write conflicts", async (conflicts) => {
     const { call, username, seams, state } = await sfuWithClock();
     gates.parking.add("email");

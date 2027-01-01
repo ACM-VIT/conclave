@@ -142,9 +142,11 @@ export const cancelMeeting =
     const cancelled = updateMeeting(id, { status: "cancelled" }, access)(tx);
     if (!cancelled.ok || !before || !options.mailGuest) return cancelled;
     const guest = before.source === "booking_link" && isActiveMeeting(before) ? before.attendeeEmail : null;
-    if (guest && guest.toLowerCase() !== before.hostEmail.toLowerCase()) {
+    const taskId = `cancellation:${id}`;
+    const isBeingSent = Boolean(tx.get("deletionTask", taskId)?.value.lease);
+    if (guest && guest.toLowerCase() !== before.hostEmail.toLowerCase() && !isBeingSent) {
       tx.put("deletionTask", {
-        id: `cancellation:${id}`,
+        id: taskId,
         action: {
           kind: "cancellation",
           meetingId: id,
