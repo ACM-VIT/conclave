@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.sp
 
 private const val LOBBY_SCROLLED_ACTION_FONT_SCALE = 1.5f
 private const val LOBBY_CARD_LINE_MINIMUM = 0.55f
+private const val LOBBY_DETAIL_LINES = 2
 
 @Composable
 internal fun LobbyScreen(premeeting: PremeetingPresenter, key: PremeetingKey.LobbyKey, onBack: () -> Unit) {
@@ -277,8 +278,11 @@ internal fun LobbyHeading(premeeting: PremeetingPresenter, key: PremeetingKey.Lo
         LobbyCardLine(
             text = LobbyCardCopy.detail(context, card, place),
             others = LobbyCardCopy.fixedDetails(context) + place,
-            style = MaterialTheme.typography.bodyLarge.copy(letterSpacing = 0.sp, color = MaterialTheme.colorScheme.onSurfaceVariant),
+            style = MaterialTheme.typography.bodyLarge.copy(letterSpacing = 0.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                .let { if (stacked) it else it.copy(lineHeight = 20.sp) },
             wraps = stacked,
+            lines = if (card.detail == EntryCardDetail.serverText) LOBBY_DETAIL_LINES else 1,
+            reservedLines = LOBBY_DETAIL_LINES,
             textModifier = Modifier.testTag("lobby.detail"),
         )
         if (isGuest && stacked) signIn()
@@ -288,12 +292,16 @@ internal fun LobbyHeading(premeeting: PremeetingPresenter, key: PremeetingKey.Lo
 @Composable
 internal fun LobbyCardLine(
     text: String, others: List<String>, style: TextStyle, wraps: Boolean, modifier: Modifier = Modifier, textModifier: Modifier = Modifier,
+    lines: Int = 1, reservedLines: Int = 1,
 ) {
-    ReservedHeight(others = if (wraps) others else listOf(" "), style = style, modifier = modifier, grows = wraps) {
+    ReservedHeight(
+        others = if (wraps) others else listOf("\n".repeat(reservedLines - 1)), style = style, modifier = modifier,
+        contentAlignment = Alignment.TopStart, grows = wraps,
+    ) {
         if (wraps) {
             Text(text, style = style, modifier = textModifier)
         } else {
-            Text(text, style = style, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+            Text(text, style = style, maxLines = lines, softWrap = lines > 1, overflow = TextOverflow.Ellipsis,
                 autoSize = TextAutoSize.StepBased(minFontSize = style.fontSize * LOBBY_CARD_LINE_MINIMUM, maxFontSize = style.fontSize),
                 modifier = textModifier)
         }

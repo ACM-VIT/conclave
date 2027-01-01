@@ -11,8 +11,10 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -76,6 +78,31 @@ class EntryCardBridgeTests {
         }
     }
 
+    @Test fun whatTheServerSaysIsReadInFullAndMovesNothingAtNormalTextSizes() {
+        for (fontScale in listOf(1f, 1.3f, 2f)) {
+            val ready = layout(PremeetingFixtureState.lobby, fontScale)
+            var words: TextLayoutResult? = null
+            var place = Rect.Zero
+            val told = layout(PremeetingFixtureState.failedServerText, fontScale, before = { it.apply(told(longServerText)) }) { stage ->
+                val results = mutableListOf<TextLayoutResult>()
+                place = stage.tagged("lobby.detail").boundsInRoot
+                stage.tagged("lobby.detail").config.getOrNull(SemanticsActions.GetTextLayoutResult)!!.action!!.invoke(results)
+                words = results.single()
+            }
+            val shown = words!!
+            assertEquals(longServerText.trimEnd('.'), shown.layoutInput.text.text)
+            assertTrue("cut off at $fontScale", !shown.hasVisualOverflow && !shown.isLineEllipsized(shown.lineCount - 1))
+            assertTrue("outside its place at $fontScale", place.height > 0f && place.bottom <= told.heading.bottom)
+            if (fontScale < 2f) {
+                assertEquals("$fontScale", 2, shown.lineCount)
+                assertEquals("$fontScale", ready, told)
+            } else {
+                assertTrue(shown.lineCount > 2 && told.heading.height > ready.heading.height)
+                assertEquals("the button keeps clear of the words", told.heading.bottom, told.button.top)
+            }
+        }
+    }
+
     @Test fun aChangeOfStateIsSpokenAndTheButtonDoesWhatItSays() {
         val presenter = PremeetingPresenter()
         presenter.nowMillis = { 1793102400000.0 }
@@ -111,6 +138,11 @@ class EntryCardBridgeTests {
     }
 
     private data class Frame(val heading: Rect, val rows: Rect, val button: Rect)
+
+    private val longServerText = "This webinar is full. Ask the organiser to raise the limit, then try again."
+
+    private fun told(text: String) = PremeetingInputs.make(callSession = 1, phase = MeetingPhaseKind.outcome, outcomeId = 9,
+        outcomeKind = MeetingTerminalOutcomeKind.joinFailed, outcomeServerText = text, roomLabel = "rose", currentRoomId = "rose")
 
     private val lobbyStates = listOf(
         PremeetingFixtureState.lobby, PremeetingFixtureState.lobbyNameMissing, PremeetingFixtureState.lobbyOffline,

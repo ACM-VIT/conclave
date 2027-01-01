@@ -13,7 +13,7 @@ ADR 0094 did this on the web. The phones differ in three ways. Two user interfac
 
 **One value says what the card shows.** `EntryCardPolicy` turns the entry state into an `EntryCard`: a title, a line, a button, what sits at the top left, and whether Sign in is offered. Both user interfaces draw that value and decide nothing themselves. Screen readers hear a change through `EntryCardPolicy.announcement`, once, and only when the words are new.
 
-**The height is kept by the words that are not shown.** The button reserves room for every label its page can have (`EntryCardButton.possible`). At normal text sizes the title and the line are one line each and shrink a little before they are cut off. At the largest text sizes they wrap, and the tallest fixed text of any state reserves the room.
+**The height is kept by the words that are not shown.** The button reserves room for every label its page can have (`EntryCardButton.possible`). At normal text sizes the title and the line are one line each and shrink a little before they are cut off. A sentence the server wrote is the exception. Its length is unknown, so it gets two lines, and every state keeps the second line free. At the largest text sizes the words wrap, and the tallest fixed text of any state reserves the room. A longer sentence from the server, or a long name, then makes the card taller, because cutting it off would be worse than moving.
 
 **Only a name.** The server says who can let someone in (ADR 0094 made it send that for the web). The app runs the name through `NativeDisplayNameNormalizer.publicName`, which turns an email address into no name, and the card then says "Someone in the call can let you in".
 

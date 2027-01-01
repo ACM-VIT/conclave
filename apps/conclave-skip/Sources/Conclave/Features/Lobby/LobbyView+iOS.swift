@@ -185,6 +185,8 @@ private struct LobbyHeading: View {
     let premeeting: PremeetingPresenter
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
+    private static let detailLines = 2
+
     private var isGuest: Bool {
         guard premeeting.lobbyStatus?.intent != .promotion, let identity = premeeting.lobbyIdentity else { return false }
         return !identity.isSignedIn
@@ -208,8 +210,9 @@ private struct LobbyHeading: View {
                     }
                 }
                 LobbyCardLine(text: LobbyCardCopy.detail(card, place: place),
-                              others: [place] + EntryCardDetail.allCases.filter(\.hasFixedWords).map { LobbyCardCopy.detail($0) }) {
-                    $0.font(.callout).foregroundStyle(HostingTheme.secondaryText)
+                              others: [place] + EntryCardDetail.allCases.filter(\.hasFixedWords).map { LobbyCardCopy.detail($0) },
+                              lines: card.detail == .serverText ? Self.detailLines : 1, reservedLines: Self.detailLines) {
+                    $0.font(stacked ? .callout : .callout.leading(.tight)).foregroundStyle(HostingTheme.secondaryText)
                 }
                 .accessibilityIdentifier("lobby.subtitle")
                 if isGuest && stacked {
@@ -231,14 +234,21 @@ private struct LobbyHeading: View {
 private struct LobbyCardLine<Styled: View>: View {
     let text: String
     let others: [String]
+    var lines = 1
+    var reservedLines = 1
     let style: (Text) -> Styled
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var wraps: Bool { dynamicTypeSize.isAccessibilitySize }
 
+    private var measured: [String] {
+        guard wraps else { return [String(repeating: "\n", count: reservedLines - 1) + " "] }
+        return others.contains(text) ? others : others + [text]
+    }
+
     var body: some View {
         ZStack(alignment: .topLeading) {
-            ForEach(wraps ? others : [" "], id: \.self) { other in
+            ForEach(measured, id: \.self) { other in
                 style(Text(other))
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -248,7 +258,7 @@ private struct LobbyCardLine<Styled: View>: View {
         .accessibilityHidden(true)
         .overlay(alignment: .topLeading) {
             style(Text(text))
-                .lineLimit(wraps ? nil : 1)
+                .lineLimit(wraps ? nil : lines)
                 .minimumScaleFactor(0.75)
         }
     }
