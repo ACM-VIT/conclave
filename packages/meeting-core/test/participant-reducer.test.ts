@@ -155,6 +155,8 @@ describe("participantReducer: somebody who came back in another tab", () => {
     const late = participantReducer(three, { type: "ADD_PARTICIPANT", userId: "b#2" });
     expect([...participantReducer(late, { type: "REPLACE_PARTICIPANT", userId: "b#1", replacedBy: "b#2" }).keys()])
       .toEqual(["a#1", "c#1", "b#2"]);
+    expect(participantReducer(late, { type: "REPLACE_PARTICIPANT", userId: "b#1", replacedBy: "b#2" }).get("b#2")?.replaces)
+      .toBe("b#1");
   });
 });
 

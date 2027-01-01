@@ -270,6 +270,7 @@ export interface Participant {
   isVideoAdaptivelyPaused: boolean;
   isHandRaised: boolean;
   isLeaving?: boolean;
+  replaces?: string;
   connectionStatus?: ParticipantConnectionStatus;
 }
 

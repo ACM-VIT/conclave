@@ -118,16 +118,17 @@ export function participantReducer(
       return next;
     }
     case "REPLACE_PARTICIPANT": {
+      if (!state.has(action.userId)) return state;
+      const seated = state.get(action.replacedBy);
+      const successor: Participant = {
+        ...(seated ?? createParticipantWithoutMedia(action.replacedBy)),
+        replaces: action.userId,
+      };
+      const standsAt = seated ? action.replacedBy : action.userId;
       const next = new Map<string, Participant>();
       for (const [userId, participant] of state) {
-        if (userId !== action.userId) {
-          next.set(userId, participant);
-        } else if (!state.has(action.replacedBy)) {
-          next.set(
-            action.replacedBy,
-            createParticipantWithoutMedia(action.replacedBy),
-          );
-        }
+        if (userId === standsAt) next.set(successor.userId, successor);
+        else if (userId !== action.userId) next.set(userId, participant);
       }
       return next;
     }

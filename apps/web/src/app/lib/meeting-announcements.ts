@@ -5,7 +5,7 @@ export type MeetingAnnouncement =
   | { kind: "joined" | "left" | "raisedHand"; name: string }
   | { kind: "chat"; name: string; phrase: string; isPrivate: boolean };
 
-export type RoomRoster = Map<string, { name: string; handRaised: boolean }>;
+export type RoomRoster = Map<string, { name: string; handRaised: boolean; replaces?: string }>;
 
 export const QUIET_JOIN_LEAVE_AT = 30;
 const MAX_CHAT_TEXT = 140;
@@ -23,6 +23,7 @@ export function rosterOf(
     roster.set(participant.userId, {
       name: nameOf(participant.userId),
       handRaised: participant.isHandRaised,
+      replaces: participant.replaces,
     });
   }
   return roster;
@@ -43,11 +44,9 @@ export function diffRoster(
     }
   }
   if (!quiet) {
-    const joined = new Set(
-      events.filter(({ kind }) => kind === "joined").map(({ name }) => name),
-    );
+    const replaced = new Set([...next.values()].map(({ replaces }) => replaces));
     for (const [userId, person] of previous) {
-      if (!next.has(userId) && !joined.has(person.name)) {
+      if (!next.has(userId) && !replaced.has(userId)) {
         events.push({ kind: "left", name: person.name });
       }
     }

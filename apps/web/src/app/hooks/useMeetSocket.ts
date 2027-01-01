@@ -9079,7 +9079,7 @@ export function useMeetSocket({
                   setDisplayNames((prev) => {
                     const next = new Map(prev);
                     const name = prev.get(leftUserId);
-                    if (name) next.set(replacedBy, name);
+                    if (name && !next.has(replacedBy)) next.set(replacedBy, name);
                     next.delete(leftUserId);
                     return next;
                   });

@@ -115,9 +115,18 @@ it("says someone who came back in another tab joined, not that they left", async
   await show([person("Ann#tab-1")]);
   await wait(3500);
 
-  await show([person("Ann#tab-2")]);
+  await show([{ ...person("Ann#tab-2"), replaces: "Ann#tab-1" }]);
   await wait(1300);
   expect(announced()).toBe("Ann joined");
+});
+
+it("says that somebody left while a namesake joined", async () => {
+  await show([person("Alex#one")]);
+  await wait(3500);
+
+  await show([person("Alex#two")]);
+  await wait(1300);
+  expect(announced()).toBe("Alex joined. Alex left");
 });
 
 it("folds a burst of joins into one sentence", async () => {
