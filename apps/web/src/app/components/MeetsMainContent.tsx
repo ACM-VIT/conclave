@@ -439,8 +439,6 @@ const clamp = (value: number, min: number, max: number) =>
 const WEBINAR_SPEAKER_PROMOTE_DELAY_MS = 450;
 const WEBINAR_SPEAKER_MIN_SWITCH_INTERVAL_MS = 1800;
 const DOCKED_PANEL_WIDTH = 360;
-// The shared Q&A panel, `sm:w-[360px]` in QaPanel, which attendees use too.
-const WEBINAR_QA_PANEL_WIDTH = 360;
 // The meeting area's bottom padding (p-4) plus a gap above the controls bar.
 const NOTICE_CONTROLS_CLEARANCE_PX = 24;
 const BROWSER_ERROR_TITLES: Record<BrowserCommand, string> = {
@@ -911,6 +909,7 @@ export default function MeetsMainContent({
     ).length;
   }, [isWebinarQaOpen, webinarQaEntries, webinarQaSeenAt]);
   const handleToggleWebinarQa = useCallback(() => {
+    setActivityPanel(null);
     setIsWebinarQaOpen((previous) => !previous);
   }, []);
   const handleToggleWebinarHand = useCallback(() => {
@@ -1595,6 +1594,7 @@ export default function MeetsMainContent({
       const opening = activityPanel !== panel;
       if (opening) {
         if (isChatOpenRef.current) toggleChat();
+        setIsWebinarQaOpen(false);
         setIsParticipantsOpen(false);
         setIsHostControlsOpen(false);
         setIsVideoEffectsOpen(false);
@@ -1628,7 +1628,6 @@ export default function MeetsMainContent({
   );
   const polls = useMeetingPolls({
     hold: reconnectHold,
-    isWebinarAttendee,
     onPollStarted: handlePollStarted,
   });
   const authorityRuntime = useAuthorityRuntime();
@@ -1636,8 +1635,8 @@ export default function MeetsMainContent({
   const isPollsOpen = activityPanel === "polls" && isPollsAvailable;
   const awaitsVote = (poll: (typeof polls.polls)[number]) =>
     poll.status === "open" && poll.myVote.length === 0;
-  const hasPollAwaitingVote =
-    !isAdmin && polls.canVote && polls.polls.some(awaitsVote);
+  const pollsToAnswer = polls.canVote ? polls.polls.filter(awaitsVote).length : 0;
+  const hasPollAwaitingVote = !isAdmin && pollsToAnswer > 0;
   const startedPollStillOpen =
     startedPoll !== null &&
     polls.canVote &&
@@ -1959,14 +1958,14 @@ export default function MeetsMainContent({
       ? (isSecondaryPanelOpen ? DOCKED_PANEL_WIDTH : 0) +
         (isGameDockPresent ? gameDockWidth : 0)
       : 0;
-  const webinarQaReserve =
-    isWebinarAttendee && isWebinarQaOpen && canReserveDockedPanel
-      ? WEBINAR_QA_PANEL_WIDTH
-      : 0;
+  const isWebinarPanelOpen =
+    isWebinarAttendee && (isWebinarQaOpen || isPollsOpen);
+  const webinarPanelReserve =
+    isWebinarPanelOpen && canReserveDockedPanel ? DOCKED_PANEL_WIDTH : 0;
   const isFullScreenPanelOpen =
     isJoined &&
     !canReserveDockedPanel &&
-    (isWebinarAttendee ? isWebinarQaOpen : isSecondaryPanelOpen || isGameDockPresent);
+    (isWebinarAttendee ? isWebinarPanelOpen : isSecondaryPanelOpen || isGameDockPresent);
   const controlsDockRef = useRef<HTMLDivElement>(null);
   const controlsDockSize = useElementSize(
     controlsDockRef,
@@ -2024,7 +2023,7 @@ export default function MeetsMainContent({
           onDismiss: onClearBrowserError,
         }
       : null,
-    startedPollStillOpen && !isPollsOpen && startedPoll
+    startedPollStillOpen && !isPollsOpen && !isWebinarAttendee && startedPoll
       ? {
           id: `poll-${startedPoll.id}`,
           label: "Poll",
@@ -2160,6 +2159,22 @@ export default function MeetsMainContent({
     onGenerateWebinarLink,
     onRotateWebinarLink,
   };
+  const pollsPanel = isPollsOpen ? (
+    <PollsPanel
+      polls={polls.polls}
+      isHost={polls.canManage}
+      canVote={polls.canVote}
+      voteNeedsIdentity={polls.voteNeedsIdentity}
+      onClose={handleTogglePolls}
+      onCreate={polls.createPoll}
+      onVote={polls.vote}
+      onEnd={polls.endPoll}
+      onShare={polls.shareResults}
+      onExport={polls.exportCsv}
+      waiting={polls.waiting}
+      connection={polls.connection}
+    />
+  ) : null;
   return (
     <div
       data-reconnecting={isRecoveringMeeting || undefined}
@@ -2183,7 +2198,7 @@ export default function MeetsMainContent({
       ) : null}
       {isJoined ? (
         <InCallNoticeSlot
-          rightInset={isWebinarAttendee ? webinarQaReserve : dockedPanelReserve}
+          rightInset={isWebinarAttendee ? webinarPanelReserve : dockedPanelReserve}
           bottomInset={
             controlsDockSize
               ? controlsDockSize.height + NOTICE_CONTROLS_CLEARANCE_PX
@@ -2432,7 +2447,7 @@ export default function MeetsMainContent({
         <div
           ref={webinarViewRef}
           className="webinar-view relative flex min-h-0 flex-1 flex-col overflow-hidden bg-[#18181b]"
-          style={{ marginRight: webinarQaReserve }}
+          style={{ marginRight: webinarPanelReserve }}
         >
           <div
             className="pointer-events-none h-0 w-0 overflow-hidden"
@@ -2512,6 +2527,9 @@ export default function MeetsMainContent({
             isQaOpen={isWebinarQaOpen}
             unseenQaCount={unseenWebinarQaCount}
             onToggleQa={handleToggleWebinarQa}
+            isPollsOpen={isPollsOpen}
+            pollsToAnswer={pollsToAnswer}
+            onTogglePolls={isPollsAvailable ? handleTogglePolls : undefined}
             isHandRaised={isWebinarHandRaised}
             onToggleHand={
               onSetWebinarHandRaised ? handleToggleWebinarHand : undefined
@@ -2536,6 +2554,8 @@ export default function MeetsMainContent({
               connection={meetingQa.connection}
             />
           ) : null}
+
+          {pollsPanel}
 
           {webinarStageInvite &&
           onAcceptWebinarStageInvite &&
@@ -2805,22 +2825,7 @@ export default function MeetsMainContent({
         </MeetingPanelBoundary>
       )}
 
-      {isJoined && isPollsOpen && (
-        <PollsPanel
-          polls={polls.polls}
-          isHost={polls.canManage}
-          canVote={polls.canVote}
-          voteNeedsIdentity={polls.voteNeedsIdentity}
-          onClose={handleTogglePolls}
-          onCreate={polls.createPoll}
-          onVote={polls.vote}
-          onEnd={polls.endPoll}
-          onShare={polls.shareResults}
-          onExport={polls.exportCsv}
-          waiting={polls.waiting}
-          connection={polls.connection}
-        />
-      )}
+      {isJoined && !isWebinarAttendee ? pollsPanel : null}
 
       {isJoined && isMeetingQaOpen && (
         <QaPanel

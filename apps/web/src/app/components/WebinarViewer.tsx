@@ -7,6 +7,7 @@ import {
   type RefObject,
 } from "react";
 import {
+  ChartBar,
   Hand,
   Maximize2,
   Minimize2,
@@ -45,6 +46,9 @@ function WebinarViewerBar({
   isQaOpen,
   unseenQaCount,
   onToggleQa,
+  isPollsOpen,
+  pollsToAnswer,
+  onTogglePolls,
   isHandRaised,
   onToggleHand,
   viewRef,
@@ -57,6 +61,9 @@ function WebinarViewerBar({
   isQaOpen: boolean;
   unseenQaCount: number;
   onToggleQa?: () => void;
+  isPollsOpen: boolean;
+  pollsToAnswer: number;
+  onTogglePolls?: () => void;
   isHandRaised: boolean;
   onToggleHand?: () => void;
   viewRef: RefObject<HTMLDivElement | null>;
@@ -119,7 +126,7 @@ function WebinarViewerBar({
     change?.catch(() => undefined);
   }, [viewRef]);
 
-  const isHidden = isFullscreen && isIdle && hasLiveStage && !isQaOpen;
+  const isHidden = isFullscreen && isIdle && hasLiveStage && !isQaOpen && !isPollsOpen;
   const handLabel = isHandRaised ? "Lower hand" : "Raise hand";
   const fullscreenLabel = isFullscreen ? "Exit full screen" : "Full screen";
 
@@ -167,6 +174,19 @@ function WebinarViewerBar({
                 pressed={isQaOpen}
                 badge={isQaOpen ? 0 : unseenQaCount}
                 onClick={onToggleQa}
+              />
+            </HotkeyTooltip>
+          ) : null}
+          {onTogglePolls ? (
+            <HotkeyTooltip label="Polls" showWithoutHotkey>
+              <ControlButton
+                icon={ChartBar}
+                iconSize={20}
+                label="Polls"
+                variant={isPollsOpen ? "active" : "default"}
+                pressed={isPollsOpen}
+                badge={isPollsOpen ? 0 : pollsToAnswer}
+                onClick={onTogglePolls}
               />
             </HotkeyTooltip>
           ) : null}

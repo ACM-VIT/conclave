@@ -75,9 +75,10 @@ export const pollsAuthority = defineAuthority({
     order: actionOrderTable(),
   },
   timers: {},
-  // Meeting polls are for the people in the meeting. Webinar attendees never
-  // see them.
-  canView: ({ role }) => role === "moderator" || role === "member",
+  canView: ({ role }, room) =>
+    role === "moderator" ||
+    role === "member" ||
+    (role === "attendee" && room.mode === "webinar"),
   actions: {
     create: {
       roles: ["moderator"],
@@ -113,7 +114,7 @@ export const pollsAuthority = defineAuthority({
       },
     },
     vote: {
-      roles: ["moderator", "member"],
+      roles: ["moderator", "member", "attendee"],
       // Each person votes once per poll, so a small budget is plenty.
       rate: { burst: 10, perSecond: 2 },
       run(ctx, tx, input) {
