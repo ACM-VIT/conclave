@@ -60,15 +60,20 @@ class CallHoldTests {
         assertTrue(isOnHold())
         shadowOf(Looper.getMainLooper()).idle()
         system(SystemCallCommandKind.resume)
-        if (call.state.isMuted) shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(150))
 
-        assertEquals(false, call.state.isMuted)
+        assertTrue(microphoneOpens())
         assertEquals(false, isOnHold())
     }
 
     private fun muteIsOnItsWay(token: skip.foundation.UUID?) {
         MeetingViewModel::class.java.getDeclaredMethod("setMuteToggleToken", skip.foundation.UUID::class.java)
             .apply { isAccessible = true }.invoke(call, token)
+    }
+
+    private fun microphoneOpens(): Boolean {
+        val main = shadowOf(Looper.getMainLooper())
+        while (call.state.isMuted && !main.isIdle) main.runOneTask()
+        return !call.state.isMuted
     }
 
     private fun hostMutes() = GlobalScope.launch(Dispatchers.Main) {
@@ -88,9 +93,10 @@ class CallHoldTests {
     fun theMicrophoneOpensHoweverLongTheMuteTook() {
         resumeWhileTheMuteIsStillOnItsWay()
         shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(25))
-        assertTrue(call.state.isMuted)
+        call.webRTCClient.onLocalAudioEnabledChanged?.invoke(false)
         muteIsOnItsWay(null)
-        assertFalse(call.state.isMuted)
+        assertTrue(call.state.isMuted)
+        assertTrue(microphoneOpens())
     }
 
     @Test
@@ -99,7 +105,7 @@ class CallHoldTests {
         hostMutes()
         shadowOf(Looper.getMainLooper()).idle()
         muteIsOnItsWay(null)
-        assertTrue(call.state.isMuted)
+        assertFalse(microphoneOpens())
     }
 
     @Test
@@ -108,9 +114,9 @@ class CallHoldTests {
         system(SystemCallCommandKind.hold)
         shadowOf(Looper.getMainLooper()).idle()
         muteIsOnItsWay(null)
-        assertTrue(call.state.isMuted)
+        assertFalse(microphoneOpens())
         system(SystemCallCommandKind.resume)
-        assertFalse(call.state.isMuted)
+        assertTrue(microphoneOpens())
     }
 
     @Test

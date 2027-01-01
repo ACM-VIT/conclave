@@ -10100,9 +10100,12 @@ final class MeetingViewModel {
     #if SKIP
 
     private func unmuteAfterHold() {
-        guard unmutesAfterHold, !isCameraSuspendedForHold, !isMuteToggleInFlight else { return }
-        unmutesAfterHold = false
-        if state.isMuted { shell.toggleMicrophone() }
+        guard unmutesAfterHold else { return }
+        Task { @MainActor [weak self] in
+            guard let self, self.unmutesAfterHold, !self.isCameraSuspendedForHold, !self.isMuteToggleInFlight else { return }
+            self.unmutesAfterHold = false
+            if self.state.isMuted { self.shell.toggleMicrophone() }
+        }
     }
     #endif
 
