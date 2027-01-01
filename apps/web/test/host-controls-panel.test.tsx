@@ -153,10 +153,9 @@ describe("the webinar page", () => {
     const onUpdateWebinarConfig = vi.fn().mockResolvedValue(WEBINAR);
     await show({ onUpdateWebinarConfig });
     await press(/^Webinar/);
-    for (const name of ["Webinar mode", "Public access", "Stop new attendees", "Attendee Q&A"]) await press(name);
+    for (const name of ["Webinar mode", "Stop new attendees", "Attendee Q&A"]) await press(name);
     expect(onUpdateWebinarConfig.mock.calls).toEqual([
       [{ enabled: false }],
-      [{ publicAccess: true }],
       [{ locked: true }],
       [{ qaEnabled: false }],
     ]);
@@ -351,7 +350,7 @@ describe("a slow save", () => {
   const LINKED = { ...WEBINAR, linkSlug: "tea-talk", link: LINK };
   const NEW_LINK = { slug: "new", link: "https://conclave.test/w/new", publicAccess: false, linkVersion: 2 };
 
-  it.each(["Webinar mode", "Public access", "Stop new attendees", "Attendee Q&A"])(
+  it.each(["Webinar mode", "Stop new attendees", "Attendee Q&A"])(
     "blocks %s and nothing else until it has an answer",
     async (name) => {
       const { request, answer } = held();
@@ -360,7 +359,7 @@ describe("a slow save", () => {
       await press(name);
       await press(name);
       expect(request).toHaveBeenCalledOnce();
-      expect(["Webinar mode", "Public access", "Stop new attendees", "Attendee Q&A"].filter(isBlocked)).toEqual([name]);
+      expect(["Webinar mode", "Stop new attendees", "Attendee Q&A"].filter(isBlocked)).toEqual([name]);
       await press("Back to host controls");
       await press(/^Webinar/);
       await press(name);
@@ -387,10 +386,10 @@ describe("a slow save", () => {
     const onUpdateWebinarConfig = vi.fn().mockResolvedValueOnce(null).mockResolvedValue(WEBINAR);
     await show({ onUpdateWebinarConfig });
     await press(/^Webinar/);
-    await press("Public access");
+    await press("Stop new attendees");
     await press("Attendee Q&A");
     expect(alertText()).toBe("That didn't save. Try again.");
-    await press("Public access");
+    await press("Stop new attendees");
     expect(alertText()).toBeUndefined();
   });
 
@@ -398,7 +397,7 @@ describe("a slow save", () => {
     const onUpdateWebinarConfig = vi.fn().mockResolvedValue(null);
     await show({ onUpdateWebinarConfig });
     await press(/^Webinar/);
-    await press("Public access");
+    await press("Stop new attendees");
     expect(alertText()).toBe("That didn't save. Try again.");
     await show({ webinarConfig: { ...WEBINAR, enabled: false }, onUpdateWebinarConfig });
     expect(alertText()).toBeUndefined();

@@ -5,7 +5,6 @@ import {
   Check,
   ChevronRight,
   Copy,
-  Globe,
   Image as ImageIcon,
   KeyRound,
   Loader2,
@@ -103,7 +102,7 @@ const PAGE_TITLES: Record<HostPage, string> = {
   webinar: "Webinar",
 };
 
-type WebinarSwitch = "enabled" | "publicAccess" | "locked" | "qaEnabled";
+type WebinarSwitch = "enabled" | "locked" | "qaEnabled";
 type HostSetting = WebinarSwitch | "maxAttendees" | "inviteCode" | "attendeeCode" | "attendeeLink";
 type HostSaves = SettingSaves<HostSetting>;
 
@@ -590,7 +589,7 @@ function WebinarPage({
 }: MeetSettingsPanelProps & { config: WebinarConfigSnapshot; saves: HostSaves }) {
   const { onUpdateWebinarConfig } = host;
   const failure = config.enabled
-    ? saves.failureOf("enabled", "publicAccess", "locked", "qaEnabled", "maxAttendees")
+    ? saves.failureOf("enabled", "locked", "qaEnabled", "maxAttendees")
     : saves.failureOf("enabled");
   const switchFor = (setting: WebinarSwitch, isOn: boolean) => ({
     isOn,
@@ -607,7 +606,6 @@ function WebinarPage({
         <SwitchRow icon={Presentation} label="Webinar mode" {...switchFor("enabled", config.enabled)} />
         {config.enabled ? (
           <>
-            <SwitchRow icon={Globe} label="Public access" {...switchFor("publicAccess", config.publicAccess)} />
             <SwitchRow icon={Lock} label="Stop new attendees" {...switchFor("locked", config.locked)} />
             <SwitchRow
               icon={MessageCircleQuestion}
