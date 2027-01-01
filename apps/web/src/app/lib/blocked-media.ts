@@ -104,20 +104,20 @@ export const blockedDevicesNowGranted = (
 ): BlockedDevice[] =>
   blocked.filter((device) => permissionStates[device] === "granted");
 
-/**
- * Whether a failed capture means the browser or the OS blocks the device, as
- * opposed to a dismissed prompt (state stays "prompt", so asking again
- * works) or a missing or busy device.
- */
+export const isCaptureRefused = (error: unknown): boolean => {
+  const name = errorName(error);
+  return name === "NotAllowedError" || name === "SecurityError";
+};
+
 export const isCaptureBlocked = async (
   device: BlockedDevice,
   error: unknown,
+  wasRefusedBefore = false,
 ): Promise<boolean> => {
-  const name = errorName(error);
-  if (name !== "NotAllowedError" && name !== "SecurityError") return false;
+  if (!isCaptureRefused(error)) return false;
   try {
     const status = await navigator.permissions.query({ name: device });
-    return status.state !== "prompt";
+    return status.state !== "prompt" || wasRefusedBefore;
   } catch {
     return true;
   }
