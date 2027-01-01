@@ -87,9 +87,11 @@ final class PremeetingPresenter {
     @ObservationIgnored private var dismissedOutcomeId = 0
     @ObservationIgnored private var recordedCallSession = 0
     @ObservationIgnored private var recordedRecordId = ""
+    @ObservationIgnored private var signedOutRecords: [RecentMeetingRecord] = []
     @ObservationIgnored private var recordedOutcomeId = 0
     @ObservationIgnored private var sessionRoomId = ""
     @ObservationIgnored private var sessionRoomCallSession = 0
+    @ObservationIgnored private var sessionOwner = ""
     @ObservationIgnored private var lastPreCallWasWaiting = false
     @ObservationIgnored private var rejoinExpiryTask: Task<Void, Never>? = nil
     @ObservationIgnored private var scheduledRejoinKey = ""
@@ -240,6 +242,10 @@ final class PremeetingPresenter {
 
         if previous.isSignedIn && !next.isSignedIn {
 
+            signedOutRecords = []
+            if root.root == .call, recordedCallSession == next.callSession, let live = recentRecord(id: recordedRecordId) {
+                signedOutRecords = [live]
+            }
             records = []
             store?.clear()
         }
@@ -449,7 +455,7 @@ final class PremeetingPresenter {
     func rejoin() {
         guard !blockedByUpdate() else { return }
         guard let card = home.card, card.kind.canRejoin else { return }
-        for record in records where record.id == card.recentId {
+        for record in cardRecords where record.id == card.recentId {
             let target = targetFromRecord(record, routeId: allocateRouteId(), intent: .rejoin)
             let connects = canRejoin(roomId: record.roomId)
             let queued = isJoinSheetPresented || isAccountSheetPresented
@@ -1139,10 +1145,25 @@ final class PremeetingPresenter {
         if next.callSession != sessionRoomCallSession {
             sessionRoomCallSession = next.callSession
             sessionRoomId = ""
+            sessionOwner = ""
+        }
+        if sessionOwner.isEmpty && next.isSignedIn {
+            sessionOwner = next.accountSeed
+        }
+        if isAnotherAccountsSession {
+            signedOutRecords = []
         }
         if !room.isEmpty {
             sessionRoomId = room
         }
+    }
+
+    private var isAnotherAccountsSession: Bool {
+        inputs.isSignedIn && !sessionOwner.isEmpty && sessionOwner != inputs.accountSeed
+    }
+
+    private var cardRecords: [RecentMeetingRecord] {
+        records.isEmpty ? signedOutRecords : records
     }
 
     private func recordRecents(_ next: PremeetingInputs) {
@@ -1166,6 +1187,7 @@ final class PremeetingPresenter {
             records = RecentMeetingsPolicy.upsert(records, RecentMeetingRecord(
                 id: id, roomId: roomId, title: title, joinMode: next.currentJoinMode.rawValue, role: role.rawValue,
                 lastJoinedAtMillis: now, endedAtMillis: 0, end: ""))
+            signedOutRecords = []
             changed = true
         }
         if let kind = next.outcomeKind, next.outcomeId != 0, next.outcomeId != recordedOutcomeId {
@@ -1173,6 +1195,7 @@ final class PremeetingPresenter {
             let end = PremeetingRootPolicy.recentEnd(kind, entryOrigin: next.entryOrigin)
             if recordedCallSession == next.callSession && !recordedRecordId.isEmpty {
                 records = RecentMeetingsPolicy.end(records, id: recordedRecordId, end: end, atMillis: now)
+                signedOutRecords = RecentMeetingsPolicy.end(signedOutRecords, id: recordedRecordId, end: end, atMillis: now)
                 changed = true
             } else if kind == .denied && !sessionRoomId.isEmpty {
                 let id = RecentMeetingsPolicy.recordId(roomId: sessionRoomId, joinMode: next.currentJoinMode)
@@ -1197,13 +1220,13 @@ final class PremeetingPresenter {
         if inputs.updateRequired {
             return HomeCard(kind: .updateNeeded, recentId: "", roomLabel: "", endedAtText: "", minutes: 0)
         }
-        if inputs.phase == .home || inputs.phase == .outcome, inputs.outcomeId != dismissedOutcomeId,
+        if inputs.phase == .home || inputs.phase == .outcome, inputs.outcomeId != dismissedOutcomeId, !isAnotherAccountsSession,
            let kind = PremeetingRootPolicy.homeCard(inputs.outcomeKind, hasBeenAdmittedThisSession: inputs.hasBeenAdmittedThisSession) {
             let ended = recordedCallSession == inputs.callSession ? recentRecord(id: recordedRecordId) : nil
             return HomeCard(kind: kind, recentId: ended?.id ?? "", roomLabel: ended?.title ?? sessionRoomId, endedAtText: "",
                             minutes: ended?.minutes ?? 0)
         }
-        guard let candidate = RecentMeetingsPolicy.rejoinCandidate(records, nowMillis: now) else { return nil }
+        guard let candidate = RecentMeetingsPolicy.rejoinCandidate(cardRecords, nowMillis: now) else { return nil }
         return HomeCard(kind: candidate.recentEnd == .connectionLost ? .lostConnection : .left, recentId: candidate.id,
                         roomLabel: candidate.title,
                         endedAtText: PremeetingTimeFormatting.clockTime(millis: candidate.endedAtMillis),
@@ -1211,7 +1234,7 @@ final class PremeetingPresenter {
     }
 
     private func recentRecord(id: String) -> RecentMeetingRecord? {
-        for record in records where record.id == id {
+        for record in cardRecords where record.id == id {
             return record
         }
         return nil
@@ -1255,7 +1278,7 @@ final class PremeetingPresenter {
                                 updateRequired: next.updateRequired, storeURL: next.storeURL)
             publishCount += 1
         }
-        scheduleRejoinExpiry(RecentMeetingsPolicy.rejoinCandidate(records, nowMillis: now))
+        scheduleRejoinExpiry(RecentMeetingsPolicy.rejoinCandidate(cardRecords, nowMillis: now))
     }
 
     private func scheduleRejoinExpiry(_ candidate: RecentMeetingRecord?) {

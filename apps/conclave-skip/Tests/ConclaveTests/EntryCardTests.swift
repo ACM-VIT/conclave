@@ -334,5 +334,77 @@ struct EntryCardPresenterTests {
         #expect(joined == 0 && commands.isEmpty)
         #expect(presenter.lobbyStatus?.card.button == .start)
     }
+
+    private func account(_ seed: String?, _ phase: MeetingPhaseKind, outcome: MeetingTerminalOutcomeKind? = nil,
+                         rejoin: String = "") -> PremeetingInputs {
+        PremeetingInputs.make(callSession: 1, phase: phase, outcomeId: outcome == nil ? 0 : 5, outcomeKind: outcome,
+                              roomLabel: "rose-sora-luffy", hasBeenAdmittedThisSession: true, currentRoomId: "rose-sora-luffy",
+                              isSignedIn: seed != nil, accountName: seed ?? "", accountSeed: seed ?? "", rejoinRoomId: rejoin)
+    }
+
+    private func signedOutInACall(_ recorder: Recorder) -> PremeetingPresenter {
+        let presenter = PremeetingPresenter()
+        presenter.nowMillis = { 1793102400000.0 }
+        presenter.store = RecentMeetingsStore(defaults: nil)
+        presenter.onCommand = { recorder.commands.append($0) }
+        presenter.apply(account("avery", .inCall))
+        #expect(presenter.recentRecords.count == 1)
+        presenter.apply(account(nil, .inCall))
+        return presenter
+    }
+
+    @Test func aCallLostAfterSigningOutCanStillBeRejoined() {
+        let recorder = Recorder()
+        let presenter = signedOutInACall(recorder)
+        presenter.apply(account(nil, .outcome, outcome: .connectionLost, rejoin: "rose-sora-luffy"))
+        #expect(presenter.home.card?.kind == .lostConnection && presenter.home.card?.roomLabel == "rose-sora-luffy")
+        #expect(presenter.recentRecords.isEmpty && presenter.home.recents.isEmpty)
+        #expect(presenter.store?.load().isEmpty == true, "signing out still leaves nothing behind on the phone")
+        presenter.rejoin()
+        #expect(recorder.commands.contains(.rejoinLastMeeting))
+        #expect(presenter.path.last?.roomId == "rose-sora-luffy")
+
+        presenter.apply(account(nil, .home))
+        presenter.nowMillis = { 1793102400000.0 + RecentMeetingsPolicy.rejoinWindowMillis }
+        presenter.showHomeNotice(.none)
+        #expect(presenter.home.card == nil, "no longer than any other call")
+    }
+
+    @Test func aCallIsNeverShownToTheNextAccount() {
+        let endings: [(MeetingTerminalOutcomeKind, HomeCardKind)] = [(.connectionLost, .lostConnection), (.left, .left),
+                                                                    (.removed, .removed), (.endedByHost, .endedByHost)]
+        for (outcome, kind) in endings {
+            let recorder = Recorder()
+            let after = signedOutInACall(recorder)
+            after.apply(account(nil, .outcome, outcome: outcome, rejoin: "rose-sora-luffy"))
+            #expect(after.home.card?.kind == kind)
+            after.apply(account("blake", .outcome, outcome: outcome, rejoin: "rose-sora-luffy"))
+            #expect(after.home.card == nil && after.home.recents.isEmpty, "\(outcome)")
+            after.rejoin()
+            #expect(after.path.isEmpty && !recorder.commands.contains(.rejoinLastMeeting), "\(outcome)")
+            after.apply(account(nil, .outcome, outcome: outcome, rejoin: "rose-sora-luffy"))
+            #expect(after.home.card?.kind.canRejoin != true, "\(outcome)")
+
+            let during = signedOutInACall(Recorder())
+            during.apply(account("blake", .inCall))
+            during.apply(account("blake", .outcome, outcome: outcome, rejoin: "rose-sora-luffy"))
+            #expect(during.home.card == nil && during.home.recents.isEmpty, "\(outcome)")
+
+            let back = signedOutInACall(Recorder())
+            back.apply(account("avery", .inCall))
+            back.apply(account("avery", .outcome, outcome: outcome, rejoin: "rose-sora-luffy"))
+            #expect(back.home.card?.kind == kind, "the same person sees it, \(outcome)")
+        }
+    }
+
+    @Test func signingOutAfterTheCallTakesItsCardAway() {
+        let presenter = PremeetingPresenter()
+        presenter.nowMillis = { 1793102400000.0 }
+        presenter.apply(account("avery", .inCall))
+        presenter.apply(account("avery", .outcome, outcome: .left))
+        #expect(presenter.home.card?.kind == .left)
+        presenter.apply(account(nil, .outcome, outcome: .left))
+        #expect(presenter.home.card == nil)
+    }
 }
 #endif

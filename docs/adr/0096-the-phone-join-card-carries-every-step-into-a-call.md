@@ -25,6 +25,8 @@ ADR 0094 did this on the web. The phones differ in three ways. Two user interfac
 
 **An ended call is a card on Home.** Leaving, a lost connection, an ended meeting, a removal and a required update are one `HomeCard` above the recent meetings. Leaving and a lost connection offer Rejoin. A dropped call that the server does not let back in counts as a lost connection. A meeting that ends while someone is still waiting stays on the join card, because that person never was in it.
 
+**A call belongs to the account that joined it.** Signing out clears the recent meetings on the phone. Someone who signs out during a call is still in it, so that one record moves to memory, and the call can still end with its card and Rejoin. The record is never stored again. A different account that signs in sees no card for that call, however it ended. Signing out after the call takes the Rejoin card away.
+
 **No animation, no sound, no logo in the first frame.** The bundled animations and the entry sound had no page left to play on. Opening the sound's player also blocked the touch thread. Android draws its own first frame and an app cannot remove it, so its icon is transparent.
 
 ## Consequences
