@@ -95,6 +95,7 @@ import {
   ROOM_TILING_METADATA_INTERVAL_MS,
   usePublishStagePlacement,
 } from "../hooks/usePublishStagePlacement";
+import { SHARE_HEADER_HEIGHT } from "../lib/stage-split";
 import { readVideoAspect, resolveTileAspect } from "../lib/tile-video-framing";
 import { logCallError } from "../lib/call-error-capture";
 
@@ -2815,6 +2816,9 @@ const OverflowPreviewTile = memo(function OverflowPreviewTile({
   );
 });
 
+const shareActionClass =
+  "inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[#fafafa]/70 transition-colors duration-100 hover:bg-white/[0.08] hover:text-[#fafafa]";
+
 const PresentationVideoTile = memo(function PresentationVideoTile({
   stream,
   presenterName,
@@ -3049,7 +3053,7 @@ const PresentationVideoTile = memo(function PresentationVideoTile({
       onPointerDownCapture={
         showCaptureControls ? () => void startForwardingWheel() : undefined
       }
-      className="acm-video-tile group relative flex h-full w-full overflow-hidden bg-[#131316]"
+      className="acm-video-tile group relative flex h-full w-full flex-col overflow-hidden bg-[#131316]"
       data-meet-presentation-tile
       data-meet-presentation-presenter-id={presenterId ?? undefined}
       data-meet-presentation-size={size}
@@ -3057,127 +3061,148 @@ const PresentationVideoTile = memo(function PresentationVideoTile({
         showCaptureControls ? "available" : "unavailable"
       }
     >
-      <video
-        ref={videoRef}
-        onLoadedMetadata={reportFrame}
-        onResize={reportFrame}
-        autoPlay
-        muted
-        playsInline
-        data-meet-presentation-video="true"
-        data-meet-video-stream-type="screen"
-        className={`h-full w-full bg-black object-contain ${
-          showChooser ? "opacity-0" : ""
-        }`}
-      />
-      {showChooser && selfView && (
-        <StageNotice
-          icon={MonitorUp}
-          title="You’re sharing your screen"
-          detail="Everyone in the call can already see it — this is just what you see on your end."
-          compact={size !== "stage"}
-          action={{
-            label: "Preview my screen",
-            onClick: () => selfView.onModeChange("preview"),
-          }}
-        />
-      )}
-      {!showChooser && (
-        <StageSourcePill
-          icon={MonitorUp}
-          label={compact ? "Presenting" : formatPresentingLabel(presenterName)}
-          compact={compact}
+      {compact ? null : (
+        <div
+          className="flex shrink-0 items-center gap-2 pl-3.5 pr-1.5 text-[12.5px] font-medium text-[#fafafa]/85"
+          style={{ height: SHARE_HEADER_HEIGHT }}
+          data-meet-presentation-header
         >
-          {selfView && !compact && (
+          {showChooser ? null : (
             <>
-              <span className="h-3 w-px shrink-0 bg-[#fafafa]/14" />
-              <button
-                type="button"
-                onClick={() => selfView.onModeChange("placeholder")}
-                className="shrink-0 text-[12px] font-medium text-[#fafafa]/70 transition-colors duration-100 hover:text-[#fafafa]"
-              >
-                Hide preview
-              </button>
+              <MonitorUp
+                size={15}
+                strokeWidth={1.75}
+                className="shrink-0 text-[#F95F4A]"
+                aria-hidden="true"
+              />
+              <span className="min-w-0 truncate">{formatPresentingLabel(presenterName)}</span>
+              {selfView ? (
+                <button
+                  type="button"
+                  onClick={() => selfView.onModeChange("placeholder")}
+                  className="shrink-0 font-medium text-[#fafafa]/60 transition-colors duration-100 hover:text-[#fafafa]"
+                >
+                  Hide preview
+                </button>
+              ) : null}
             </>
           )}
-        </StageSourcePill>
-      )}
-      {showCaptureControls && (
-        <div
-          className="absolute bottom-3 right-3 flex items-center gap-1 rounded-full border border-[#fafafa]/10 bg-black/65 p-1 shadow-[0_10px_24px_rgba(0,0,0,0.35)] backdrop-blur-md"
-          data-meet-captured-surface-controls
-        >
-          <button
-            type="button"
-            onClick={(event) => {
-              event.stopPropagation();
-              void runCaptureZoomAction(
-                captureController?.decreaseZoomLevel?.bind(captureController),
-              );
-            }}
-            className={captureControlButtonClass}
-            title="Zoom out shared tab"
-            aria-label="Zoom out shared tab"
-            disabled={!canZoomOut}
-          >
-            <Minus size={16} strokeWidth={1.75} />
-          </button>
-          <span className="min-w-12 px-1 text-center text-[12px] font-medium tabular-nums text-[#fafafa]/78">
-            {captureZoomLabel}
-          </span>
-          <button
-            type="button"
-            onClick={(event) => {
-              event.stopPropagation();
-              void runCaptureZoomAction(
-                captureController?.increaseZoomLevel?.bind(captureController),
-              );
-            }}
-            className={captureControlButtonClass}
-            title="Zoom in shared tab"
-            aria-label="Zoom in shared tab"
-            disabled={!canZoomIn}
-          >
-            <Plus size={16} strokeWidth={1.75} />
-          </button>
-          <span className="mx-0.5 h-4 w-px bg-[#fafafa]/12" />
-          <button
-            type="button"
-            onClick={(event) => {
-              event.stopPropagation();
-              void runCaptureZoomAction(
-                captureController?.resetZoomLevel?.bind(captureController),
-              );
-            }}
-            className={captureControlButtonClass}
-            title="Reset shared tab zoom"
-            aria-label="Reset shared tab zoom"
-          >
-            <RotateCcw size={15} strokeWidth={1.75} />
-          </button>
+          {onTogglePin ? (
+            <button
+              type="button"
+              onClick={onTogglePin}
+              className={`ml-auto ${shareActionClass}`}
+              title={isPinned ? "Unpin" : "Pin to spotlight"}
+              aria-label={isPinned ? "Unpin" : "Pin to spotlight"}
+              aria-pressed={isPinned}
+            >
+              {isPinned ? <PinOff size={15} strokeWidth={1.75} /> : <Pin size={15} strokeWidth={1.75} />}
+            </button>
+          ) : null}
         </div>
       )}
-      {onTogglePin && (
+      <div className="relative min-h-0 w-full flex-1">
+        <video
+          ref={videoRef}
+          onLoadedMetadata={reportFrame}
+          onResize={reportFrame}
+          autoPlay
+          muted
+          playsInline
+          data-meet-presentation-video="true"
+          data-meet-video-stream-type="screen"
+          className={`h-full w-full bg-black object-contain ${
+            showChooser ? "opacity-0" : ""
+          }`}
+        />
+        {showChooser && selfView && (
+          <StageNotice
+            icon={MonitorUp}
+            title="You’re sharing your screen"
+            detail="Everyone in the call can already see it — this is just what you see on your end."
+            compact={size !== "stage"}
+            action={{
+              label: "Preview my screen",
+              onClick: () => selfView.onModeChange("preview"),
+            }}
+          />
+        )}
+        {compact && !showChooser ? (
+          <StageSourcePill icon={MonitorUp} label="Presenting" compact />
+        ) : null}
+        {showCaptureControls && (
+          <div
+            className="absolute bottom-3 right-3 flex items-center gap-1 rounded-full border border-[#fafafa]/10 bg-black/65 p-1 shadow-[0_10px_24px_rgba(0,0,0,0.35)] backdrop-blur-md"
+            data-meet-captured-surface-controls
+          >
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                void runCaptureZoomAction(
+                  captureController?.decreaseZoomLevel?.bind(captureController),
+                );
+              }}
+              className={captureControlButtonClass}
+              title="Zoom out shared tab"
+              aria-label="Zoom out shared tab"
+              disabled={!canZoomOut}
+            >
+              <Minus size={16} strokeWidth={1.75} />
+            </button>
+            <span className="min-w-12 px-1 text-center text-[12px] font-medium tabular-nums text-[#fafafa]/78">
+              {captureZoomLabel}
+            </span>
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                void runCaptureZoomAction(
+                  captureController?.increaseZoomLevel?.bind(captureController),
+                );
+              }}
+              className={captureControlButtonClass}
+              title="Zoom in shared tab"
+              aria-label="Zoom in shared tab"
+              disabled={!canZoomIn}
+            >
+              <Plus size={16} strokeWidth={1.75} />
+            </button>
+            <span className="mx-0.5 h-4 w-px bg-[#fafafa]/12" />
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                void runCaptureZoomAction(
+                  captureController?.resetZoomLevel?.bind(captureController),
+                );
+              }}
+              className={captureControlButtonClass}
+              title="Reset shared tab zoom"
+              aria-label="Reset shared tab zoom"
+            >
+              <RotateCcw size={15} strokeWidth={1.75} />
+            </button>
+          </div>
+        )}
+      </div>
+      {compact && onTogglePin ? (
         <button
           type="button"
           onClick={(event) => {
             event.stopPropagation();
             onTogglePin();
           }}
-          className={`absolute right-3 top-3 inline-flex items-center justify-center rounded-full border border-[#fafafa]/10 bg-black/60 text-[#fafafa]/82 transition-[border-color,color,opacity] duration-[120ms] hover:border-[#F95F4A]/40 hover:text-[#fafafa] focus-visible:opacity-100 ${
-            compact ? "h-7 w-7" : "h-9 w-9"
-          } ${isPinned ? "opacity-100" : "opacity-0 group-hover:opacity-100"}`}
+          className={`absolute right-3 top-3 inline-flex h-7 w-7 items-center justify-center rounded-full border border-[#fafafa]/10 bg-black/60 text-[#fafafa]/82 transition-[border-color,color,opacity] duration-[120ms] hover:border-[#F95F4A]/40 hover:text-[#fafafa] focus-visible:opacity-100 ${
+            isPinned ? "opacity-100" : "opacity-0 group-hover:opacity-100"
+          }`}
           title={isPinned ? "Unpin" : "Pin to spotlight"}
           aria-label={isPinned ? "Unpin" : "Pin to spotlight"}
           aria-pressed={isPinned}
         >
-          {isPinned ? (
-            <PinOff size={compact ? 14 : 18} strokeWidth={1.75} />
-          ) : (
-            <Pin size={compact ? 14 : 18} strokeWidth={1.75} />
-          )}
+          {isPinned ? <PinOff size={14} strokeWidth={1.75} /> : <Pin size={14} strokeWidth={1.75} />}
         </button>
-      )}
+      ) : null}
     </div>
   );
 });

@@ -228,6 +228,17 @@ it("keeps people beside a share in Auto and drops them when the rail cannot fit"
   expect(narrow.getAttribute("data-meet-room-tiling-primary-ids")).toBe("__presentation__");
 });
 
+it.each(["auto", "tiled"] as const)("names the presenter outside the shared picture in %s view", (mode) => {
+  const grid = stageHarness(["bob", "carol"], "auto")(mode, DESKTOP, true);
+  const label = [...grid.querySelectorAll("[data-meet-presentation-tile] span")]
+    .find((element) => element.textContent === "carol is presenting");
+  const picture = grid.querySelector("[data-meet-presentation-video]")!.parentElement!;
+
+  expect(label).toBeDefined();
+  expect(picture.contains(label!)).toBe(false);
+  expect(picture.querySelector("button")).toBeNull();
+});
+
 it("brings a hidden person who talks beside the shared screen", () => {
   vi.useFakeTimers();
   try {

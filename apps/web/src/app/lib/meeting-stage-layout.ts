@@ -11,6 +11,7 @@ import {
 } from "./stage-overlay";
 import {
   PARTICIPANT_RAIL,
+  SHARE_HEADER_HEIGHT,
   STAGE_GAP,
   chooseStageSplit,
   type StageSize,
@@ -98,8 +99,9 @@ function placeStageTiles(
   }: MeetingStageLayoutInput,
   tileSelfView: boolean,
 ) {
-  const mainAspect = share && !pinnedCamera ? share.aspect ?? TILE_ASPECT : TILE_ASPECT;
-  const split = chooseStageSplit(size, PARTICIPANT_RAIL, mainAspect);
+  const split = chooseStageSplit(size, PARTICIPANT_RAIL, share && !pinnedCamera
+    ? { aspect: share.aspect ?? TILE_ASPECT, headerHeight: SHARE_HEADER_HEIGHT }
+    : { aspect: TILE_ASPECT, headerHeight: 0 });
   const railAvailable = !spotlight && split.mode !== "main-only";
   const presentation = { kind: "presentation" } as const;
   const main = share && (!pinnedCamera || split.mode !== "side" || !railAvailable)

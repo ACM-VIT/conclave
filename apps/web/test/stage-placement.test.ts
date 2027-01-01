@@ -13,6 +13,7 @@ import {
 } from "../src/app/lib/meeting-stage-layout";
 import {
   overlapArea,
+  sharePicture,
   tileControlsRect,
   type StageRect,
   type StageShare,
@@ -70,17 +71,6 @@ const resolve = (
     galleryOpen,
     maxTiles: 8,
   })!;
-
-const pictureOf = (tile: StageRect, aspect: number): StageRect => {
-  const width = Math.min(tile.width, tile.height * aspect);
-  const height = width / aspect;
-  return {
-    x: tile.x + (tile.width - width) / 2,
-    y: tile.y + (tile.height - height) / 2,
-    width,
-    height,
-  };
-};
 
 const placedTiles = (layout: MeetingStageLayout) => {
   const placed: Array<{ tile: MeetingStageTile | "overflow"; rect: StageRect }> = [
@@ -218,24 +208,24 @@ describe("floating self-view on the stage", () => {
 
   it("keeps a compact self-view away from share controls in spotlight", () => {
     for (const corner of CORNERS) {
-      const layout = resolve(SCENARIOS[2], stageSize(1280, 900, false), { mode: "floating", corner });
+      const layout = resolve(SCENARIOS[2], stageSize(1280, 960, false), { mode: "floating", corner });
       expect(layout.selfView.placement).toBe("pill");
       const pill = layout.selfView.rect!;
       expect(pill.width * pill.height).toBeLessThanOrEqual(144 * 30);
       expect(overlapArea(pill, { ...layout.rects.main, height: 48 })).toBe(0);
-      expect(overlapArea(pill, pictureOf(layout.rects.main, 16 / 9))).toBe(0);
+      expect(overlapArea(pill, sharePicture(layout.rects.main, 16 / 9))).toBe(0);
     }
   });
 
   it("makes room for the presenter's zoom controls without covering the share picture", () => {
-    const size = stageSize(1280, 900, false);
+    const size = stageSize(1280, 960, false);
     const layout = resolve(SCENARIOS[2], size, { mode: "floating", corner: "bottom-right" }, false, {
       ...WIDE_SHARE,
       captureControls: true,
     });
 
     expect(layout.selfView).toMatchObject({ placement: "pill", corner: "bottom-left" });
-    expect(overlapArea(layout.selfView.rect!, pictureOf(layout.rects.main, 16 / 9))).toBe(0);
+    expect(overlapArea(layout.selfView.rect!, sharePicture(layout.rects.main, 16 / 9))).toBe(0);
   });
 
   it("leaves the compact pin reachable when the share's shape is unknown", () => {
@@ -343,8 +333,8 @@ describe("people beside a shared screen", () => {
         { mode: "tile", corner: "bottom-right" },
       );
       const people = [...layout.rects.rail, ...(layout.rects.overflow ? [layout.rects.overflow] : [])];
-      const share = pictureOf(layout.rects.main, 16 / 9);
-      const whole = pictureOf({ x: 0, y: 0, ...size }, 16 / 9);
+      const share = sharePicture(layout.rects.main, 16 / 9);
+      const whole = { width: Math.min(size.width, size.height * (16 / 9)) };
 
       expect(layout.main.kind).toBe("presentation");
       expect(layout.rail[0].kind).toBe("local");
