@@ -36,6 +36,7 @@ internal object ActivityWebViewRegistry {
     internal var supportsMessageListener: () -> Boolean = { WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) }
 
     private val entries = HashMap<String, Entry>()
+    private var isSilenced = false
     private val main = Handler(Looper.getMainLooper())
 
     private class Entry(
@@ -77,6 +78,7 @@ internal object ActivityWebViewRegistry {
         val webView = makeWebView(wrapper, id, model.appId, session, backgroundArgb)
         val entry = Entry(webView, wrapper, model.reloadSerial, session)
         entries[id] = entry
+        silence(webView)
         session.bundleOrigin = AppBridgeProtocol.androidOrigin
         session.onBridgeEnded = { endedId -> release(endedId) }
         WebViewCompat.addWebMessageListener(
@@ -113,6 +115,16 @@ internal object ActivityWebViewRegistry {
         entry.webView.stopLoading()
         entry.webView.destroy()
         entry.wrapper.setBaseContext(entry.wrapper.applicationContext)
+    }
+
+    fun setSilenced(silenced: Boolean) {
+        if (isSilenced == silenced) return
+        isSilenced = silenced
+        entries.values.forEach { silence(it.webView) }
+    }
+
+    private fun silence(webView: WebView) {
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.MUTE_AUDIO)) WebViewCompat.setAudioMuted(webView, isSilenced)
     }
 
     fun hasWebView(id: String): Boolean = entries.containsKey(id)

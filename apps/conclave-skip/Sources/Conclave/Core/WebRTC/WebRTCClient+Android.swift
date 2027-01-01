@@ -94,6 +94,8 @@ final class WebRTCClient {
     func refreshLocalVideoProducerForBandwidthProfile(connectionQuality: ConnectionQuality) async { fatalError() }
     func refreshLocalScreenProducerForBandwidthProfile(connectionQuality: ConnectionQuality) async { fatalError() }
     func activateCallAudioSession() { fatalError() }
+
+    func setCallOnHold(_ onHold: Bool) { fatalError() }
     func startProducingAudio() async throws { fatalError() }
     func startProducingVideo() async throws { fatalError() }
     func cleanup(notifyLocalState: Bool = true, preserveCallAudioRouting: Bool = false) async { fatalError() }

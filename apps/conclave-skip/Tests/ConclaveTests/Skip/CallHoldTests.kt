@@ -1,0 +1,72 @@
+package conclave.module
+
+import android.os.Looper
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(manifest = Config.NONE, sdk = [33])
+class CallHoldTests {
+    private lateinit var call: MeetingViewModel
+    private lateinit var adapters: CallPresenceAdapters
+
+    @Before
+    fun joinTheCall() {
+        useThisTestsContext()
+        shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(
+            android.Manifest.permission.RECORD_AUDIO, android.Manifest.permission.CAMERA)
+        call = MeetingViewModel.shared
+        adapters = call.callPresence.adapters
+        call.callPresence.adapters = CallPresenceAdapters.none()
+        call.state.connectionState = ConnectionState.joined
+    }
+
+    @After
+    fun leaveTheCall() {
+        call.state.connectionState = ConnectionState.disconnected
+        call.deactivateCallPresence()
+        call.callPresence.adapters = adapters
+    }
+
+    private fun system(kind: SystemCallCommandKind) {
+        val result = call.callPresence.handle(kind, source = SystemCallSource.telecom,
+            presenceSession = call.callPresence.snapshot.presenceSession)
+        assertEquals(SystemCommandResult.dispatched, result)
+    }
+
+    private fun isOnHold() = WebRTCClient::class.java.getDeclaredField("isCallOnHold").apply { isAccessible = true }
+        .getBoolean(call.webRTCClient)
+
+    @Test
+    fun anOpenMicrophoneIsOpenAgainAfterTheHold() {
+        call.state.isMuted = false
+        system(SystemCallCommandKind.hold)
+        assertTrue(call.state.isMuted)
+        assertTrue(isOnHold())
+        shadowOf(Looper.getMainLooper()).idle()
+        system(SystemCallCommandKind.resume)
+        if (call.state.isMuted) shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(150))
+
+        assertEquals(false, call.state.isMuted)
+        assertEquals(false, isOnHold())
+    }
+
+    @Test
+    fun aMutedMicrophoneStaysMutedAfterTheHold() {
+        call.state.isMuted = true
+        system(SystemCallCommandKind.hold)
+        shadowOf(Looper.getMainLooper()).idle()
+        system(SystemCallCommandKind.resume)
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1))
+
+        assertTrue(call.state.isMuted)
+    }
+}
