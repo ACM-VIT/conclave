@@ -431,6 +431,50 @@ describe("webinar attendee interaction state", () => {
   });
 });
 
+describe("the camera viewers get while two people talk", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("stays on a speaker long enough to be seen, and moves at once when they mute", async () => {
+    vi.useFakeTimers();
+    const levels = Object.assign(new EventEmitter(), { addProducer: async () => undefined, close: () => undefined });
+    const room = new Room({
+      id: "webinar-room",
+      clientId: "default",
+      router: { ...fakeRouter(), createAudioLevelObserver: async () => levels } as unknown as Router,
+      workerPid: null,
+    });
+    const mics = await Promise.all(
+      ["host", "panelist"].map(async (id) => {
+        const client = new Client({ id, socket: fakeSocket() as never });
+        room.addClient(client);
+        const mic = fakeProducer(`${id}-audio`, "audio", "webcam");
+        addProducer(room, client, mic);
+        addProducer(room, client, fakeProducer(`${id}-video`, "video", "webcam"));
+        await room.registerWebinarAudioProducer(id, mic, "webcam");
+        return mic;
+      }),
+    );
+    const cameraWhenLoudest = (producer: Producer) => {
+      vi.advanceTimersByTime(350);
+      levels.emit("volumes", [{ producer, volume: -20 }]);
+      return feedProducerIds(room).filter((id) => id.endsWith("video")).join();
+    };
+
+    const shown = Array.from({ length: 30 }, (_, turn) => cameraWhenLoudest(mics[turn % 2]));
+    const moves = shown.filter((camera, turn) => turn > 0 && camera !== shown[turn - 1]).length;
+    expect(moves).toBeGreaterThan(0);
+    expect(moves).toBeLessThanOrEqual(3);
+
+    const speaking = mics.find((mic) => `${shown.at(-1)}`.startsWith(mic.id.split("-")[0]))!;
+    const other = mics.find((mic) => mic !== speaking)!;
+    (speaking as unknown as { paused: boolean }).paused = true;
+    expect(cameraWhenLoudest(other)).toBe(other.id.replace("audio", "video"));
+    room.close();
+  });
+});
+
 describe("attendee count fanout debounce", () => {
   afterEach(() => {
     vi.useRealTimers();

@@ -132,6 +132,7 @@ export type RoomChatImageAsset = {
 
 const WEBINAR_AUDIO_LEVEL_THRESHOLD = -70;
 const WEBINAR_AUDIO_LEVEL_INTERVAL_MS = 350;
+const WEBINAR_SPEAKER_HOLD_MS = 3_000;
 const MAX_WEBINAR_QA_ENTRIES = 300;
 // The most passes a room records as one guest: a join token names the pass
 // a tab joins under and up to 15 others.
@@ -423,6 +424,7 @@ export class Room {
   private meetingActiveSpeakerSignalAnnounced = false;
   private webinarActiveSpeakerUserId: string | null = null;
   private webinarDominantSpeakerUserId: string | null = null;
+  private webinarDominantSpeakerSince = 0;
   private webinarFeedProducerIds: string[] = [];
   private webinarAudioLevelObserver: AudioLevelObserver | null = null;
   private webinarAudioLevelObserverInit: Promise<void> | null = null;
@@ -2445,6 +2447,17 @@ export class Room {
     }
   }
 
+  private isHoldingWebinarSpeaker(): boolean {
+    const speaker = this.webinarDominantSpeakerUserId
+      ? this.clients.get(this.webinarDominantSpeakerUserId)
+      : undefined;
+    return (
+      speaker !== undefined &&
+      this.clientHasUnpausedWebcamAudio(speaker) &&
+      performance.now() - this.webinarDominantSpeakerSince < WEBINAR_SPEAKER_HOLD_MS
+    );
+  }
+
   private async ensureWebinarAudioLevelObserver(): Promise<void> {
     if (this.webinarAudioLevelObserver) {
       return;
@@ -2483,11 +2496,15 @@ export class Room {
 
             this.setMeetingActiveSpeakerUserId(ownerUserId);
 
-            if (this.webinarDominantSpeakerUserId === ownerUserId) {
+            if (
+              this.webinarDominantSpeakerUserId === ownerUserId ||
+              this.isHoldingWebinarSpeaker()
+            ) {
               return;
             }
 
             this.webinarDominantSpeakerUserId = ownerUserId;
+            this.webinarDominantSpeakerSince = performance.now();
             this.requestWebinarFeedRefresh();
           });
 
