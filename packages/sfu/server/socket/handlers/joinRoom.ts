@@ -2,7 +2,6 @@ import { readAiEnvironment } from "@conclave/ai/models";
 import { parseGuestJoinClaims } from "@conclave/meeting-core/guest-join-claims";
 import { joinTransportsRequestSchema } from "@conclave/meeting-core/join-transports";
 import { ASKED_TOO_OFTEN_ERROR } from "@conclave/meeting-core/waiting-room";
-import type { MediaKind } from "mediasoup/types";
 import { Admin } from "../../../config/classes/Admin.js";
 import { Client } from "../../../config/classes/Client.js";
 import type { Room, WaitingRequest } from "../../../config/classes/Room.js";
@@ -101,7 +100,7 @@ import {
   offerLapsedRoom,
   publishLobby,
   removeBlockedGuest,
-  repeatHostTurnOffs,
+  turnOff,
   settleUnclaimedRoom,
   teardownClient,
   toPendingUserSnapshots,
@@ -951,14 +950,12 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
               staleSameIdentitySeats.some((seat) => seat.isWebinarAttendee),
           );
 
-        const turnedOffByHost = new Set<MediaKind>();
         const removeClientForRejoin = (
           targetUserId: string,
           options?: { notifyPeers?: boolean },
         ) => {
           const client = room.getClient(targetUserId);
           if (!client) return;
-          client.turnedOffByHost.kinds.forEach((kind) => turnedOffByHost.add(kind));
 
           const awarenessRemovals = room.apps.clearUserAwareness(targetUserId);
           for (const removal of awarenessRemovals) {
@@ -1378,6 +1375,8 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
           withdrawWaitingRequest(room, userKey);
         }
 
+        const replacedSeats = [...staleSameIdentitySeats.map((stale) => stale.userId), userId]
+          .flatMap((seatId) => room.getClient(seatId) ?? []);
         for (const stale of staleSameIdentitySeats) {
           Logger.warn(
             `Reclaiming stale session ${stale.userId} for identity ${userId} in room ${roomId}`,
@@ -1464,6 +1463,9 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
         });
         const joiningChannel = socket.join(roomChannelId);
         context.currentRoom.addClient(context.currentClient);
+        for (const kind of new Set(replacedSeats.flatMap((seat) => seat.turnedOffByHost.kinds))) {
+          turnOff(room, context.currentClient, kind);
+        }
         const transportsRequest = joinTransportsRequestSchema.safeParse(data?.transports);
         const openingTransports = transportsRequest.success
           ? openJoinTransports(
@@ -1643,7 +1645,6 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
           videoAllowed: context.currentRoom.isParticipantVideoAllowed,
           roomId: context.currentRoom.id,
         });
-        repeatHostTurnOffs(context.currentRoom, context.currentClient, turnedOffByHost);
 
         socket.emit("apps:state", {
           ...context.currentRoom.apps.snapshot(),

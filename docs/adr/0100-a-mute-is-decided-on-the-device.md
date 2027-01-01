@@ -23,7 +23,7 @@ The choice in the device reducer ([ADR 0026](0026-join-card-hands-live-media-to-
 4. Without a connection nothing is sent. Every rejoin publishes a new producer, and it starts paused or live as the choice says at that moment. A press can come while the publish waits for its answer, so every microphone publish (the join, the rejoin and the recovery) ends in `applyMicrophoneChoice`: it pauses or resumes the producer on the device and, if the choice has changed, sends it with the one sender.
 5. When the server answers with a refusal, the producer is closed and a new one is published from the choice. A refused mute is then silent on both sides. A refused unmute fails in that publish, which shows the microphone error.
 6. A host can mute a person and not unmute them. `participantMuted` about this person is taken only when it says muted.
-7. A host who mutes someone, or stops their video, may reach a person who is not there. The server cannot tell at that moment: a dead connection counts as open for up to 85 seconds. So the seat always notes what the host turned off (`turnedOffByHost`), and the note ends when the person publishes that device again or when their connection answers a ping that the server sent after the turn-off. One connection delivers in order, so that answer shows that the message arrived. An answer to an older ping shows nothing: it can be on its way when the line dies. So each note holds the number of the last ping before it (`HostTurnOffs`). A rejoin that finds the note on the old seat takes it over and sends `participantMuted` or `participantCameraOff` before the join is answered, so the person publishes nothing the host turned off. They can turn it on again themselves if the room allows it.
+7. A host who mutes someone, or stops their video, may reach a person who is not there. The server cannot tell at that moment: a dead connection counts as open for up to 85 seconds. So the server tells the person and notes it on their seat in the same step (`turnOff`). It also does this when they have published nothing, because they may be joining and about to publish. The note ends when the person publishes that device again or when their connection answers a ping that the server sent after the turn-off. One connection delivers in order, so that answer shows that the message arrived. An answer to an older ping shows nothing: it can be on its way when the line dies. So each note holds the number of the last ping before it (`HostTurnOffs`). A rejoin gives the new seat the notes of the old one and tells the person again, before the join waits for anything. A second drop during the join then loses nothing, and the person hears it before the join is answered, so they publish nothing the host turned off. They can turn it on again themselves if the room allows it.
 
 ## Consequences
 
@@ -40,6 +40,7 @@ The choice in the device reducer ([ADR 0026](0026-join-card-hands-live-media-to-
 - **Keep the rollback and send a second request that undoes the late mute:** rejected. Both sides would agree, on the state the person did not choose.
 - **A longer wait before the rollback:** rejected. It makes the fault rarer and leaves it in place.
 - **Note a host's mute only when the person's connection is down:** rejected. After a loss of Wi-Fi the server counts the connection as open until the heartbeat fails, and this is the usual case.
+- **Keep the notes aside during the join and send them with the answer:** rejected. The line can drop during the join and the notes with it, a mute during the join needs a second list, and a press the person made after they were told would be undone.
 - **Pause the returning person's producer on the server:** rejected. Their own button would say live, and the two sides would disagree.
 - **Ask the server for its state after a reconnect:** rejected. A rejoin makes a new producer, so there is no older state to read, and the device would have to choose between two truths.
 
@@ -50,8 +51,8 @@ The choice in the device reducer ([ADR 0026](0026-join-card-hands-live-media-to-
 - `packages/sfu/server/socket/handlers/mediaHandlers.ts`: `toggleMute`
 - `packages/sfu/config/classes/HostTurnOffs.ts`
 - `packages/sfu/config/classes/Client.ts`: `turnedOffByHost`, `addProducer`
-- `packages/sfu/server/admin/controlPlane.ts`: `closeClientProducers`, `closeProducerById`, `closeProducerForMediaKey`, `repeatHostTurnOffs`
-- `packages/sfu/server/socket/handlers/joinRoom.ts`: `removeClientForRejoin`
+- `packages/sfu/server/admin/controlPlane.ts`: `closeClientProducers`, `closeProducerById`, `closeProducerForMediaKey`, `turnOff`
+- `packages/sfu/server/socket/handlers/joinRoom.ts`: `replacedSeats`
 - `packages/sfu/server/socket/registerConnectionHandlers.ts`: the pings and their answers
 - `apps/web/test/in-call-device-intent.test.tsx`: "ADR 0100: a mute stays until the person unmutes"
 - `packages/sfu/test/host-turn-off-while-away.test.ts`

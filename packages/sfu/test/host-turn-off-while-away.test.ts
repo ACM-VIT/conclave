@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { config } from "../config/config.js";
-import { closeRecordedCalls, letIn, person, sit, startSfu, type Seat } from "./support/recordedCall.js";
+import { closeRecordedCalls, letIn, person, sit, startSfu, type Seat, type Sfu } from "./support/recordedCall.js";
 
 vi.mock("../utilities/createWorkers.js", async (original) => ({
   ...(await original<object>()),
@@ -28,26 +28,42 @@ afterEach(async () => {
 const publish = (seat: Seat, kind: "audio" | "video", paused = false) =>
   seat.ask("produce", { kind, rtpParameters: TRACKS[kind], appData: { type: "webcam", paused } });
 
+const turnOffs = (seat: Seat) =>
+  seat.events
+    .filter(({ event, payload }) => /^participant(Muted|CameraOff)$/.test(event) && payload.userId.endsWith(`#tab-${seat.person.name}`))
+    .map(({ event }) => event);
+
+const holdTransports = (sfu: Sfu) => {
+  const room = sfu.state.rooms.get(`conclave:${ROOM}`)!;
+  const open = room.createWebRtcTransport.bind(room);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  const asked = vi.spyOn(room, "createWebRtcTransport").mockImplementation(async (...request) => {
+    await held;
+    return open(...request);
+  });
+  return { asked: () => vi.waitFor(() => expect(asked).toHaveBeenCalled()), release };
+};
+
 const startCall = async () => {
   const sfu = await startSfu();
-  const ben = person("Ben", "ben@example.test");
-  const arrive = () => sit(sfu, ben, { roomId: ROOM, sessionId: "tab-ben" });
+  const arrive = async (who: string): Promise<Seat> => {
+    const seat = await sit(sfu, person(who, `${who}@example.test`), { roomId: ROOM, sessionId: `tab-${who}` });
+    return { ...seat, join: () => seat.ask("joinRoom", { roomId: ROOM, sessionId: `tab-${who}`, transports: { producer: true } }) };
+  };
   const host = await sit(sfu, person("Ada", "ada@example.test"), { roomId: ROOM, sessionId: "tab-ada", opens: true });
   await host.join();
-  const member = await arrive();
+  const member = await arrive("Ben");
   await letIn(host, member, (userId) => host.ask("admitUser", { userId }));
   await member.ask("createProducerTransport");
   const producers = { audio: (await publish(member, "audio")).producerId, video: (await publish(member, "video")).producerId };
   const memberId = (await host.heard("newProducer", ({ producerId }) => producerId === producers.audio) as unknown as { producerUserId: string }).producerUserId;
   const comeBack = async () => {
-    const seat = await arrive();
+    const seat = await arrive("Ben");
     expect((await seat.join()).status).toBe("joined");
-    const toldOff = seat.events
-      .filter(({ event, payload }) => /^participant(Muted|CameraOff)$/.test(event) && payload.userId === memberId)
-      .map(({ event }) => event);
-    return { seat, toldOff };
+    return { seat, toldOff: turnOffs(seat) };
   };
-  return { host, member, memberId, producers, comeBack };
+  return { sfu, host, member, memberId, producers, arrive, comeBack };
 };
 
 const holdPongs = (seat: Seat) => {
@@ -107,18 +123,67 @@ describe("a person the host turned off while they were away", () => {
   it.each([
     ["is told again when only an older ping was answered after the mute", ["muteAll"], ["participantMuted"]],
     ["is told only what came after the last ping they answered", ["muteAll", "closeAllVideo"], ["participantCameraOff"]],
-  ])("%s", async (_, turnOffs, expected) => {
+  ])("%s", async (_, presses, expected) => {
     config.socket.pingIntervalMs = PING_MS;
     const call = await startCall();
     const pinged = holdPongs(call.member);
     let answerPing = await pinged();
-    for (const turnOff of turnOffs) {
-      await call.host.ask(turnOff);
+    for (const press of presses) {
+      await call.host.ask(press);
       answerPing();
       answerPing = await pinged();
     }
 
     call.member.socket.io.engine.close();
     expect((await call.comeBack()).toldOff).toEqual(expected);
+  });
+
+  it("is told again when the line broke while the server was opening the way back", async () => {
+    const call = await startCall();
+    call.member.socket.io.engine.close();
+    await call.host.ask("muteAll");
+    const transports = holdTransports(call.sfu);
+    const returning = await call.arrive("Ben");
+    returning.socket.emit("joinRoom", { roomId: ROOM, sessionId: "tab-Ben", transports: { producer: true } });
+    await transports.asked();
+    const line = returning.socket.id!;
+    returning.socket.io.engine.close();
+    await vi.waitFor(() => expect(call.sfu.io.sockets.sockets.has(line)).toBe(false));
+    transports.release();
+
+    expect((await call.comeBack()).toldOff).toEqual(["participantMuted"]);
+  });
+});
+
+describe("a person who is still joining when the host mutes everyone", () => {
+  it.each<[string, (call: Call) => Promise<{ seat: Seat; joined: Promise<unknown> }>]>([
+    ["for the first time", async ({ host, arrive }) => {
+      const seat = await arrive("Cleo");
+      return { seat, joined: letIn(host, seat, (userId) => host.ask("admitUser", { userId })) };
+    }],
+    ["again", async ({ member, arrive }) => {
+      member.socket.io.engine.close();
+      const seat = await arrive("Ben");
+      return { seat, joined: seat.join() };
+    }],
+  ])("%s is told before the join is answered", async (_, startJoining) => {
+    const call = await startCall();
+    const transports = holdTransports(call.sfu);
+    const { seat, joined } = await startJoining(call);
+    await transports.asked();
+    await call.host.ask("muteAll");
+    transports.release();
+    await joined;
+
+    expect(turnOffs(seat)).toEqual(["participantMuted"]);
+  });
+
+  it("is told when nothing of theirs is published yet", async () => {
+    const { host, arrive } = await startCall();
+    const seat = await arrive("Cleo");
+    await letIn(host, seat, (userId) => host.ask("admitUser", { userId }));
+    await host.ask("muteAll");
+
+    await vi.waitFor(() => expect(turnOffs(seat)).toEqual(["participantMuted"]));
   });
 });
