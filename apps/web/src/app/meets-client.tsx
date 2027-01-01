@@ -2782,8 +2782,22 @@ export default function MeetsClient({
     stopVoiceAgent();
   }, [cancelVoiceKeyStart, stopVoiceAgent]);
 
+  const keepMediaForReload = () => {
+    const isCallRunning = showsCallOutcome && callJoinedAtRef.current !== null;
+    if (!isCallRunning) return;
+    saveRejoinIntent(
+      { roomId, clientId: resolveMeetingClientId(clientId) },
+      {
+        ...publishIntent(refs.deviceIntents.get()),
+        isAudioOnly: viewSettings.audioOnlyMode,
+        microphoneId: selectedAudioInputDeviceId,
+        cameraId: selectedVideoInputDeviceId,
+      },
+    );
+  };
   const { mounted } = useMeetLifecycle({
     cleanup: socket.closeConnection,
+    keepForReload: keepMediaForReload,
     abortControllerRef: refs.abortControllerRef,
   });
 
