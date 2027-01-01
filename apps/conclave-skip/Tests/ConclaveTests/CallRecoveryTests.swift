@@ -1,0 +1,269 @@
+#if os(macOS) && !SKIP
+import Foundation
+import Testing
+@testable import Conclave
+
+@MainActor
+@Suite(.serialized)
+struct CallRecoveryTests {
+    @MainActor
+    private final class Clock {
+        private(set) var now = 1_000.0
+        private var sleepers: [(until: Double, wake: CheckedContinuation<Void, Never>)] = []
+
+        func pause(_ seconds: Double) async {
+            await withCheckedContinuation { sleepers.append((now + seconds, $0)) }
+        }
+
+        func isPaused(for seconds: Double) -> Bool {
+            sleepers.contains { $0.until == now + seconds }
+        }
+
+        func move(_ seconds: Double) {
+            now += seconds
+            let due = sleepers.filter { $0.until <= now }
+            sleepers.removeAll { $0.until <= now }
+            for sleeper in due { sleeper.wake.resume() }
+        }
+    }
+
+    private enum Line {
+        case open
+        case away
+        case hanging
+        case answers(Error)
+    }
+
+    @MainActor
+    private final class Rig {
+        let call = RejoinHarness()
+        let links = LinkRig()
+        let clock = Clock()
+        var line = Line.open
+        var tries = 0
+        var isOffline = false
+        private var hanging: [CheckedContinuation<Void, Never>] = []
+        var viewModel: MeetingViewModel { call.viewModel }
+
+        @MainActor init() {
+            call.calls.releaseAll()
+            call.media.isConfigured = false
+            links.answers["usual"] = .success(())
+            let links = links
+            let clock = clock
+            viewModel.versionGateFetch = { .payload(nil) }
+            viewModel.recoveryClock = { clock.now }
+            viewModel.recoveryPause = { await clock.pause($0) }
+            viewModel.askToJoin = { [weak self] _ in
+                guard let self else { throw CancellationError() }
+                self.tries += 1
+                switch self.line {
+                case .away: throw URLError(.cannotConnectToHost)
+                case .hanging: await withCheckedContinuation { self.hanging.append($0) }
+                case .open, .answers: break
+                }
+                return SfuJoinInfo(token: "token", sfuUrl: "https://usual.test", iceServers: nil)
+            }
+            viewModel.makeOpening = { _ in links.opening() }
+            viewModel.socketManager.testJoinRoom = { [weak self] _, _ in
+                if case .answers(let error) = self?.line { throw error }
+                return JoinRoomResponse(rtpCapabilities: RtpCapabilities(codecs: nil, headerExtensions: nil),
+                                        existingProducers: [], status: "joined", roomId: "room-a")
+            }
+            viewModel.premeeting.handleIncomingURL("https://conclave.acmvit.in/room-a")
+            viewModel.premeeting.setGuestName("Ana")
+        }
+
+        @MainActor func join(micOn: Bool = false) async -> Bool {
+            viewModel.joinRoom(roomId: "room-a", displayName: "Ana", clientId: "test-client")
+            guard await reaches(.joined) else { return false }
+            viewModel.state.isMuted = !micOn
+            tries = 0
+            return true
+        }
+
+        @MainActor func reaches(_ state: ConnectionState) async -> Bool {
+            await settle { self.viewModel.state.connectionState == state }
+        }
+
+        @MainActor func lose(_ line: Line) async -> Bool {
+            self.line = line
+            viewModel.socketManager.isConnected = false
+            viewModel.socketManager.onDisconnected?("transport close")
+            return await settle { self.tries == 1 || (self.isOffline && self.viewModel.recovery.isActive) }
+        }
+
+        @MainActor func loseTheNetwork() async {
+            isOffline = true
+            await viewModel.networkReachabilityChanged(true)
+        }
+
+        @MainActor func findANetwork() async -> Bool {
+            isOffline = false
+            await viewModel.networkReachabilityChanged(false)
+            guard await settle({ self.clock.isPaused(for: 0.5) }) else { return false }
+            clock.move(0.5)
+            return true
+        }
+
+        @MainActor func wait(_ seconds: Int) async -> Bool {
+            for _ in 0..<seconds {
+                guard await settle({ self.hasNothingDue }) else { return false }
+                clock.move(1)
+            }
+            return await settle { self.hasNothingDue }
+        }
+
+        @MainActor private var hasNothingDue: Bool {
+            if viewModel.recovery.phase == .trying {
+                guard case .hanging = line else { return false }
+            }
+            switch viewModel.recovery.step(now: clock.now, isOffline: isOffline) {
+            case .rest: return true
+            case .pause(let seconds): return clock.isPaused(for: seconds)
+            case .tryNow, .dropTry, .giveUp: return false
+            }
+        }
+
+        @MainActor var isInTheCall: Bool {
+            viewModel.premeeting.root == PremeetingRootDecision.call
+        }
+
+        @MainActor func finish() async {
+            for ask in hanging { ask.resume() }
+            hanging.removeAll()
+            await call.finish()
+            clock.move(1_000_000)
+        }
+    }
+
+    @Test func aCallComesBackAloneAfterThreeMinutesAwayAndAMuteMadeMeanwhileStays() async {
+        let rig = Rig()
+        #expect(await rig.join(micOn: true))
+        #expect(await rig.lose(.away))
+        #expect(await rig.wait(60))
+        rig.viewModel.toggleMute()
+        #expect(await rig.wait(120))
+        #expect(rig.isInTheCall)
+        #expect(rig.viewModel.state.isRecoveringConnection)
+        rig.line = .open
+        #expect(await rig.wait(8))
+        #expect(rig.viewModel.state.connectionState == .joined)
+        #expect(!rig.viewModel.state.isRecoveringConnection)
+        #expect(rig.viewModel.state.isMuted)
+        await rig.finish()
+    }
+
+    @Test func afterFiveMinutesThePersonIsToldTheConnectionWasLostAndCanRejoin() async {
+        let rig = Rig()
+        #expect(await rig.join())
+        #expect(await rig.lose(.away))
+        #expect(await rig.wait(299))
+        #expect(rig.isInTheCall)
+        #expect(rig.viewModel.recovery.isActive)
+        #expect(await rig.wait(1))
+        #expect(await settle { rig.viewModel.lastJoinContext == nil })
+        #expect(rig.viewModel.state.terminalOutcome?.kind == .connectionLost)
+        #expect(rig.viewModel.premeeting.root == PremeetingRootDecision.home)
+        #expect(rig.viewModel.premeeting.path.isEmpty)
+        #expect(rig.viewModel.premeeting.home.card?.kind == .lostConnection)
+        #expect(rig.viewModel.rejoinContext?.roomId == "room-a")
+        await rig.finish()
+    }
+
+    @Test func withoutANetworkNoTryIsSpentAndItsReturnTriesAtOnce() async {
+        let rig = Rig()
+        #expect(await rig.join())
+        await rig.loseTheNetwork()
+        #expect(await rig.lose(.away))
+        #expect(await rig.wait(19))
+        #expect(rig.tries == 0)
+        rig.line = .open
+        #expect(await rig.findANetwork())
+        #expect(await rig.reaches(.joined))
+        #expect(rig.tries == 1)
+        await rig.finish()
+    }
+
+    @Test func aNetworkThatReturnsDuringAHangingTryStartsANewOne() async {
+        let rig = Rig()
+        #expect(await rig.join())
+        #expect(await rig.lose(.hanging))
+        await rig.loseTheNetwork()
+        rig.line = .open
+        #expect(await rig.findANetwork())
+        #expect(await rig.reaches(.joined))
+        #expect(rig.tries == 2)
+        await rig.finish()
+    }
+
+    @Test func aTryThatHearsNothingMakesWayForAnother() async {
+        let rig = Rig()
+        #expect(await rig.join())
+        #expect(await rig.lose(.hanging))
+        #expect(await rig.wait(24))
+        #expect(rig.tries == 1)
+        #expect(await rig.wait(2))
+        #expect(await settle { rig.tries == 2 })
+        await rig.finish()
+    }
+
+    @Test func comingToTheFrontTriesAtOnceAndPressingTryNowTwiceTriesOnce() async {
+        let rig = Rig()
+        #expect(await rig.join())
+        #expect(await rig.lose(.away))
+        #expect(await rig.wait(20))
+        let before = rig.tries
+        rig.viewModel.handleAppEnteredBackground()
+        rig.viewModel.handleAppBecameActive()
+        #expect(await settle { rig.tries == before + 1 })
+        #expect(await rig.wait(0))
+        let pressed = rig.tries
+        rig.line = .hanging
+        rig.viewModel.retryRecoveryNow()
+        rig.viewModel.retryRecoveryNow()
+        #expect(await settle { rig.tries == pressed + 1 })
+        #expect(await rig.wait(5))
+        #expect(rig.tries == pressed + 1)
+        await rig.finish()
+    }
+
+    @Test func aPhoneThatSleptPastTheLimitStillTriesBeforeItGivesUp() async {
+        let rig = Rig()
+        #expect(await rig.join())
+        #expect(await rig.lose(.away))
+        #expect(await rig.wait(5))
+        rig.line = .open
+        rig.clock.move(900)
+        #expect(await rig.reaches(.joined))
+        await rig.finish()
+    }
+
+    @Test(arguments: [
+        (JoinRefusal(message: "You are not allowed to join this meeting.", hasEnded: false), MeetingTerminalOutcomeKind.removed),
+        (JoinRefusal(message: "Thanks for coming", hasEnded: true), .endedByHost),
+        (JoinRefusal(message: "Webinar is locked.", hasEnded: false), .connectionLost)
+    ])
+    func aFinalAnswerEndsTheCallAtOnce(refusal: JoinRefusal, outcome: MeetingTerminalOutcomeKind) async {
+        let rig = Rig()
+        #expect(await rig.join())
+        #expect(await rig.lose(.answers(refusal)))
+        #expect(await settle { rig.viewModel.state.terminalOutcome?.kind == outcome })
+        #expect(rig.tries == 1)
+        #expect(rig.viewModel.premeeting.root == PremeetingRootDecision.home)
+        #expect(rig.viewModel.premeeting.path.isEmpty)
+        #expect(!rig.viewModel.recovery.isActive)
+        await rig.finish()
+    }
+
+    @Test func aFullRoomIsAskedAFewTimesAndNotForFiveMinutes() async {
+        let rig = Rig()
+        #expect(await rig.join())
+        #expect(await rig.lose(.answers(JoinRefusal(message: "This meeting is full.", hasEnded: false))))
+        #expect(await rig.wait(40))
+        #expect(rig.viewModel.state.terminalOutcome?.kind == .connectionLost)
+        #expect(rig.tries == CallRecovery.refusalLimit)
+        await rig.finish()
+    }
+}
+#endif

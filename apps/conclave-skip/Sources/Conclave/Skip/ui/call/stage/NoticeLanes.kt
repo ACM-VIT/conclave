@@ -236,10 +236,7 @@ internal fun noticeBannerKind(notice: MeetingNotice): ConclaveBannerKind = when 
 internal fun noticeBannerText(notice: MeetingNotice): String = when (notice.kind) {
     NoticeKind.offline -> conclaveString("stg_banner_offline")
     NoticeKind.captivePortal -> conclaveString("stg_banner_captive_portal")
-    NoticeKind.reconnecting -> {
-        val title = conclaveString("stg_banner_reconnecting")
-        if (notice.count > 0) title + "\n" + conclaveString("stg_banner_attempt", notice.count, notice.total) else title
-    }
+    NoticeKind.reconnecting -> conclaveString("stg_banner_reconnecting")
     NoticeKind.serverRestart -> if (notice.serverText.isNotEmpty()) notice.serverText else conclaveString("stg_banner_server_restart")
     NoticeKind.recapPosting -> conclaveString("ctl_banner_recap")
     NoticeKind.recapFailed -> conclaveString("ctl_banner_recap_failed")

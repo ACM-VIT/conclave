@@ -8,7 +8,6 @@ import io.socket.client.Socket
 import io.socket.engineio.client.transports.Polling
 import io.socket.engineio.client.transports.WebSocket
 import java.net.URLEncoder
-import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellableContinuation
@@ -19,7 +18,6 @@ private const val LINK_TIMEOUT_MS = 15_000L
 
 internal class SfuLink(internal val route: SfuRoute, internal val token: String, isEarly: Boolean) {
     private val main = Handler(Looper.getMainLooper())
-    private val auth = ConcurrentHashMap<String, Any>(mapOf("token" to token))
     internal val socket: Socket
     internal val manager: Manager
     private var opening: CancellableContinuation<Unit>? = null
@@ -30,18 +28,14 @@ internal class SfuLink(internal val route: SfuRoute, internal val token: String,
     internal var onEnded: (() -> Unit)? = null
 
     init {
-        if (isEarly) auth["early"] = true
         socket = IO.socket(route.url, IO.Options().apply {
             forceNew = true
             reconnection = false
-            reconnectionAttempts = 8
-            reconnectionDelay = 1000
-            reconnectionDelayMax = 5000
             webSocketFactory = SfuWebSocketFactory
             query = "token=${URLEncoder.encode(token, "UTF-8")}"
             transports = if (route.isWebSocketOnly) arrayOf(WebSocket.NAME) else arrayOf(Polling.NAME, WebSocket.NAME)
             @Suppress("UNCHECKED_CAST")
-            auth = this@SfuLink.auth as Map<String, String>
+            auth = (if (isEarly) mapOf("token" to token, "early" to true) else mapOf("token" to token)) as Map<String, String>
         })
         manager = socket.io()
     }
@@ -66,8 +60,6 @@ internal class SfuLink(internal val route: SfuRoute, internal val token: String,
         onEnded = null
         isOpen = false
         socket.off()
-        auth.remove("early")
-        manager.reconnection(true)
     }
 
     private fun didOpen() {

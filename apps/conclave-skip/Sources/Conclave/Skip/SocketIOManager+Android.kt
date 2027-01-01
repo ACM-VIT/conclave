@@ -262,7 +262,6 @@ internal class SocketIOManager {
     internal var onConnected: (() -> Unit)? = null
     internal var onDisconnected: ((String?) -> Unit)? = null
     internal var onError: ((Error) -> Unit)? = null
-    internal var onReconnectFailed: (() -> Unit)? = null
 
     internal var onWaitingRoomStatus: ((WaitingRoomStatusNotification) -> Unit)? = null
     internal var onJoinApproved: ((JoinDecisionNotification) -> Unit)? = null
@@ -402,13 +401,6 @@ internal class SocketIOManager {
     }
 
     private fun watchConnection(currentSocket: Socket, currentManager: Manager) {
-        currentSocket.on(Socket.EVENT_CONNECT, Emitter.Listener {
-            if (socket !== currentSocket) return@Listener
-            isConnected = true
-            connectionError = null
-            onConnected?.invoke()
-        })
-
         currentSocket.on(Socket.EVENT_DISCONNECT, Emitter.Listener { args ->
             if (socket !== currentSocket) return@Listener
             isConnected = false
@@ -422,24 +414,6 @@ internal class SocketIOManager {
             val error = ErrorException(socketClientErrorMessage(args.firstOrNull(), "Socket error"))
             connectionError = error
             onError?.invoke(error)
-        })
-
-        currentSocket.on(Socket.EVENT_CONNECT_ERROR, Emitter.Listener { args ->
-            if (socket !== currentSocket) return@Listener
-            val refusedByServer = args.firstOrNull() !is Throwable
-            val error = ErrorException(socketClientErrorMessage(args.firstOrNull(), "Connection error"))
-            connectionError = error
-            onError?.invoke(error)
-            if (refusedByServer && !isIntentionalDisconnect) {
-                onReconnectFailed?.invoke()
-            }
-        })
-
-        currentManager.on(Manager.EVENT_RECONNECT_FAILED, Emitter.Listener {
-            if (socket !== currentSocket || manager !== currentManager) return@Listener
-            if (!isIntentionalDisconnect) {
-                onReconnectFailed?.invoke()
-            }
         })
     }
 
@@ -521,7 +495,7 @@ internal class SocketIOManager {
                 if (redirectUrl != null) {
                     throw JoinRoomRedirectException(errorMessage, redirectUrl)
                 }
-                throw ErrorException(errorMessage)
+                throw JoinRefusal(message = errorMessage, hasEnded = errorObject?.optJSONObject("roomEnded") != null)
             }
 
             val (rtpCapabilitiesJson, response) = withContext(Dispatchers.Default) {

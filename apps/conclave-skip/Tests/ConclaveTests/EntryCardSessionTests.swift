@@ -236,10 +236,7 @@ struct EntryCardSessionTests {
         let rig = Rig([.status("joined"), .refusal("No room found.")])
         rig.join()
         #expect(await rig.reaches(.joined))
-        rig.viewModel.state.connectionState = .reconnecting
-        rig.viewModel.state.isRecoveringConnection = true
-        rig.viewModel.shouldRejoinAfterReconnect = true
-        await rig.viewModel.rejoinIfPossible()
+        rig.viewModel.recoverLostLine()
         #expect(await rig.reaches(.disconnected))
         #expect(await settle { rig.viewModel.lastJoinContext == nil })
         #expect(rig.viewModel.premeeting.root == PremeetingRootDecision.home)
