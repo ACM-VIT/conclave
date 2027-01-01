@@ -414,6 +414,24 @@ final class AudioRouteOwner {
         return action
     }
 
+    func followSystemRoute(_ state: AudioRoutePlatformState) {
+        let previous = platform
+        platform = state
+        let isMoved = !state.currentId.isEmpty && state.currentId != previous.currentId
+        confirmPendingIfLanded()
+        if isMoved, phase != .switching, !routeMatches(state.currentId, preferredRouteIntent) {
+            recordIntent(id: state.currentId)
+            backend?.adoptOutput(state.currentId)
+            let previousIsGone = !previous.currentId.isEmpty && !state.options.contains(where: { $0.id == previous.currentId })
+            if previousIsGone || optionOrInput(state.currentId)?.kind.isExternal == true {
+                postRouteEvent(routeId: state.currentId)
+            }
+            record("system:\(state.currentId)")
+        }
+        checkPendingTimeout()
+        publishSnapshot()
+    }
+
     func reportInterruptionEvent(_ event: AudioInterruptionEvent) {
         let current = presence?.snapshot.interruption ?? lastInterruption
         let next = AudioInterruptionPolicy.next(current: current, event: event)

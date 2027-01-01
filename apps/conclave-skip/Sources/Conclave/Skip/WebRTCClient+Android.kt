@@ -1813,9 +1813,12 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
     private var selectedAudioInputDeviceId: String? = null
     private var audioDeviceModule: JavaAudioDeviceModule? = null
     internal var callAudioLane: CallAudioLane = CallAudioLane.shared
+    internal var systemCall: SystemCall = SystemCall.shared
     private val callAudioRouter: CallAudioRouter by lazy {
-        CallAudioRouter(ProcessInfo.processInfo.androidContext, callAudioLane, callAudioRouterListener)
+        CallAudioRouter(ProcessInfo.processInfo.androidContext, callAudioLane, callAudioRouterListener, systemCall)
     }
+    private var audioRouteChoice = 0
+    private var isCallOnHold = false
     private var callAudioReading: CallAudioRouteReading? = null
     private var callAudioSession = 0L
     private var callAudioMoves = 0
@@ -5429,7 +5432,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
 
         clearLocalAudioCapture()
         audioDeviceModule?.setMicrophoneMute(true)
-        audioDeviceModule?.setSpeakerMute(false)
+        audioDeviceModule?.setSpeakerMute(isCallOnHold)
         callAudioRouter.clearInput(audioDeviceModule)
         audioStartOrEnableOwner = 0L
         localAudioTargetEnabled = false
@@ -5460,7 +5463,8 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
     internal fun getLocalVideoTrack(): Any? = localVideoTrackWrapper
 
     /** Keys the self tile on the committed renderable, which an off-main camera start installs only after its produce. */
-    internal fun localVideoStageKey(): String = localVideoTrackWrapper?.rtcVideoTrack?.id() ?: ""
+    internal fun localVideoStageKey(): String =
+        localVideoTrackWrapper?.takeIf { it.isEnabled }?.rtcVideoTrack?.id() ?: ""
 
     internal fun remoteVideoTrack(forUserId: String): VideoTrackWrapper? {
         val normalized = forUserId.trim()
@@ -5530,6 +5534,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
                 inputId = selectedAudioInputDeviceId,
                 records = shouldLocalAudioCaptureStayActive(),
                 acknowledgedMoves = callAudioMoves,
+                choice = audioRouteChoice,
                 audioModule = audioDeviceModule,
             )
         )
@@ -5715,7 +5720,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
     private fun applyLocalAudioCaptureState(shouldRecord: Boolean) {
         if (shouldRecord) callAudioRouter.unmuteMicrophone()
         audioDeviceModule?.setMicrophoneMute(!shouldRecord)
-        audioDeviceModule?.setSpeakerMute(false)
+        audioDeviceModule?.setSpeakerMute(isCallOnHold)
         localAudioTrack?.setEnabled(shouldRecord)
         if (shouldRecord) {
             val producer = audioProducer
@@ -5731,7 +5736,16 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         }
     }
 
+    internal fun setCallOnHold(onHold: Boolean) {
+        if (isCallOnHold == onHold) return
+        isCallOnHold = onHold
+        ActivityWebViewRegistry.setSilenced(onHold)
+        audioDeviceModule?.setSpeakerMute(onHold)
+        reassertCallAudioCaptureIfActive()
+    }
+
     private fun forceUnmuteMicrophoneCapture() {
+        if (isCallOnHold) return
         audioDeviceModule?.setMicrophoneMute(false)
         callAudioRouter.unmuteMicrophone()
     }
@@ -5744,7 +5758,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
     }
 
     private fun shouldLocalAudioCaptureStayActive(requested: Boolean): Boolean {
-        return localAudioTargetEnabled && (requested || localAudioEnabled || audioStartOrEnableInFlight)
+        return localAudioTargetEnabled && !isCallOnHold && (requested || localAudioEnabled || audioStartOrEnableInFlight)
     }
 
     private fun shouldLocalAudioCaptureStayActive(): Boolean {
@@ -6037,10 +6051,10 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         val reading = audioRouteReading()
         val outputs = reading.outputs
         val selected = selectedAudioOutputDeviceId
-        if (!selected.isNullOrBlank() && outputs.any { CallRouteDevices.matches(selected, it, CallRouteDirection.output) }) {
+        if (!reading.isSystemRoute && !selected.isNullOrBlank() && outputs.any { CallRouteDevices.matches(selected, it, CallRouteDirection.output) }) {
             return selected
         }
-        val current = if (Build.VERSION.SDK_INT >= 31) {
+        val current = if (Build.VERSION.SDK_INT >= 31 || reading.isSystemRoute) {
             reading.current?.takeIf { current -> outputs.any { it.id == current.id } }
                 ?: outputs.firstOrNull { CallRouteDevices.isExternal(it) }
                 ?: CallRouteDevices.fallbackOutput(outputs)
@@ -6068,6 +6082,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
             return false
         }
         selectedAudioInputDeviceId = trimmed.ifEmpty { null }
+        audioRouteChoice += 1
         applyChosenCallAudioRoute()
         return true
     }
@@ -6081,6 +6096,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
             return false
         }
         selectedAudioOutputDeviceId = trimmed.ifEmpty { null }
+        audioRouteChoice += 1
         if (trimmed.isEmpty() || routeOwner.route.phase == RouteSwitchPhase.switching) callAudioRouter.forgetRefusals()
         applyChosenCallAudioRoute()
         return true
@@ -6127,6 +6143,15 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
     }
 
     private fun reportPendingRouteChange() {
+        val reading = callAudioReading
+        if (reading?.isSystemRoute == true) {
+            pendingRouteChangeReason = null
+            if (reading.isSystemMoving) return
+            val state = buildRoutePlatformState() ?: return
+            rememberRouteState(state)
+            routeOwner.followSystemRoute(state)
+            return
+        }
         val reason = pendingRouteChangeReason
         if (reason == null) {
             publishRouteState()
@@ -6169,7 +6194,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
                 productName = it.productName?.toString(),
             )
         }
-        val currentId = if (Build.VERSION.SDK_INT >= 31) {
+        val currentId = if (Build.VERSION.SDK_INT >= 31 || reading.isSystemRoute) {
             reading.current
                 ?.takeIf { current -> outputs.any { CallRouteDevices.isSame(it, current) } }
                 ?.let { CallRouteDevices.selectionId(it, CallRouteDirection.output) }

@@ -444,6 +444,7 @@ final class MeetingViewModel {
     private(set) var joinAutomaticRetryCount = 0
 
     private var isCameraSuspendedForHold = false
+    private var unmutesAfterHold = false
     private var cameraHoldTransitionTask: Task<Void, Never>?
     private var cameraHoldRevision = 0
     private var cameraHoldSuspendDepth = 0
@@ -658,7 +659,13 @@ final class MeetingViewModel {
     private var pendingProducerRetryTask: Task<Void, Never>?
 
     private var muteToggleToken: UUID? = nil {
-        didSet { requestShellRefresh(); requestStageRefresh() }
+        didSet {
+            requestShellRefresh()
+            requestStageRefresh()
+            #if SKIP
+            unmuteAfterHold()
+            #endif
+        }
     }
     private var isMuteToggleInFlight: Bool { muteToggleToken != nil }
 
@@ -6058,6 +6065,7 @@ final class MeetingViewModel {
         case .mute:
 
             localMuteIntentRevision += 1
+            unmutesAfterHold = false
             webRTCClient.suspendLocalAudioForRecovery()
             state.isMuted = true
             syncCallPresenceState()
@@ -6404,6 +6412,7 @@ final class MeetingViewModel {
         if producer.kind == "audio", producer.type == ProducerType.webcam.rawValue {
 
             localMuteIntentRevision += 1
+            unmutesAfterHold = false
             webRTCClient.suspendLocalAudioForRecovery()
             state.isMuted = true
             syncCallPresenceState()
@@ -10058,9 +10067,16 @@ final class MeetingViewModel {
             }
         case .hold:
 
+            #if SKIP
+            let wasUnmuted = !state.isMuted
+            webRTCClient.setCallOnHold(true)
+            #endif
             if !state.isMuted {
                 shell.toggleMicrophone()
             }
+            #if SKIP
+            if wasUnmuted { unmutesAfterHold = state.isMuted }
+            #endif
 
             setCameraSuspendedForHold(true)
 
@@ -10068,12 +10084,30 @@ final class MeetingViewModel {
         case .resume:
 
             setCameraSuspendedForHold(false)
+            #if SKIP
+            webRTCClient.setCallOnHold(false)
+            requestShellRefresh()
+            unmuteAfterHold()
+            #else
             stage.post(StageEvent.make(kind: "resumedMuted"))
             requestShellRefresh()
+            #endif
         case .returnToCall:
             beginPipReturn()
         }
     }
+
+    #if SKIP
+
+    private func unmuteAfterHold() {
+        guard unmutesAfterHold else { return }
+        Task { @MainActor [weak self] in
+            guard let self, self.unmutesAfterHold, !self.isCameraSuspendedForHold, !self.isMuteToggleInFlight else { return }
+            self.unmutesAfterHold = false
+            if self.state.isMuted { self.shell.toggleMicrophone() }
+        }
+    }
+    #endif
 
     func setCameraSuspendedForHold(_ suspended: Bool) {
         guard suspended != isCameraSuspendedForHold else { return }
@@ -10081,6 +10115,7 @@ final class MeetingViewModel {
         #if os(iOS) || SKIP
         if suspended { webRTCClient.fenceLocalVideoForHold() }
         #endif
+        requestStageRefresh()
         cameraHoldRevision += 1
         let revision = cameraHoldRevision
         let generation = cameraHoldGeneration
@@ -10106,6 +10141,8 @@ final class MeetingViewModel {
     func resumeFromHold() {
         #if os(iOS) && !SKIP
         CallKitPresenceAdapter.shared.requestResumeFromHold()
+        #elseif SKIP
+        CallNotificationBridge.resumeFromHold()
         #endif
     }
 
@@ -10593,6 +10630,7 @@ final class MeetingViewModel {
         isPipStashed = false
         endPipStart()
         isCameraSuspendedForHold = false
+        unmutesAfterHold = false
         cameraHoldRevision += 1
         cameraHoldGeneration += 1
         cameraHoldSuspendDepth = 0
@@ -10603,6 +10641,7 @@ final class MeetingViewModel {
         #endif
         #if SKIP
 
+        webRTCClient.setCallOnHold(false)
         PermissionHelper.dropQueuedNotificationsPermissionRequest()
         PipManager.configureForActiveCall(active: false)
         PipManager.exitPip()
@@ -11069,6 +11108,7 @@ final class MeetingViewModel {
             return
         }
         guard !state.mediaPublishingDisabled else { return }
+        unmutesAfterHold = false
         if micReplay.isActive && state.isMuted { return }
         if isMuteToggleInFlight {
 

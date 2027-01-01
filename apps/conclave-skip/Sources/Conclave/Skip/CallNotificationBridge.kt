@@ -41,12 +41,14 @@ object CallNotificationBridge {
 
     @Volatile private var fixtureOnly = false
 
-    internal fun presenceAdapters(presence: CallPresence): CallPresenceAdapters {
+    internal fun presenceAdapters(presence: CallPresence, systemCall: SystemCall = SystemCall.shared): CallPresenceAdapters {
         this.presence = presence
         fixtureOnly = false
         CallActionDispatcher.attach(presence)
 
-        return CallPresenceAdapters(skip.lib.Array(listOf(adapter(), PipManager.presenceAdapter(presence))))
+        return CallPresenceAdapters(
+            skip.lib.Array(listOf(adapter(), systemCall.presenceAdapter(), PipManager.presenceAdapter(presence)))
+        )
     }
 
     internal fun fixtureAdapters(presence: CallPresence): CallPresenceAdapters {
@@ -73,6 +75,10 @@ object CallNotificationBridge {
             CallNotificationServiceCommand.stop -> stop()
             else -> Unit
         }
+    }
+
+    fun resumeFromHold() {
+        SystemCall.shared.resume()
     }
 
     fun repostCurrent() {

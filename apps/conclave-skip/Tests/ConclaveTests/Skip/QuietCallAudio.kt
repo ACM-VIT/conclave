@@ -16,6 +16,16 @@ private object NobodyListening : CallAudioRouterListener {
     override fun otherCallAudioChanged(session: Long, hasAudio: Boolean) {}
 }
 
+internal fun systemCallNobodyTakes(): SystemCall {
+    val lane = CallAudioLane(Handler(Looper.getMainLooper()))
+    return SystemCall(
+        lane = lane,
+        makeLine = { throw UnsupportedOperationException("no calls here") },
+        makeOtherCalls = { OtherCalls(RuntimeEnvironment.getApplication(), lane.handler) },
+        command = { _, _ -> },
+    )
+}
+
 internal fun useThisTestsContext() {
     skip.foundation.ProcessInfo::class.java.getDeclaredField("launchContext").apply { isAccessible = true }
         .set(skip.foundation.ProcessInfo.processInfo, null)

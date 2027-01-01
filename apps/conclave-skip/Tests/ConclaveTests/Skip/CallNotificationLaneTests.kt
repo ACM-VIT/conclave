@@ -205,7 +205,7 @@ class CallNotificationLaneTests {
         )
         presence.apply(CallPresenceInputs.make(callSession = 1, sessionPhase = MeetingPhaseKind.entering))
         apply(muted = true)
-        presence.adapters = CallNotificationBridge.presenceAdapters(presence)
+        presence.adapters = CallNotificationBridge.presenceAdapters(presence, systemCallNobodyTakes())
 
         for (muted in listOf(false, true, false)) apply(muted)
         shadowOf(Looper.getMainLooper()).idle()
@@ -222,7 +222,7 @@ class CallNotificationLaneTests {
             presence.apply(CallPresenceInputs.make(callSession = callSession, sessionPhase = phase, isMuted = muted))
         apply(1, MeetingPhaseKind.entering)
         apply(1, MeetingPhaseKind.inCall)
-        presence.adapters = CallNotificationBridge.presenceAdapters(presence)
+        presence.adapters = CallNotificationBridge.presenceAdapters(presence, systemCallNobodyTakes())
 
         apply(1, MeetingPhaseKind.home)
         val stop = shadowOf(context).nextStartedService
