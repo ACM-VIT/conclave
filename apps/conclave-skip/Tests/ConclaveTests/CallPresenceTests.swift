@@ -95,9 +95,9 @@ struct CallPresenceTests {
             }
             return presence.snapshot
         }
-        func result(_ kind: SystemCallCommandKind, _ snap: CallPresenceSnapshot, pending: Bool = false, session: Int? = nil) -> SystemCommandResult {
+        func result(_ kind: SystemCallCommandKind, _ snap: CallPresenceSnapshot, pending: Bool = false, source: SystemCallSource = .callKit, session: Int? = nil) -> SystemCommandResult {
             SystemCallCommandPolicy.result(
-                SystemCallCommand(kind: kind, source: .callKit, presenceSession: session ?? snap.presenceSession),
+                SystemCallCommand(kind: kind, source: source, presenceSession: session ?? snap.presenceSession),
                 snapshot: snap,
                 isMicrophonePending: pending
             )
@@ -117,6 +117,9 @@ struct CallPresenceTests {
         #expect(result(.unmute, liveUnmuted) == .alreadyInEffect)
         #expect(result(.unmute, liveMuted) == .dispatched)
         #expect(result(.unmute, liveMuted, pending: true) == .duplicate)
+        #expect(result(.unmute, liveMuted, pending: true, source: .telecom) == .dispatched)
+        #expect(result(.mute, liveMuted, pending: true, source: .telecom) == .dispatched)
+        #expect(result(.mute, CallPresenceSnapshot.idle, source: .telecom) == .unavailable)
         #expect(result(.unmute, snapshot(.inCall, muted: true, attendee: true)) == .unavailable)
         #expect(result(.unmute, snapshot(.recovering, muted: true)) == .dispatched)
         #expect(result(.unmute, snapshot(.waiting, muted: true)) == .unavailable)

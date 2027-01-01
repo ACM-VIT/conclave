@@ -38,6 +38,8 @@ Everything runs on the call audio thread, so `CallAudioRouter` reads the state w
 
 **On hold, nothing is sent and nothing is heard.** The microphone goes through the mute the app already has, so others see it, and the capture is shut as well. A shared screen stops sending its picture, also when the share starts or is renewed during the hold. Received audio and the page of a shared activity are silent. Afterwards an open microphone opens again and a muted one stays muted. A host who mutes the person wins, during the hold or right after it.
 
+**The last press on a watch wins.** The system tells the app once, so an unmute that comes while the mute is still on its way waits for it and then opens the microphone. Another mute on the watch takes the waiting unmute back.
+
 **Hanging up is the Leave command.** A watch sends the same command as the notification's button. A system call that ends is forgotten in the same step, so nothing can end it twice.
 
 **No new kind of foreground service.** The app's own service and its CallStyle notification stay as they are. The registration is kept out of the phone's call list.
@@ -64,5 +66,5 @@ Everything runs on the call audio thread, so `CallAudioRouter` reads the state w
 - `apps/conclave-skip/Sources/Conclave/Skip/OtherCalls.kt`: `OtherCalls`
 - `apps/conclave-skip/Sources/Conclave/Skip/CallAudioRouter.kt`: `authorityChanged`, `askSystem`
 - `apps/conclave-skip/Sources/Conclave/Core/Call/AudioRouteOwner.swift`: `followSystemRoute`
-- `apps/conclave-skip/Sources/Conclave/Features/Meeting/MeetingViewModel.swift`: `unmuteAfterHold`
+- `apps/conclave-skip/Sources/Conclave/Features/Meeting/MeetingViewModel.swift`: `unmuteOnceSettled`
 - `apps/conclave-skip/Tests/ConclaveTests/Skip/SystemCallTests.kt`, `CallHoldTests.kt`

@@ -141,6 +141,40 @@ class CallHoldTests {
         assertTrue(call.state.isMuted)
     }
 
+    private fun watchMutesAndUnmutesAtOnce() {
+        call.state.isMuted = false
+        system(SystemCallCommandKind.mute)
+        assertTrue(call.state.isMuted)
+        muteIsOnItsWay(skip.foundation.UUID())
+        system(SystemCallCommandKind.unmute)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(call.state.isMuted)
+    }
+
+    @Test
+    fun aWatchsUnmuteWaitsForItsMute() {
+        watchMutesAndUnmutesAtOnce()
+        muteIsOnItsWay(null)
+        assertTrue(microphoneOpens())
+    }
+
+    @Test
+    fun aSecondMuteOnTheWatchTakesTheUnmuteBack() {
+        watchMutesAndUnmutesAtOnce()
+        system(SystemCallCommandKind.mute)
+        muteIsOnItsWay(null)
+        assertFalse(microphoneOpens())
+    }
+
+    @Test
+    fun aHostsMuteTakesTheWatchsUnmuteBack() {
+        watchMutesAndUnmutesAtOnce()
+        hostMutes()
+        shadowOf(Looper.getMainLooper()).idle()
+        muteIsOnItsWay(null)
+        assertFalse(microphoneOpens())
+    }
+
     @Test
     fun aSharedScreenSendsNoPictureOnHold() {
         val client = call.webRTCClient

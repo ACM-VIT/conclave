@@ -499,6 +499,19 @@ class SystemCallTests {
     fun aLateYesIsNotTakenForTheNextCall() = joinAgainBeforeTheSystemAnswers(answer = true)
 
     @Test
+    fun aMuteRightAfterAnUnmuteOnTheWatchIsHeard() {
+        muteFromAWatch()
+        call.isMuted.value = false
+        pass(seconds = 0)
+        call.isMuted.value = true
+        pass(seconds = 0)
+        assertEquals(listOf(SystemCallCommandKind.unmute, SystemCallCommandKind.mute), commands)
+        call.isMuted.value = false
+        pass(seconds = 0)
+        assertEquals(SystemCallCommandKind.unmute, commands.last())
+    }
+
+    @Test
     fun leavingDuringThePhoneCallEndsTheWait() {
         joinInSystem()
         answerPhoneCall()

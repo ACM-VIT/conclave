@@ -444,7 +444,7 @@ final class MeetingViewModel {
     private(set) var joinAutomaticRetryCount = 0
 
     private var isCameraSuspendedForHold = false
-    private var unmutesAfterHold = false
+    private var unmutesOnceSettled = false
     private var cameraHoldTransitionTask: Task<Void, Never>?
     private var cameraHoldRevision = 0
     private var cameraHoldSuspendDepth = 0
@@ -663,7 +663,7 @@ final class MeetingViewModel {
             requestShellRefresh()
             requestStageRefresh()
             #if SKIP
-            unmuteAfterHold()
+            unmuteOnceSettled()
             #endif
         }
     }
@@ -6065,7 +6065,7 @@ final class MeetingViewModel {
         case .mute:
 
             localMuteIntentRevision += 1
-            unmutesAfterHold = false
+            unmutesOnceSettled = false
             webRTCClient.suspendLocalAudioForRecovery()
             state.isMuted = true
             syncCallPresenceState()
@@ -6412,7 +6412,7 @@ final class MeetingViewModel {
         if producer.kind == "audio", producer.type == ProducerType.webcam.rawValue {
 
             localMuteIntentRevision += 1
-            unmutesAfterHold = false
+            unmutesOnceSettled = false
             webRTCClient.suspendLocalAudioForRecovery()
             state.isMuted = true
             syncCallPresenceState()
@@ -10048,6 +10048,10 @@ final class MeetingViewModel {
     private func performSystemCallCommand(_ command: SystemCallCommand) {
         switch command.kind {
         case .mute:
+            #if SKIP
+            unmutesOnceSettled = false
+            if state.isMuted { return }
+            #endif
             switch shell.session.phase {
             case .entering, .waiting:
                 applyEntryMuteFromSystem()
@@ -10058,6 +10062,12 @@ final class MeetingViewModel {
                 }
             }
         case .unmute:
+            #if SKIP
+            if isMuteToggleInFlight {
+                unmutesOnceSettled = true
+                return
+            }
+            #endif
             shell.toggleMicrophone()
         case .cameraOn, .cameraOff:
             shell.toggleCamera()
@@ -10075,7 +10085,7 @@ final class MeetingViewModel {
                 shell.toggleMicrophone()
             }
             #if SKIP
-            if wasUnmuted { unmutesAfterHold = state.isMuted }
+            if wasUnmuted { unmutesOnceSettled = state.isMuted }
             #endif
 
             setCameraSuspendedForHold(true)
@@ -10087,7 +10097,7 @@ final class MeetingViewModel {
             #if SKIP
             webRTCClient.setCallOnHold(false)
             requestShellRefresh()
-            unmuteAfterHold()
+            unmuteOnceSettled()
             #else
             stage.post(StageEvent.make(kind: "resumedMuted"))
             requestShellRefresh()
@@ -10099,11 +10109,11 @@ final class MeetingViewModel {
 
     #if SKIP
 
-    private func unmuteAfterHold() {
-        guard unmutesAfterHold else { return }
+    private func unmuteOnceSettled() {
+        guard unmutesOnceSettled else { return }
         Task { @MainActor [weak self] in
-            guard let self, self.unmutesAfterHold, !self.isCameraSuspendedForHold, !self.isMuteToggleInFlight else { return }
-            self.unmutesAfterHold = false
+            guard let self, self.unmutesOnceSettled, !self.isCameraSuspendedForHold, !self.isMuteToggleInFlight else { return }
+            self.unmutesOnceSettled = false
             if self.state.isMuted { self.shell.toggleMicrophone() }
         }
     }
@@ -10630,7 +10640,7 @@ final class MeetingViewModel {
         isPipStashed = false
         endPipStart()
         isCameraSuspendedForHold = false
-        unmutesAfterHold = false
+        unmutesOnceSettled = false
         cameraHoldRevision += 1
         cameraHoldGeneration += 1
         cameraHoldSuspendDepth = 0
@@ -11108,7 +11118,7 @@ final class MeetingViewModel {
             return
         }
         guard !state.mediaPublishingDisabled else { return }
-        unmutesAfterHold = false
+        unmutesOnceSettled = false
         if micReplay.isActive && state.isMuted { return }
         if isMuteToggleInFlight {
 

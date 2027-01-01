@@ -45,6 +45,7 @@ internal class SystemCall(
     private var isAppMuted = true
     private var isOnHold = false
     private var isMutedBySystem = false
+    private var isUnmuteAsked = false
     private var leg: Leg? = null
     private var audio: SystemCallAudio? = null
 
@@ -103,6 +104,7 @@ internal class SystemCall(
         if (session == 0 && isInProgress && state == SystemCallState.Over) enter(SystemCallState.Absent)
         val isUnmuted = isAppMuted && !now.isMuted
         isAppMuted = now.isMuted
+        if (isUnmuted) isUnmuteAsked = false
         if (session == 0 && now.phase == CallPresencePhase.live) {
             session = now.presenceSession
             title = now.title.ifBlank { APP_NAME }
@@ -170,6 +172,7 @@ internal class SystemCall(
         leg = null
         route = null
         isMutedBySystem = false
+        isUnmuteAsked = false
     }
 
     private fun enter(next: SystemCallState) {
@@ -242,6 +245,7 @@ internal class SystemCall(
             if (!isCurrent || state == SystemCallState.Held) return
             isOnHold = true
             isMutedBySystem = false
+            isUnmuteAsked = false
             enter(SystemCallState.Held)
             command(SystemCallCommandKind.hold, session)
             lookForOtherCall.run()
@@ -266,12 +270,15 @@ internal class SystemCall(
 
         private fun muted(isMuted: Boolean) {
             if (state != SystemCallState.Active) return
-            if (isMuted && !isAppMuted) {
+            if (isMuted && (!isAppMuted || isUnmuteAsked)) {
+                isUnmuteAsked = false
                 isMutedBySystem = true
                 command(SystemCallCommandKind.mute, session)
             } else if (!isMuted && isMutedBySystem) {
                 isMutedBySystem = false
-                if (!otherCalls.isOn()) command(SystemCallCommandKind.unmute, session)
+                if (otherCalls.isOn()) return
+                isUnmuteAsked = true
+                command(SystemCallCommandKind.unmute, session)
             }
         }
     }
