@@ -550,7 +550,7 @@ export default function ScheduleClient({ user: _user }: Props) {
                   {dashboard.eventTypes.map((eventType) => (
                     <article
                       key={eventType.id}
-                      className="group flex flex-col gap-3 rounded-xl border border-white/10 bg-white/[0.02] p-3.5 transition-colors hover:border-white/20 hover:bg-white/[0.035] sm:flex-row sm:items-center sm:justify-between"
+                      className="group flex min-w-0 flex-col gap-3 rounded-xl border border-white/10 bg-white/[0.02] p-3.5 transition-colors hover:border-white/20 hover:bg-white/[0.035] sm:flex-row sm:items-center sm:justify-between"
                     >
                       <div className="min-w-0">
                         <div className="flex items-center gap-2.5">
