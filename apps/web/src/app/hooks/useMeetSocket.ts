@@ -1029,6 +1029,7 @@ interface UseMeetSocketOptions {
   adoptJoinIdentity?: (token: string, roomId: string) => boolean;
   getJoinInfo: AskForJoinInfo;
   joinMode?: JoinMode;
+  isIdentityReady?: boolean;
   requestInviteCode?: (asked: { wasWrong: boolean }) => Promise<string | null>;
   displayNameInput: string;
   localStream: MediaStream | null;
@@ -1160,6 +1161,7 @@ export function useMeetSocket({
   adoptJoinIdentity,
   getJoinInfo,
   joinMode = "meeting",
+  isIdentityReady = true,
   requestInviteCode,
   displayNameInput,
   localStream,
@@ -11314,12 +11316,12 @@ export function useMeetSocket({
   }, [retryReconnect]);
 
   useEffect(() => {
-    if (shouldAutoJoinRef.current) {
+    if (isIdentityReady && shouldAutoJoinRef.current) {
       console.info("[Meets] Auto-joining new room...");
       shouldAutoJoinRef.current = false;
       void joinRoom();
     }
-  }, [joinRoom, shouldAutoJoinRef]);
+  }, [isIdentityReady, joinRoom, shouldAutoJoinRef]);
 
   const toggleRoomLock = useCallback(
     (locked: boolean): Promise<boolean> => {

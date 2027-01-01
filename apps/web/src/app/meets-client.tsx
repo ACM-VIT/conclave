@@ -2488,6 +2488,7 @@ export default function MeetsClient({
     adoptJoinIdentity,
     getJoinInfo,
     joinMode,
+    isIdentityReady: guestStorageReady,
     requestInviteCode,
     displayNameInput,
     localStream,

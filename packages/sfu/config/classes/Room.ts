@@ -3,6 +3,7 @@ import {
   MAX_BROWSER_GUEST_PASSES,
 } from "@conclave/meeting-core/guest-join-claims";
 import { isAccountKey, isPersonKey } from "@conclave/meeting-core/meeting-identity.server";
+import { UNNAMED_PARTICIPANT } from "@conclave/meeting-core/public-name";
 import type { WebcamTopLayerDemand } from "@conclave/meeting-core/webcam-top-layer-demand";
 import { isGuestUserKey, userKeyShownIn } from "../../server/identity.js";
 import { AdmissionLedger, type AdmissionScope } from "./AdmissionLedger.js";
@@ -1812,7 +1813,7 @@ export class Room {
       if (client.isWebinarAttendee && !options?.includeWebinarAttendees) {
         continue;
       }
-      const displayName = this.getDisplayNameForUser(userId) || userId;
+      const displayName = this.getDisplayNameForUser(userId) || UNNAMED_PARTICIPANT;
       snapshot.push({ userId, stayId: client.stayId, displayName });
     }
     return snapshot;
@@ -1923,7 +1924,7 @@ export class Room {
       if (!client || !client.isWebinarAttendee) continue;
       queue.push({
         userId,
-        displayName: this.getDisplayNameForUser(userId) || userId,
+        displayName: this.getDisplayNameForUser(userId) || UNNAMED_PARTICIPANT,
         raisedAt,
       });
     }
@@ -2872,7 +2873,7 @@ export class Room {
         producer: entry.producer,
         producerId,
         userId: entry.userId,
-        displayName: this.getDisplayNameForUser(entry.userId) || entry.userId,
+        displayName: this.getDisplayNameForUser(entry.userId) || UNNAMED_PARTICIPANT,
         type: entry.type,
         paused: entry.producer.paused,
       });
