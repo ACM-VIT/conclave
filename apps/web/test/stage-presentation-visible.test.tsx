@@ -11,6 +11,7 @@ import {
   type MeetViewMode,
   type MeetViewSettings,
 } from "../src/app/lib/meet-view";
+import { useShareFullscreen, type ShareFullscreen } from "../src/app/hooks/useShareFullscreen";
 import { overlapArea, tileControlsRect, type StageRect } from "../src/app/lib/stage-overlay";
 import type { Participant } from "../src/app/lib/types";
 
@@ -102,6 +103,7 @@ function stageHarness(
     size = DESKTOP,
     presenting = false,
     speaker = mode === "auto" ? remoteIds[0] ?? null : null,
+    shareFullscreen?: ShareFullscreen,
   ) => {
     gridSize = size;
     settings = { ...settings, mode };
@@ -125,6 +127,7 @@ function stageHarness(
           presenterName="carol"
           presentationPresenterId="carol"
           sidePanelReserve={DESKTOP.width - size.width}
+          shareFullscreen={shareFullscreen}
         />
         <MeetViewPanel settings={settings} onSettingsChange={setSettings} onClose={() => {}} />
       </>,
@@ -284,6 +287,66 @@ it("shows only a pinned share until another layout is chosen", () => {
 
   chooseLayout("Sidebar");
   expect(shownPeople()).toEqual(["bob", "carol"]);
+});
+
+it("fills the screen with the share, downloads no camera behind it and gives the way back", () => {
+  const toggle = vi.fn();
+  const render = stageHarness(["bob", "carol"], "auto");
+  const open = { isOpen: true, isChromeHidden: false, toggle };
+  const grid = render("auto", DESKTOP, true, null, { ...open, isOpen: false });
+  const picture = () => grid.querySelector("[data-meet-presentation-video]")!.parentElement!;
+  act(() => picture().dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
+  act(() => grid.querySelector<HTMLButtonElement>('button[aria-label="Full screen"]')!.click());
+  expect(toggle).toHaveBeenCalledTimes(2);
+
+  render("auto", DESKTOP, true, null, open);
+  expect(published().stage.rects!.main).toEqual({ x: 0, y: 0, ...DESKTOP });
+  expect(shownPeople()).toEqual([]);
+  expect(grid.getAttribute("data-meet-room-tiling-visible-ids")).toBe("");
+  expect(host!.querySelector("[data-meet-detached-self-view]")).toBeNull();
+  act(() => grid.querySelector<HTMLButtonElement>('button[aria-label="Exit full screen"]')!.click());
+  expect(toggle).toHaveBeenCalledTimes(3);
+});
+
+it("leaves full screen with Escape, with the browser and when the share ends", async () => {
+  let fullscreenElement: Element | null = null;
+  const changed = () => document.dispatchEvent(new Event("fullscreenchange"));
+  Object.defineProperty(document, "fullscreenElement", { configurable: true, get: () => fullscreenElement });
+  document.documentElement.requestFullscreen = async () => {
+    fullscreenElement = document.documentElement;
+    changed();
+  };
+  document.exitFullscreen = async () => {
+    fullscreenElement = null;
+    changed();
+  };
+  const controls = { current: null };
+  let state: ShareFullscreen;
+  const Probe = ({ sharing }: { sharing: boolean }) => {
+    state = useShareFullscreen(sharing, controls);
+    return null;
+  };
+  host = document.createElement("div");
+  root = createRoot(host);
+  const show = (sharing: boolean) => act(async () => root!.render(<Probe sharing={sharing} />));
+  const open = () => act(async () => state.toggle());
+
+  await show(true);
+  await open();
+  expect(state!.isOpen).toBe(true);
+  await act(() => document.exitFullscreen());
+  expect(state!.isOpen).toBe(false);
+
+  await open();
+  await show(false);
+  expect(fullscreenElement).toBeNull();
+
+  document.documentElement.requestFullscreen = () => Promise.reject(new Error("not allowed"));
+  await show(true);
+  await open();
+  expect(state!.isOpen).toBe(true);
+  await act(async () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
+  expect(state!.isOpen).toBe(false);
 });
 
 it("brings a hidden person who talks beside the shared screen", () => {

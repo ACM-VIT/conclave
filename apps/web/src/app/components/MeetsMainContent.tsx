@@ -24,6 +24,7 @@ import AttendeeEntry from "./AttendeeEntry";
 import JoinScreen, { type MeetingMedia } from "./JoinScreen";
 import type { RoomAiController } from "../hooks/useRoomAi";
 import { useElementSize } from "../hooks/useElementSize";
+import { useShareFullscreen } from "../hooks/useShareFullscreen";
 import type { ConfirmAiUse } from "../hooks/useAiConsent";
 import ControlsBar, { type ControlsBarProps } from "./ControlsBar";
 import CommandPalette from "./CommandPalette";
@@ -1976,9 +1977,22 @@ export default function MeetsMainContent({
     controlsDockRef,
     isJoined && !isWebinarAttendee,
   );
+  const shareFullscreen = useShareFullscreen(
+    isJoined &&
+      !isWebinarAttendee &&
+      !isLocalPresenter &&
+      !meetingAppOwnsStage &&
+      !sharedBrowserStage &&
+      Boolean(effectivePresentationStream),
+    controlsDockRef,
+  );
   const mainContentStyle =
     isJoined && !isWebinarAttendee
-      ? { paddingRight: `calc(1rem + ${dockedPanelReserve}px)` }
+      ? {
+          paddingRight: shareFullscreen.isOpen
+            ? dockedPanelReserve
+            : `calc(1rem + ${dockedPanelReserve}px)`,
+        }
       : undefined;
   const stageWidth = viewportWidth - dockedPanelReserve;
   const isControlsBarTight = !isMobile && isJoined && stageWidth < 900;
@@ -2171,7 +2185,7 @@ export default function MeetsMainContent({
       data-reconnecting={isRecoveringMeeting || undefined}
       className={`flex-1 flex flex-col relative ${
         isJoined
-          ? isWebinarAttendee
+          ? isWebinarAttendee || shareFullscreen.isOpen
             ? "overflow-hidden p-0"
             : "overflow-hidden p-4"
           : "overflow-y-auto p-0"
@@ -2577,9 +2591,7 @@ export default function MeetsMainContent({
             </div>
           )}
         </div>
-      ) : ActiveMeetingApp &&
-        !isWatchHiddenLocally &&
-        (!isDevPlaygroundActive || isDevPlaygroundEnabled) ? (
+      ) : ActiveMeetingApp && meetingAppOwnsStage ? (
         <MeetingAppLayout
           stageId="app"
           fullStageBelowLarge
@@ -2665,6 +2677,7 @@ export default function MeetsMainContent({
           getDisplayName={resolveDisplayName}
           sidePanelReserve={dockedPanelReserve}
           isMobile={isMobile}
+          shareFullscreen={isLocalPresenter ? undefined : shareFullscreen}
           soloInvite={
             invitePhase ? (
               <MeetingInvite
@@ -2704,7 +2717,14 @@ export default function MeetsMainContent({
           <div
             ref={controlsDockRef}
             data-in-call-controls
-            className="safe-area-pb flex w-full flex-col items-center gap-2"
+            className={`flex flex-col items-center gap-2 ${
+              shareFullscreen.isOpen
+                ? `absolute inset-x-0 bottom-0 z-30 bg-[#18181b] px-4 pt-3 pb-[calc(env(safe-area-inset-bottom,0px)+12px)] transition-opacity duration-200 motion-reduce:transition-none ${
+                    shareFullscreen.isChromeHidden ? "pointer-events-none opacity-0" : ""
+                  }`
+                : "safe-area-pb w-full"
+            }`}
+            style={shareFullscreen.isOpen ? { right: dockedPanelReserve } : undefined}
           >
             <ControlsBar {...controlsBarProps} />
             <CommandPalette

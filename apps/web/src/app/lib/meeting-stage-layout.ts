@@ -32,7 +32,7 @@ type CameraTile =
 export type MeetingStageTile = CameraTile | { kind: "presentation" };
 
 export interface SelfViewRequest {
-  mode: "tile" | "floating" | "minimized";
+  mode: "tile" | "floating" | "minimized" | "hidden";
   corner: MeetSelfViewCorner;
 }
 
@@ -288,6 +288,8 @@ export function resolveMeetingStageLayout(input: MeetingStageLayoutInput) {
   if (docked.main.kind === "local") return settle(docked, fixed("stage"));
   if (docked.tiles.some((tile) => tile.kind === "local")) return settle(docked, fixed("tile"));
 
+  if (selfView.mode === "hidden") return settle(docked, fixed("none"));
+
   const surfaces = stageSurfaces(docked, measureStage(size, docked), input.share);
   if (selfView.mode === "minimized") {
     return settle(docked, placeDetachedSelfView("minimized", input, surfaces));
@@ -345,7 +347,7 @@ export function resolveTiledGridPlacement({
     hiddenIds: galleryShown ? [] : [...hiddenIds],
     presentation: { visible: presenting, primary: presenting },
   };
-  if (ids.includes(LOCAL_TILE_ID) || selfView.mode === "tile") {
+  if (ids.includes(LOCAL_TILE_ID) || selfView.mode === "tile" || selfView.mode === "hidden") {
     return {
       arrangement: "grid",
       selfView: {

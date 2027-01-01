@@ -28,6 +28,7 @@ A stage placement is the only source of what is on screen. Every layout that pla
 8. **A scrolling rail reports its window.** The app stage rail holds every participant and scrolls. Scroll position is state that a placement cannot derive, so the rail reports which of its tiles are inside its viewport (`useScrollWindow`) and the placement counts only those tiles as visible.
 9. **People stay beside a shared screen.** Auto uses the sidebar arrangement for every share, whatever the number of people and whoever talks. The side rail takes the letterbox the share would leave, between 160 and 240 px, so the picture stays close to the size it has alone. The line that says who is presenting, with the share's buttons, sits above the picture in `SHARE_HEADER_HEIGHT`, which the placement counts, so nothing covers the shared document. Side tiles are all 16:9 and stacked tiles all share one size. The self-view gets a rail tile only when two other people, or everyone when there are fewer, keep a place next to it, and it is never the main tile unless it is pinned. Anyone who does not fit is counted in the overflow tile. `countStageCameras` tells the speaker order how many cameras the placement really shows, so a hidden person who talks moves into the last place.
 10. **A pin is part of the view settings.** Pinning a person shows the sidebar arrangement with that person as the main tile, so the others stay in view. Pinning a share shows it alone, which is the way to see it larger. Choosing a layout by hand always wins over a pin it contradicts: Auto and Tiled end every pin and Sidebar ends a pinned share (`chooseMeetViewMode`). The pin is never stored, because tile ids belong to one call.
+11. **Full screen is a placement too.** A viewer's full screen places the share alone with no self-view, so the cameras behind it are hidden and not downloaded. The whole document goes full screen, not the picture, because menus and dialogs are drawn in `document.body`. The control bar lies over the bottom and fades with the share's header after 3.5 s without input. Where the browser refuses full screen, as on iPhone, the share fills the page instead (`useShareFullscreen`).
 
 ## Consequences
 
@@ -53,6 +54,7 @@ A stage placement is the only source of what is on screen. Every layout that pla
 - `apps/web/src/app/lib/meet-view.ts`: `resolveMeetViewMode`, `chooseMeetViewMode`, `toggleMeetViewPin`
 - `apps/web/src/app/lib/stage-split.ts`: `chooseStageSplit`, which gives the side rail the letterbox
 - `apps/web/src/app/hooks/usePublishStagePlacement.ts`: `usePublishStagePlacement`, `PublishedStagePlacement`
+- `apps/web/src/app/hooks/useShareFullscreen.ts`: `useShareFullscreen`
 - `apps/web/src/app/hooks/useScrollWindow.ts`: `useScrollWindow`, `readScrollWindow`
 - `apps/web/src/app/components/stage-layout.ts`: the scaffolding that takes a `PublishedStage`
 - `apps/web/test/stage-placement.test.ts`: the placement rules across stage sizes, corners and scenarios

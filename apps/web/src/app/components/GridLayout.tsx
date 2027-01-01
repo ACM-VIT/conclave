@@ -31,6 +31,7 @@ import {
   useRef,
   useState,
 } from "react";
+import type { ShareFullscreen } from "../hooks/useShareFullscreen";
 import { useSmartParticipantOrder } from "../hooks/useSmartParticipantOrder";
 import { useStableSpeakerId } from "../hooks/useStableSpeakerId";
 import {
@@ -134,6 +135,7 @@ interface GridLayoutProps {
   sidePanelReserve?: number;
   isMobile?: boolean;
   soloInvite?: ReactNode;
+  shareFullscreen?: ShareFullscreen;
 }
 
 const WARM_BUFFER_TILES = 4;
@@ -835,6 +837,7 @@ function GridLayout({
   sidePanelReserve = 0,
   isMobile = false,
   soloInvite = null,
+  shareFullscreen,
 }: GridLayoutProps) {
   const stageBoxRef = useRef<HTMLDivElement>(null);
   const localVideoRef = useRef<HTMLVideoElement>(null);
@@ -1060,10 +1063,14 @@ function GridLayout({
     canRenderSelfView && (effectiveSelfViewMode === "tile" || isLocalPinned);
   const featuredRemoteParticipant =
     remoteInput.find((participant) => participant.userId === featuredSpeakerId) ?? null;
-  const renderedViewMode = resolveMeetViewMode(viewSettings, {
-    count: remoteInput.length + (canRenderSelfView ? 1 : 0),
-    presenting: hasPresentation,
-  });
+  const isShareFullscreen = Boolean(shareFullscreen?.isOpen) && hasPresentation;
+  const gridPadding = isShareFullscreen ? 0 : GRID_PADDING;
+  const renderedViewMode = isShareFullscreen
+    ? "spotlight"
+    : resolveMeetViewMode(viewSettings, {
+        count: remoteInput.length + (canRenderSelfView ? 1 : 0),
+        presenting: hasPresentation,
+      });
   const usesAutoDynamicCrop =
     viewSettings.mode === "auto" && renderedViewMode === "tiled";
   const gridVideoObjectFit: "cover" | "contain" = usesAutoDynamicCrop
@@ -1102,8 +1109,8 @@ function GridLayout({
     return () => observer.disconnect();
   }, []);
 
-  const gridUsableWidth = Math.max(0, gridSize.width - GRID_PADDING * 2);
-  const gridUsableHeight = Math.max(0, gridSize.height - GRID_PADDING * 2);
+  const gridUsableWidth = Math.max(0, gridSize.width - gridPadding * 2);
+  const gridUsableHeight = Math.max(0, gridSize.height - gridPadding * 2);
 
   const prevReserveRef = useRef(sidePanelReserve);
   useLayoutEffect(() => {
@@ -1168,10 +1175,15 @@ function GridLayout({
     () => wantsStageLayout
       ? {
           size: { width: gridUsableWidth, height: gridUsableHeight },
-          pinnedCamera: isLocalPinned ? LOCAL_CAMERA : remoteCamera(pinnedParticipant),
+          pinnedCamera: isShareFullscreen
+            ? null
+            : isLocalPinned ? LOCAL_CAMERA : remoteCamera(pinnedParticipant),
           share: stageShare,
           spotlight: renderedViewMode === "spotlight",
-          selfView: { mode: effectiveSelfViewMode, corner: requestedSelfViewCorner },
+          selfView: {
+            mode: isShareFullscreen ? "hidden" as const : effectiveSelfViewMode,
+            corner: requestedSelfViewCorner,
+          },
           galleryOpen: isOverflowOpen,
           maxTiles: maxGridTiles,
         }
@@ -1182,6 +1194,7 @@ function GridLayout({
       gridUsableWidth,
       isLocalPinned,
       isOverflowOpen,
+      isShareFullscreen,
       maxGridTiles,
       pinnedParticipant,
       renderedViewMode,
@@ -2126,6 +2139,7 @@ function GridLayout({
             onFrameAspect={slot === "main" ? reportPresentationFrame : undefined}
             isPinned={pinnedId === PRESENTATION_TILE_ID}
             onTogglePin={() => togglePin(PRESENTATION_TILE_ID)}
+            fullscreen={slot === "main" ? shareFullscreen : undefined}
           />
         ) : null;
       case "local":
@@ -2330,7 +2344,7 @@ function GridLayout({
         data-meet-room-tiling-warm-hold={RECENTLY_VISIBLE_WARM_HOLD_MS}
         data-meet-room-tiling-warm-reasons={roomTilingWarmReasonsJson}
         data-meet-room-tiling-scores={roomTilingScoresJson}
-        className={`relative flex min-h-0 min-w-0 flex-1 p-4 ${
+        className={`relative flex min-h-0 min-w-0 flex-1 ${isShareFullscreen ? "p-0" : "p-4"} ${
           usesMobileScrollGrid
             ? "overflow-y-auto overflow-x-hidden"
             : "overflow-hidden"
@@ -2397,6 +2411,7 @@ function GridLayout({
               onFrameAspect={reportPresentationFrame}
               isPinned={pinnedId === PRESENTATION_TILE_ID}
               onTogglePin={() => togglePin(PRESENTATION_TILE_ID)}
+              fullscreen={shareFullscreen}
             />
           </div>
         ) : null}
@@ -2793,6 +2808,7 @@ const PresentationVideoTile = memo(function PresentationVideoTile({
   onFrameAspect,
   isPinned = false,
   onTogglePin,
+  fullscreen,
 }: {
   stream: MediaStream;
   presenterName: string;
@@ -2809,8 +2825,11 @@ const PresentationVideoTile = memo(function PresentationVideoTile({
   onFrameAspect?: (stream: MediaStream, aspect: number) => void;
   isPinned?: boolean;
   onTogglePin?: () => void;
+  fullscreen?: ShareFullscreen;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
+  const isFullscreen = fullscreen?.isOpen ?? false;
+  const fullscreenLabel = isFullscreen ? "Exit full screen" : "Full screen";
   const wheelForwardTargetRef = useRef<HTMLDivElement>(null);
   const forwardedWheelElementRef = useRef<Element | null>(null);
   const wheelForwardPromiseRef = useRef<Promise<void> | null>(null);
@@ -3017,7 +3036,9 @@ const PresentationVideoTile = memo(function PresentationVideoTile({
       onPointerDownCapture={
         showCaptureControls ? () => void startForwardingWheel() : undefined
       }
-      className="acm-video-tile group relative flex h-full w-full flex-col overflow-hidden bg-[#131316]"
+      className={`acm-video-tile group relative flex h-full w-full flex-col overflow-hidden bg-[#131316] ${
+        isFullscreen ? "!rounded-none !border-0" : ""
+      }`}
       data-meet-presentation-tile
       data-meet-presentation-presenter-id={presenterId ?? undefined}
       data-meet-presentation-size={size}
@@ -3027,7 +3048,13 @@ const PresentationVideoTile = memo(function PresentationVideoTile({
     >
       {compact ? null : (
         <div
-          className="flex shrink-0 items-center gap-2 pl-3.5 pr-1.5 text-[12.5px] font-medium text-[#fafafa]/85"
+          className={`flex shrink-0 items-center gap-2 pl-3.5 pr-1.5 text-[12.5px] font-medium text-[#fafafa]/85 ${
+            isFullscreen
+              ? `absolute inset-x-0 top-0 z-10 bg-[#131316] transition-opacity duration-200 motion-reduce:transition-none ${
+                  fullscreen?.isChromeHidden ? "pointer-events-none opacity-0" : ""
+                }`
+              : ""
+          }`}
           style={{ height: SHARE_HEADER_HEIGHT }}
           data-meet-presentation-header
         >
@@ -3051,21 +3078,34 @@ const PresentationVideoTile = memo(function PresentationVideoTile({
               ) : null}
             </>
           )}
-          {onTogglePin ? (
-            <button
-              type="button"
-              onClick={onTogglePin}
-              className={`ml-auto ${shareActionClass}`}
-              title={isPinned ? "Unpin" : "Pin to spotlight"}
-              aria-label={isPinned ? "Unpin" : "Pin to spotlight"}
-              aria-pressed={isPinned}
-            >
-              {isPinned ? <PinOff size={15} strokeWidth={1.75} /> : <Pin size={15} strokeWidth={1.75} />}
-            </button>
-          ) : null}
+          <span className="ml-auto flex shrink-0 items-center gap-1">
+            {onTogglePin && !isFullscreen ? (
+              <button
+                type="button"
+                onClick={onTogglePin}
+                className={shareActionClass}
+                title={isPinned ? "Unpin" : "Pin to spotlight"}
+                aria-label={isPinned ? "Unpin" : "Pin to spotlight"}
+                aria-pressed={isPinned}
+              >
+                {isPinned ? <PinOff size={15} strokeWidth={1.75} /> : <Pin size={15} strokeWidth={1.75} />}
+              </button>
+            ) : null}
+            {fullscreen ? (
+              <button
+                type="button"
+                onClick={fullscreen.toggle}
+                className={shareActionClass}
+                title={fullscreenLabel}
+                aria-label={fullscreenLabel}
+              >
+                {isFullscreen ? <Minimize2 size={15} strokeWidth={1.75} /> : <Maximize2 size={15} strokeWidth={1.75} />}
+              </button>
+            ) : null}
+          </span>
         </div>
       )}
-      <div className="relative min-h-0 w-full flex-1">
+      <div className="relative min-h-0 w-full flex-1" onDoubleClick={fullscreen?.toggle}>
         <video
           ref={videoRef}
           onLoadedMetadata={reportFrame}
