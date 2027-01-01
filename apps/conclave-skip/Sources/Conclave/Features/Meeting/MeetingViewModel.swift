@@ -587,6 +587,7 @@ final class MeetingViewModel {
     private var pendingOptimisticChatSends: [(id: String, signature: String)] = []
 
     private var clearedOptimisticChatIds: Set<String> = []
+    private var clearedChatMessageIds: Set<String> = []
 
     private var chatHistoryMessageIds: Set<String> = []
 
@@ -3406,6 +3407,7 @@ final class MeetingViewModel {
         countedAssistantAnswerIds.removeAll()
         cancelConclaveAssistantRequests()
         clearedOptimisticChatIds.removeAll()
+        clearedChatMessageIds.removeAll()
         retainedChatWireTexts.removeAll()
         resetChatPhoto()
         state.systemMessages.removeAll()
@@ -10797,6 +10799,7 @@ final class MeetingViewModel {
         countedAssistantAnswerIds.removeAll()
         cancelConclaveAssistantRequests()
         clearedOptimisticChatIds.removeAll()
+        clearedChatMessageIds.removeAll()
         retainedChatWireTexts.removeAll()
         resetChatPhoto()
 
@@ -12175,6 +12178,7 @@ final class MeetingViewModel {
                     addSystemMessage(.info(ChatCommand.helpText), notice: ChatNotice.help)
 
                 case .clear:
+                    clearedChatMessageIds.formUnion(state.chatMessages.map { $0.id })
                     state.chatMessages.removeAll()
 
                     for pending in pendingOptimisticChatSends {
@@ -12322,16 +12326,33 @@ final class MeetingViewModel {
         beginChatRefreshBatch()
         defer { endChatRefreshBatch() }
         for message in snapshot.messages { conclaveAssistant.confirmInTheRoom(answerId: message.id) }
-        var existingIds = Set(state.chatMessages.map { $0.id })
+        var existingIds = clearedChatMessageIds.union(state.chatMessages.map { $0.id })
         for message in snapshot.messages.map({ $0.chatMessage(taggedRoomId: snapshot.roomId) }) where !existingIds.contains(message.id) {
             let normalized = normalizedChatMessage(message)
             guard isVisibleChatMessage(normalized) else { continue }
             existingIds.insert(normalized.id)
+            if confirmUnacknowledgedChatMessage(with: normalized) { continue }
 
             chatHistoryMessageIds.insert(normalized.id)
             state.chatMessages.append(normalized)
         }
         state.chatMessages.sort { $0.timestamp < $1.timestamp }
+    }
+
+    private func confirmUnacknowledgedChatMessage(with received: ChatMessage) -> Bool {
+        guard state.isLocalIdentityUserId(received.userId) else { return false }
+        let signature = Self.chatEchoSignature(content: received.content, gif: received.gif, image: received.image,
+                                               replyTo: received.replyTo)
+        guard let index = state.chatMessages.firstIndex(where: {
+            $0.sendStatus != nil && !$0.isDirect && Self.chatEchoSignature(
+                content: $0.content, gif: $0.gif, image: $0.image, replyTo: $0.replyTo
+            ) == signature
+        }) else { return false }
+        let clientId = state.chatMessages[index].clientId ?? state.chatMessages[index].id
+        pendingOptimisticChatSends.removeAll { $0.id == clientId }
+        retainedChatWireTexts.removeValue(forKey: clientId)
+        state.chatMessages[index] = rebuiltChatMessage(received, clientId: clientId, sendStatus: nil, reactions: received.reactions)
+        return true
     }
 
     private func executeCameraCommand(_ arguments: String) async {
