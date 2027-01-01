@@ -266,5 +266,7 @@ private fun StageBarSlot(shell: MeetingShellPresenter, stage: StagePresenter, st
         Box(Modifier) {}
         return
     }
-    CallControlBar(controls, windowWidth = stageWidth, windowHeight = stageHeight)
+    val window = LocalCallWindow.current
+        ?: PanelPresentationPolicy.androidWindow(width = stageWidth.value.toDouble(), height = stageHeight.value.toDouble())
+    CallControlBar(controls, window = window, stageWidth = stageWidth)
 }

@@ -30,6 +30,7 @@ struct StageChromeLayer: View {
     let stage: StagePresenter
     let chrome: StageChromeVisibility
     let forceScreenReader: Bool
+    let callWidth: CGFloat
     @State private var layerSize: CGSize = .zero
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
@@ -49,6 +50,9 @@ struct StageChromeLayer: View {
             ChromeAutoHidePolicy.canAutoHide(blocker: blocker, voiceOver: screenReader, switchControl: switchControl, focusInChrome: false))
         let compactHeight = verticalSizeClass == .compact
         let capsuleMax = horizontalSizeClass == .regular ? 360 : max(120, layerSize.width * ConclaveChromeMetrics.capsuleMaxWidthFraction)
+        let window = PanelWindow(width: Double(max(callWidth, layerSize.width)), height: Double(layerSize.height),
+                                 horizontalRegular: horizontalSizeClass == .regular, verticalRegular: verticalSizeClass == .regular)
+        let barWidth = ControlBarPolicy.steadyWidth(stageWidth: Double(layerSize.width), window: window)
         ZStack {
             VStack(alignment: .leading, spacing: 8) {
                 StageTopRow(stage: stage, capsuleMaxWidth: capsuleMax)
@@ -66,7 +70,7 @@ struct StageChromeLayer: View {
             .padding(.horizontal, CGFloat(DesignTokens.space12))
             .padding(.top, CGFloat(DesignTokens.space12))
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            StageBarSlot(shell: shell, stage: stage, available: layerSize)
+            StageBarSlot(shell: shell, stage: stage, available: CGSize(width: CGFloat(barWidth), height: layerSize.height))
                 .opacity(controlsHidden ? 0 : 1)
                 .allowsHitTesting(!controlsHidden)
                 .accessibilityHidden(controlsHidden)
@@ -74,7 +78,10 @@ struct StageChromeLayer: View {
                 .padding(CGFloat(DesignTokens.space12))
 
                 .padding(.top, compactHeight ? CGFloat(ControlBarPolicy.iosRouteSlot) : 0)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: compactHeight ? .trailing : .bottom)
+                .alignmentGuide(HorizontalAlignment.leading) { bar in
+                    -CGFloat(ControlBarPolicy.steadyLeading(barWidth: Double(bar.width), steadyWidth: barWidth, windowWidth: window.width))
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: compactHeight ? .trailing : .bottomLeading)
         }
 
         .simultaneousGesture(TapGesture().onEnded { chrome.send(ChromeVisibilityEvent.interaction) })

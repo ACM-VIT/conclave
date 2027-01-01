@@ -38,6 +38,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
@@ -46,7 +47,10 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 internal val LocalCallControls = staticCompositionLocalOf<CallControlsPresenter?> { null }
@@ -54,10 +58,10 @@ internal val LocalCallControls = staticCompositionLocalOf<CallControlsPresenter?
 internal const val CALL_CONTROL_SPINNER_DELAY_MS = 600L
 
 @Composable
-internal fun CallControlBar(controls: CallControlsPresenter, windowWidth: Dp, windowHeight: Dp, modifier: Modifier = Modifier) {
+internal fun CallControlBar(controls: CallControlsPresenter, window: PanelWindow, stageWidth: Dp, modifier: Modifier = Modifier) {
 
-    val regularWidth = windowWidth.value >= StageCanvasMetrics.MEDIUM_WIDTH_DP
-    val regularHeight = windowHeight.value >= StageCanvasMetrics.MEDIUM_HEIGHT_DP
+    val regularWidth = window.width >= StageCanvasMetrics.MEDIUM_WIDTH_DP
+    val regularHeight = window.height >= StageCanvasMetrics.MEDIUM_HEIGHT_DP
     LaunchedEffect(regularWidth, regularHeight) {
         controls.setWindow(
             width = if (regularWidth) ControlsWindowClass.regular else ControlsWindowClass.compact,
@@ -67,8 +71,20 @@ internal fun CallControlBar(controls: CallControlsPresenter, windowWidth: Dp, wi
     }
     val cache = remember(controls) { ControlBarCache(controls) }
     val bar = cache.current()
-    BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
-        val available = maxWidth.value.toDouble()
+    val steadyWidth = ControlBarPolicy.steadyWidth(stageWidth = stageWidth.value.toDouble(), window = window)
+    val density = LocalDensity.current.density
+    val placement = remember(steadyWidth, stageWidth, window.width, density) {
+        Alignment { size, space, layoutDirection ->
+            val sideInsets = stageWidth.value - space.width / density
+            val leading = ControlBarPolicy.steadyLeading(barWidth = (size.width / density).toDouble(),
+                steadyWidth = steadyWidth - sideInsets, windowWidth = window.width - sideInsets)
+            val start = (leading * density).roundToInt()
+            IntOffset(x = if (layoutDirection == LayoutDirection.Rtl) space.width - size.width - start else start,
+                y = space.height - size.height)
+        }
+    }
+    BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = placement) {
+        val available = steadyWidth - (stageWidth - maxWidth).value.toDouble()
         val plan = remember(bar.revision, available) { ControlBarPolicy.androidPlan(bar = bar.snapshot, availableWidth = available) }
         val toggleWidth = plan.targetWidth.dp
         val shown = bar.controls.filter { it.kind != CallControlKind.leave && !plan.moved.contains(it.id) }

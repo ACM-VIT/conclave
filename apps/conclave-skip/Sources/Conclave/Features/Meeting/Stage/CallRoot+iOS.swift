@@ -29,6 +29,7 @@ struct CallRoot: View {
 
     @State private var chromeVisibility = StageChromeVisibility()
     @State private var rootSize: CGSize = .zero
+    @State private var callWidth: CGFloat = 0
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
 
@@ -52,7 +53,8 @@ struct CallRoot: View {
 
             AttendeeRoleLayer(stage: stage)
             ReactionBurstLayer(stage: stage)
-            StageChromeLayer(shell: shell, stage: stage, chrome: chromeVisibility, forceScreenReader: forceScreenReader)
+            StageChromeLayer(shell: shell, stage: stage, chrome: chromeVisibility, forceScreenReader: forceScreenReader,
+                             callWidth: callWidth)
 
             NoticeLanesLayer(stage: stage, forceScreenReader: forceScreenReader, installsSound: !renderers.usesProbes)
             NoticeLaneSuspensionReporter(stage: stage, panels: shell.panels, window: window)
@@ -79,6 +81,7 @@ struct CallRoot: View {
                              activitySession: activitySession, stage: stage,
                              webinarLinkProvider: CallRootWebinarLink.provider(webinarLinkProvider, people: people))
         })
+        .onGeometryChange(for: CGFloat.self) { proxy in proxy.size.width } action: { width in callWidth = width }
         .appStageDiscardPrompt(host: shell.panels.snapshot.current?.panel == .activities ? nil : activitySession?.appHost)
         .conclaveCallAppearance()
 

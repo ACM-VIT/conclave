@@ -182,6 +182,8 @@ internal class PanelPageStack {
     }
 }
 
+internal val LocalCallWindow = staticCompositionLocalOf<PanelWindow?> { null }
+
 internal val LocalPanelPageStack = staticCompositionLocalOf<PanelPageStack?> { null }
 
 internal enum class PanelBackAction { PopPage, ClosePanel }
@@ -278,7 +280,7 @@ internal fun NativePanelHost(
                     .focusProperties { onEnter = { if (covered) cancelFocusChange() } }
                     .focusGroup()
             ) {
-                stage(coverage)
+                CompositionLocalProvider(LocalCallWindow provides window) { stage(coverage) }
             }
 
             if (sidePane && request != null && decision != null && movablePanel != null) {

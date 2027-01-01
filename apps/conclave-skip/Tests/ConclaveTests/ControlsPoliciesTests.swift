@@ -447,6 +447,30 @@ struct ControlsPoliciesTests {
         }
     }
 
+    @Test func openingAPanelBesideTheStageNeverMovesLeave() {
+        let windows: [(Double, Double, PanelPlatform)] = [
+            (1376, 1032, .iOS), (1032, 1376, .iOS), (1210, 834, .iOS), (834, 1210, .iOS), (744, 1133, .iOS),
+            (1280, 800, .android), (840, 1280, .android),
+        ]
+        for (width, height, platform) in windows {
+            let window = PanelWindow(width: width, height: height, horizontalRegular: true, verticalRegular: true)
+            let place: (Double) -> (row: [String], leading: Double, trailing: Double) = { stageWidth in
+                let steady = ControlBarPolicy.steadyWidth(stageWidth: stageWidth, window: window)
+                let bar = Self.snapshot(.wide)
+                let plan = platform == .iOS
+                    ? ControlBarPolicy.iosPlan(bar: bar, width: steady, height: height, scaledDiameter: 52)
+                    : ControlBarPolicy.androidPlan(bar: bar, availableWidth: steady)
+                let leading = ControlBarPolicy.steadyLeading(barWidth: plan.requiredWidth, steadyWidth: steady, windowWidth: width)
+                return (ControlBarPolicy.shownControls(bar, moved: plan.moved).map(\.id), leading, leading + plan.requiredWidth)
+            }
+            let beside = width - PanelPresentationPolicy.paneWidth - PanelPresentationPolicy.paneDividerWidth
+            let closed = place(width)
+            let open = place(beside)
+            #expect(closed == open, "\(width)x\(height)")
+            #expect(open.row.last == "leave" && open.leading >= 0 && open.trailing <= beside, "\(width)x\(height)")
+        }
+    }
+
     @Test func iPadWindowMinimumComesFromCompactBarFit() {
 
         #expect(CompactBarFit.fits(targets: [44, 44, 44, 44, 44], spacing: DesignTokens.space8, padding: CompactBarFit.iosPadding,
