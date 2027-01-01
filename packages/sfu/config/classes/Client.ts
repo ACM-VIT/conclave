@@ -14,6 +14,7 @@ import {
   type NormalizedWebcamCodecCapabilities,
 } from "../../server/webcamCodecPolicy.js";
 import type { ReservedProducerIds } from "@conclave/meeting-core/join-transports";
+import { HostTurnOffs } from "./HostTurnOffs.js";
 
 export interface ClientOptions {
   id: string;
@@ -128,7 +129,7 @@ export class Client {
   public isMuted: boolean = false;
   public isCameraOff: boolean = false;
   public takesLargeAppUpdates: boolean | null = null;
-  public readonly turnedOffByHost: Set<MediaKind> = new Set();
+  public readonly turnedOffByHost = new HostTurnOffs();
 
   constructor(options: ClientOptions) {
     this.id = options.id;

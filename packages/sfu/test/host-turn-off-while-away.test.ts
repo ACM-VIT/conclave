@@ -50,6 +50,22 @@ const startCall = async () => {
   return { host, member, memberId, producers, comeBack };
 };
 
+const holdPongs = (seat: Seat) => {
+  const engine = seat.socket.io.engine as unknown as { _sendPacket: (type: string, ...rest: unknown[]) => void };
+  const send = engine._sendPacket.bind(engine);
+  const held: Array<() => void> = [];
+  engine._sendPacket = (type, ...rest) => {
+    if (type === "pong") held.push(() => send(type, ...rest));
+    else send(type, ...rest);
+  };
+  return () =>
+    vi.waitFor(() => {
+      const answer = held.shift();
+      if (!answer) throw new Error("The server has not pinged yet");
+      return answer;
+    });
+};
+
 type Call = Awaited<ReturnType<typeof startCall>>;
 
 const goOffline: Array<[string, (member: Seat) => void]> = [
@@ -88,14 +104,21 @@ describe("a person the host turned off while they were away", () => {
     expect((await call.comeBack()).toldOff).toEqual([]);
   });
 
-  it("is not turned off again after a mute that reached them while they were there", async () => {
+  it.each([
+    ["is told again when only an older ping was answered after the mute", ["muteAll"], ["participantMuted"]],
+    ["is told only what came after the last ping they answered", ["muteAll", "closeAllVideo"], ["participantCameraOff"]],
+  ])("%s", async (_, turnOffs, expected) => {
     config.socket.pingIntervalMs = PING_MS;
     const call = await startCall();
-    await call.host.ask("closeAllVideo");
-    await call.member.heard("participantCameraOff");
-    for (let ping = 0; ping < 3; ping += 1) await new Promise((resolve) => call.member.socket.io.once("ping", () => resolve(null)));
+    const pinged = holdPongs(call.member);
+    let answerPing = await pinged();
+    for (const turnOff of turnOffs) {
+      await call.host.ask(turnOff);
+      answerPing();
+      answerPing = await pinged();
+    }
 
     call.member.socket.io.engine.close();
-    expect((await call.comeBack()).toldOff).toEqual([]);
+    expect((await call.comeBack()).toldOff).toEqual(expected);
   });
 });

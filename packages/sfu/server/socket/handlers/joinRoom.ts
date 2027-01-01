@@ -958,7 +958,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
         ) => {
           const client = room.getClient(targetUserId);
           if (!client) return;
-          client.turnedOffByHost.forEach((kind) => turnedOffByHost.add(kind));
+          client.turnedOffByHost.kinds.forEach((kind) => turnedOffByHost.add(kind));
 
           const awarenessRemovals = room.apps.clearUserAwareness(targetUserId);
           for (const removal of awarenessRemovals) {
