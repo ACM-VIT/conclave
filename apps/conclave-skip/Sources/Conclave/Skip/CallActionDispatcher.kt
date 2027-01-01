@@ -22,9 +22,10 @@ object CallActionDispatcher {
 
     internal fun attachedPresence(): CallPresence? = presence
 
-    internal fun handle(kind: SystemCallCommandKind, source: SystemCallSource, presenceSession: Int) {
+    internal fun handle(kind: SystemCallCommandKind, source: SystemCallSource, presenceSession: Int, handled: () -> Unit = {}) {
         onMain {
             lastResult = presence?.handle(kind, source = source, presenceSession = presenceSession)
+            handled()
         }
     }
 

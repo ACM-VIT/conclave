@@ -98,6 +98,8 @@ class SystemCallTests {
     private val line = FakeSystemCallLine()
     private val presence = CallPresence()
     private val commands = mutableListOf<SystemCallCommandKind>()
+    private val waiting = mutableListOf<() -> Unit>()
+    private var isAppBusy = false
     private val owner = AudioRouteOwner()
     private val routeEvents = mutableListOf<String>()
     private lateinit var systemCall: SystemCall
@@ -161,7 +163,13 @@ class SystemCallTests {
             lane = lane,
             makeLine = { line },
             makeOtherCalls = { OtherCalls(context, lane.handler) },
-            command = { kind, session -> presence.handle(kind, source = SystemCallSource.telecom, presenceSession = session) },
+            command = { kind, session, handled ->
+                val work = {
+                    presence.handle(kind, source = SystemCallSource.telecom, presenceSession = session)
+                    handled()
+                }
+                if (isAppBusy) waiting.add(work) else work()
+            },
         )
         presence.adapters = CallPresenceAdapters.single(systemCall.presenceAdapter())
         presence.onCommand = { commands += it.kind }
@@ -509,6 +517,30 @@ class SystemCallTests {
         call.isMuted.value = false
         pass(seconds = 0)
         assertEquals(SystemCallCommandKind.unmute, commands.last())
+    }
+
+    @Test
+    fun anOlderAnswerDoesNotUndoANewerMuteOnTheWatch() {
+        muteFromAWatch()
+        isAppBusy = true
+        call.isMuted.value = false
+        pass(seconds = 0)
+        call.isMuted.value = true
+        manager.isMicrophoneMute = true
+        pass(seconds = 0)
+        isAppBusy = false
+        waiting.removeAt(0)()
+        be(MeetingPhaseKind.inCall, isMuted = false)
+        assertTrue(manager.isMicrophoneMute)
+        waiting.removeAt(0)()
+        be(MeetingPhaseKind.inCall, isMuted = true)
+        assertEquals(listOf(SystemCallCommandKind.unmute, SystemCallCommandKind.mute), commands)
+
+        call.isMuted.value = false
+        pass(seconds = 0)
+        assertEquals(SystemCallCommandKind.unmute, commands.last())
+        be(MeetingPhaseKind.inCall, isMuted = false)
+        assertFalse(manager.isMicrophoneMute)
     }
 
     @Test

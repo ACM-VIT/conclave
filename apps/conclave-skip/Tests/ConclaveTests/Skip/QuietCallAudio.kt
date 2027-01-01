@@ -22,7 +22,7 @@ internal fun systemCallNobodyTakes(): SystemCall {
         lane = lane,
         makeLine = { throw UnsupportedOperationException("no calls here") },
         makeOtherCalls = { OtherCalls(RuntimeEnvironment.getApplication(), lane.handler) },
-        command = { _, _ -> },
+        command = { _, _, _ -> },
     )
 }
 
