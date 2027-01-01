@@ -122,6 +122,7 @@ import {
   PRODUCER_TRANSPORT_PROFILE_ACK_TIMEOUT_MS,
 } from "./lib/producer-transport-network-profile";
 import { useMirrorMyVideo } from "./hooks/useMirrorMyVideo";
+import { useMutedTalkNote } from "./hooks/useMutedTalkNote";
 import { useScreenWakeLock } from "./hooks/useScreenWakeLock";
 import { useMeetingAddress } from "./hooks/useMeetingAddress";
 import { joinCardPhase, meetingOwnsMedia, type EntryAction } from "./lib/join-card";
@@ -3252,6 +3253,11 @@ export default function MeetsClient({
     ],
   );
 
+  const mutedTalkNote = useMutedTalkNote({
+    isListening: connectionState === "joined" && !isWebinarAttendee && isMuted && participantCount > 1,
+    localStream,
+    consumersRef: refs.consumersRef,
+  });
   const isMicrophoneStarting =
     connectionState === "joined" &&
     !isMuted &&
@@ -3458,6 +3464,7 @@ export default function MeetsClient({
         isCameraHeldBack={isCameraHeldBack}
         isMuted={isMuted}
         isMicrophoneStarting={isMicrophoneStarting}
+        mutedTalkNote={mutedTalkNote}
         isHandRaised={isHandRaised}
         participants={participants}
         isMirrorCamera={isMirrorCamera}

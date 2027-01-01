@@ -22,6 +22,7 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type RefObject,
 } from "react";
 import { Drawer } from "vaul";
 import { Avatar, ControlButton } from "@conclave/ui-tokens/web";
@@ -83,11 +84,13 @@ function BarButton({ d, size = 48 }: { d: ControlDescriptor; size?: number }) {
 
 function MediaClusterButton({
   d,
+  buttonRef,
   disabled,
   audio,
   video,
 }: {
   d: ControlDescriptor;
+  buttonRef?: RefObject<HTMLButtonElement | null>;
   disabled?: boolean;
   audio?: Pick<
     MediaControlClusterProps,
@@ -105,6 +108,7 @@ function MediaClusterButton({
 }) {
   const cluster = (
     <MediaControlCluster
+      mainButtonRef={buttonRef}
       kind={d.id === "mic" ? "mic" : "video"}
       icon={d.icon}
       variant={d.variant}
@@ -633,6 +637,7 @@ function ControlsBar(props: ControlsBarProps) {
     isMirrorCamera,
     onToggleMirror,
     onToggleDeviceSettings,
+    mutedTalkNote,
   } = props;
   const hasAudioDevicePicker = Boolean(
     onAudioInputDeviceChange ||
@@ -668,6 +673,8 @@ function ControlsBar(props: ControlsBarProps) {
 
   const reactionRef = useRef<HTMLDivElement>(null);
   const moreRef = useRef<HTMLDivElement>(null);
+  const micRef = useRef<HTMLDivElement>(null);
+  const micButtonRef = useRef<HTMLButtonElement>(null);
   const browserRef = useRef<HTMLDivElement>(null);
 
   useClickOutside(reactionsOpen, reactionRef, () => setReactionsOpen(false));
@@ -679,7 +686,7 @@ function ControlsBar(props: ControlsBarProps) {
   const hasEffects = config.overflow.some(
     (row) => row.id === "effects" && !row.disabled,
   );
-  const mayShowTips = !props.isCallStruggling;
+  const mayShowTips = !props.isCallStruggling && !mutedTalkNote?.isShown;
   const filtersTip = useOneTimeHint("more-filters", {
     enabled: mayShowTips && hasEffects,
     delay: 1800,
@@ -847,20 +854,35 @@ function ControlsBar(props: ControlsBarProps) {
 
       <div className="flex flex-1 items-center justify-center justify-self-center gap-2.5">
         {config.center.map((d) => {
-          if (d.id === "mic" && hasAudioDevicePicker && !compact) {
+          if (d.id === "mic") {
+            const isCluster = hasAudioDevicePicker && !compact;
             return (
-              <MediaClusterButton
-                key={d.id}
-                d={d}
-                audio={{
-                  selectedAudioInputDeviceId,
-                  selectedAudioOutputDeviceId,
-                  onAudioInputDeviceChange,
-                  onAudioOutputDeviceChange,
-                  isNoiseCancellationEnabled,
-                  onToggleNoiseCancellation,
-                }}
-              />
+              <div key={d.id} ref={micRef} className="relative flex">
+                {mutedTalkNote?.isShown ? (
+                  <Coachmark
+                    anchorRef={isCluster ? micButtonRef : micRef}
+                    title="You're muted"
+                    width="w-max"
+                    onDismiss={mutedTalkNote.dismiss}
+                  />
+                ) : null}
+                {isCluster ? (
+                  <MediaClusterButton
+                    d={d}
+                    buttonRef={micButtonRef}
+                    audio={{
+                      selectedAudioInputDeviceId,
+                      selectedAudioOutputDeviceId,
+                      onAudioInputDeviceChange,
+                      onAudioOutputDeviceChange,
+                      isNoiseCancellationEnabled,
+                      onToggleNoiseCancellation,
+                    }}
+                  />
+                ) : (
+                  <BarButton d={d} />
+                )}
+              </div>
             );
           }
           if (d.id === "camera" && hasVideoDevicePicker && !compact) {

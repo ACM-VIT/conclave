@@ -75,7 +75,7 @@ const fetchWasmBinary = async (url: string): Promise<ArrayBuffer> => {
 
 let rnnoiseWasmPromise: Promise<ArrayBuffer> | null = null;
 
-const loadRnnoiseWasm = (): Promise<ArrayBuffer> => {
+export const loadRnnoiseWasm = (): Promise<ArrayBuffer> => {
   if (!rnnoiseWasmPromise) {
     rnnoiseWasmPromise = (async () => {
       const simdSupported = WebAssembly.validate(WASM_SIMD_PROBE);

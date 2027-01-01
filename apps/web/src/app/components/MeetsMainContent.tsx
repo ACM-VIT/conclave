@@ -136,6 +136,7 @@ import {
 import { useCameraAccessBlocked } from "../hooks/useCameraAccessBlocked";
 import { useIsCallStruggling } from "../hooks/useFrozenVideo";
 import { useStableSpeakerId } from "../hooks/useStableSpeakerId";
+import type { MutedTalkNote } from "../hooks/useMutedTalkNote";
 import {
   type VideoEffectsState,
 } from "../lib/video-effects";
@@ -220,6 +221,7 @@ interface MeetsMainContentProps {
   isCameraHeldBack?: boolean;
   isMuted: boolean;
   isMicrophoneStarting: boolean;
+  mutedTalkNote: MutedTalkNote;
   isHandRaised: boolean;
   participants: Map<string, Participant>;
   isMirrorCamera: boolean;
@@ -514,6 +516,7 @@ export default function MeetsMainContent({
   isCameraHeldBack = false,
   isMuted,
   isMicrophoneStarting,
+  mutedTalkNote,
   isHandRaised,
   participants,
   isMirrorCamera,
@@ -2058,6 +2061,7 @@ export default function MeetsMainContent({
     isMuted,
     isMicrophoneUnmuteDisabled: isParticipantMicrophoneActivationBlocked,
     isMicrophoneStarting,
+    mutedTalkNote,
     isCameraOff,
     isCameraEnableDisabled: isParticipantCameraActivationBlocked,
     isAudioOnly: viewSettings.audioOnlyMode,
