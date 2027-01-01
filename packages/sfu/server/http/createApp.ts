@@ -830,8 +830,7 @@ export const createSfuApp = ({
     return res.json({
       room: {
         id: room.id,
-        userCount:
-          room.getMeetingParticipantCount() + room.getWebinarAttendeeCount(),
+        userCount: room.presentCount,
       },
       viewerIsMember,
     });

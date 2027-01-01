@@ -365,7 +365,7 @@ const toParticipantSnapshot = (
     cameraOff: !hasLiveVideo,
     producerTransportConnected: Boolean(client.producerTransport),
     consumerTransportConnected: Boolean(client.consumerTransport),
-    pendingDisconnect: room.hasPendingDisconnect(client.id),
+    pendingDisconnect: room.isAbsent(client.id),
     producers,
     consumerCount: consumers.length,
     consumers,
@@ -1181,14 +1181,13 @@ export const clearAllRaisedHands = (io: SocketIOServer, room: Room): number => {
  * Deterministically remove a client from a room RIGHT NOW as part of a
  * moderation action (kick / block).
  *
- * Why this exists: a normal network drop schedules a ~15s disconnect grace
- * (Room.scheduleDisconnect / disconnectHandlers) during which the client's
- * producers keep flowing. If a host kicks/blocks that user concurrently, calling
- * `socket.disconnect(true)` on the already-dead socket is a no-op and does NOT
- * cancel the pending grace, so media would keep flowing for the full grace
- * window. Here the seat ends at once through `teardownClient`, the same
- * teardown a disconnect runs, so media, a transcript relay and everything
- * else the seat holds stop now.
+ * Why this exists: a normal network drop keeps the seat for a while
+ * (`seatAbsence.ts`), during which the client's producers keep flowing. If a
+ * host kicks/blocks that user concurrently, calling `socket.disconnect(true)`
+ * on the already-dead socket is a no-op and does NOT cancel the pending grace,
+ * so media would keep flowing for the full grace window. Here the seat ends at
+ * once through `teardownClient`, the same teardown a disconnect runs, so media,
+ * a transcript relay and everything else the seat holds stop now.
  */
 export const forceRemoveClientNow = (options: {
   io: SocketIOServer;
@@ -1226,8 +1225,7 @@ export const teardownClient = (options: {
 }): { removed: boolean; wasAdmin: boolean } => {
   const { io, state, room, userId } = options;
   const target = room.getClient(userId);
-  // Cancel any in-flight disconnect grace so the timer cannot run again.
-  room.clearPendingDisconnect(userId);
+  room.endAbsence(userId);
   if (!target) return { removed: false, wasAdmin: false };
 
   const roomChannelId = room.channelId;

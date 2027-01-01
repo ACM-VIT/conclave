@@ -1,4 +1,5 @@
 [
+  "config/classes/Absence.ts",
   "config/classes/Admin.ts",
   "config/classes/AdmissionLedger.ts",
   "config/classes/Client.ts",
@@ -141,6 +142,7 @@
   "server/schedulingEmailReminders.ts",
   "server/schedulingEmails.ts",
   "server/schedulingLinks.ts",
+  "server/seatAbsence.ts",
   "server/secret.ts",
   "server/serverShutdown.ts",
   "server/sharedBrowser/address.ts",

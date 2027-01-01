@@ -83,7 +83,7 @@ const meeting = () => {
     userKeysById: new Map(),
     getClient: (id: string) => clients.get(id),
     getDisplayNameForUser: (id: string) => id,
-    hasPendingDisconnect: () => false,
+    isAbsent: () => false,
     aiCredentials: new RoomAiCredentials(),
     gameGeneration: null,
     gameSession: null as GameSession | null,

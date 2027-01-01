@@ -167,6 +167,7 @@ const connect = (state: SfuState, user: SfuAuthPayload) => {
   const wire = { connected: true };
   const emit = vi.fn();
   const socket = {
+    conn: { close: () => {} },
     id: `${user.userId}-${user.sessionId}`,
     data: { user },
     get connected() {

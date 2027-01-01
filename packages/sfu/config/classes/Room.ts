@@ -46,6 +46,7 @@ import { MAX_REACTIONS_PER_CHAT_MESSAGE } from "../../types.js";
 import { Logger } from "../../utilities/loggers.js";
 import { RateBuckets } from "../../server/apps/authority/rate.js";
 import { config } from "../config.js";
+import type { Absence } from "./Absence.js";
 import { Admin } from "./Admin.js";
 import { Client } from "./Client.js";
 import type { ProducerType } from "./Client.js";
@@ -325,16 +326,7 @@ export class Room {
   public recoveryPassesVoidUntil: number | null = null;
   public clients: Map<string, Client> = new Map();
   public pendingClients: Map<string, WaitingRequest> = new Map();
-  public pendingDisconnects: Map<
-    string,
-    {
-      timeout: NodeJS.Timeout;
-      socketId: string;
-      startedAt: number;
-      notificationTimeout?: NodeJS.Timeout;
-      notificationEmittedAt?: number;
-    }
-  > = new Map();
+  readonly absences = new Map<string, Absence>();
   public currentScreenShareProducerId: string | null = null;
   public currentQuality: VideoQuality = "standard";
   public userKeysById: Map<string, string> = new Map();
@@ -753,7 +745,7 @@ export class Room {
         isObserver: client.isObserver,
         connected:
           client.socket.connected !== false &&
-          !this.hasPendingDisconnect(client.id),
+          !this.isAbsent(client.id),
         transportConnected: this.isWebcamProofTransportConnected(
           client.id === ownerClientId
             ? client.producerTransport
@@ -1831,14 +1823,7 @@ export class Room {
 
   removeClient(clientId: string): Client | undefined {
     const client = this.clients.get(clientId);
-    const pending = this.pendingDisconnects.get(clientId);
-    if (pending) {
-      clearTimeout(pending.timeout);
-      if (pending.notificationTimeout) {
-        clearTimeout(pending.notificationTimeout);
-      }
-      this.pendingDisconnects.delete(clientId);
-    }
+    this.endAbsence(clientId);
     const departing = this.personAtSeat(clientId);
     if (departing) this.reportEvidence.recordDeparture(departing);
     if (client) {
@@ -3678,13 +3663,7 @@ export class Room {
     this.cancelWebcamCodecPolicyUpgrade();
     this.webcamReceiverCapacityProofCoordinator.close();
     this.webcamTopLayerDemand.close();
-    for (const pending of this.pendingDisconnects.values()) {
-      clearTimeout(pending.timeout);
-      if (pending.notificationTimeout) {
-        clearTimeout(pending.notificationTimeout);
-      }
-    }
-    this.pendingDisconnects.clear();
+    for (const userId of this.absences.keys()) this.endAbsence(userId);
     for (const client of this.clients.values()) {
       client.close();
     }
@@ -3741,71 +3720,26 @@ export class Room {
     this.assignMeetingInviteCodeHash(null);
   }
 
-  scheduleDisconnect(
-    userId: string,
-    socketId: string,
-    delayMs: number,
-    onExpire: () => void,
-  ): void {
-    this.clearPendingDisconnect(userId);
-    const timeout = setTimeout(() => {
-      const pending = this.pendingDisconnects.get(userId);
-      if (!pending || pending.socketId !== socketId) return;
-      this.pendingDisconnects.delete(userId);
-      onExpire();
-    }, delayMs);
-    this.pendingDisconnects.set(userId, {
-      timeout,
-      socketId,
-      startedAt: Date.now(),
-    });
+  beginAbsence(userId: string, absence: Absence): void {
+    this.endAbsence(userId);
+    this.absences.set(userId, absence);
   }
 
-  schedulePendingDisconnectNotification(
-    userId: string,
-    socketId: string,
-    delayMs: number,
-    onNotify: () => void,
-  ): void {
-    const pending = this.pendingDisconnects.get(userId);
-    if (!pending || pending.socketId !== socketId) return;
-    if (pending.notificationTimeout) {
-      clearTimeout(pending.notificationTimeout);
-    }
-    pending.notificationTimeout = setTimeout(() => {
-      const current = this.pendingDisconnects.get(userId);
-      if (!current || current.socketId !== socketId) return;
-      current.notificationTimeout = undefined;
-      current.notificationEmittedAt = Date.now();
-      onNotify();
-    }, delayMs);
+  endAbsence(userId: string): Absence | undefined {
+    const absence = this.absences.get(userId);
+    absence?.end();
+    this.absences.delete(userId);
+    return absence;
   }
 
-  clearPendingDisconnect(userId: string, socketId?: string): boolean {
-    const pending = this.pendingDisconnects.get(userId);
-    if (!pending) return false;
-    if (socketId && pending.socketId !== socketId) return false;
-    clearTimeout(pending.timeout);
-    if (pending.notificationTimeout) {
-      clearTimeout(pending.notificationTimeout);
-    }
-    this.pendingDisconnects.delete(userId);
-    return true;
+  isAbsent(userId: string): boolean {
+    return this.absences.has(userId);
   }
 
-  hasPendingDisconnect(userId: string, socketId?: string): boolean {
-    const pending = this.pendingDisconnects.get(userId);
-    if (!pending) return false;
-    if (socketId && pending.socketId !== socketId) return false;
-    return true;
-  }
-
-  getPendingDisconnectStartedAt(userId: string): number | null {
-    return this.pendingDisconnects.get(userId)?.startedAt ?? null;
-  }
-
-  wasPendingDisconnectNotified(userId: string): boolean {
-    return this.pendingDisconnects.get(userId)?.notificationEmittedAt != null;
+  get presentCount(): number {
+    let away = 0;
+    for (const { told } of this.absences.values()) away += told ? 1 : 0;
+    return this.clients.size - away;
   }
 
   get cleanupDeadline(): number | null {

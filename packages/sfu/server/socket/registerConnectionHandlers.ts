@@ -1,6 +1,7 @@
 import { registerRoomAiHandlers } from "./handlers/roomAiHandlers.js";
 import type { Server as SocketIOServer } from "socket.io";
 import { Logger } from "../../utilities/loggers.js";
+import { watchForSilence } from "../seatAbsence.js";
 import type { SfuState } from "../state.js";
 import {
   createConnectionContext,
@@ -39,6 +40,7 @@ export const registerConnectionHandlers = (
     Logger.info(`Client connected: ${socket.id}`);
     const context = createConnectionContext(io, socket, state);
     setSocketContext(socket, context);
+    watchForSilence(context);
     guardSocketListeners(socket, () => forgetLostSeat(context));
 
     registerJoinRoomHandler(context);

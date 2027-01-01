@@ -274,6 +274,7 @@ describe("cursor cleanup when a seat's reconnect window ends", () => {
       join: () => {},
       leave: () => {},
       disconnect: () => {},
+      conn: { close: () => {} },
     } as unknown as Socket;
     const seat = new Client({ id: "writer#1", socket });
     room.addClient(seat);
@@ -315,7 +316,7 @@ describe("cursor cleanup when a seat's reconnect window ends", () => {
       state.rooms.set(room.channelId, room);
       const io = { to: () => ({ emit: () => true }) };
       const handlers = new Map();
-      const socket = { id: "s", data: { user: {} }, connected: false, on: (e, h) => handlers.set(e, h), emit: () => true, to: () => ({ emit: () => true }), join() {}, leave() {}, disconnect() {} };
+      const socket = { id: "s", data: { user: {} }, connected: false, on: (e, h) => handlers.set(e, h), emit: () => true, to: () => ({ emit: () => true }), join() {}, leave() {}, disconnect() {}, conn: { close() {} } };
       const seat = new Client({ id: "writer#1", socket });
       room.addClient(seat);
       const context = createConnectionContext(io, socket, state);

@@ -46,6 +46,7 @@ import {
 } from "../../nextMeetingLobby.js";
 import { tellStartedWaiting, tellWaitingAlone } from "../../waitingRoom.js";
 import type { RoomEnding } from "../../roomEndings.js";
+import { tellReturned, tellWhoIsAway } from "../../seatAbsence.js";
 import { ROOM_OPEN_DEADLINE_MS } from "../../joinDeadlines.js";
 import {
   RoomOpeningError,
@@ -900,7 +901,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
             if (
               !(
                 isFormerSeat ||
-                room.hasPendingDisconnect(candidateUserId) ||
+                room.isAbsent(candidateUserId) ||
                 candidateClient?.socket.connected === false
               )
             ) {
@@ -917,14 +918,10 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
               },
             ];
           });
-        const pendingDisconnectStartedAt =
-          room.getPendingDisconnectStartedAt(userId);
-        const wasReconnectNoticeEmitted =
-          room.wasPendingDisconnectNotified(userId);
         // Only peek here: the grace timer is the one thing that removes the
         // old seat if this rejoin is refused or parked in the waiting room
         // below, so it is cancelled only once the join is going through.
-        const wasReconnecting = room.hasPendingDisconnect(userId);
+        const wasReconnecting = room.isAbsent(userId);
         const isReplacingExistingSeat =
           Boolean(existingClient) || staleSameIdentitySeats.length > 0;
         // Only a join that takes the place of a meeting seat keeps the
@@ -1367,7 +1364,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
         const tabAttempts = attempts.byTab.get(joinKey);
         if (tabAttempts) tabAttempts.seated = Math.max(tabAttempts.seated, tabAttempt);
 
-        room.clearPendingDisconnect(userId);
+        const endedAbsence = room.endAbsence(userId);
         // This tab is let in, so a request it left in the lobby is over.
         // Another tab under the same key keeps its own request.
         if (room.pendingClients.get(userKey)?.userId === userId) {
@@ -1557,22 +1554,9 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
               });
             }
           }
-        } else if (wasReconnectNoticeEmitted) {
+        } else if (endedAbsence) {
           Logger.info(`User ${userId} reconnected to room ${roomId}.`);
-          if (
-            context.currentClient &&
-            !context.currentClient.isWebinarAttendee
-          ) {
-            io.to(roomChannelId).emit("participantConnectionState", {
-              userId,
-              roomId: context.currentRoom.id,
-              state: "reconnected",
-              downtimeMs: pendingDisconnectStartedAt
-                ? Date.now() - pendingDisconnectStartedAt
-                : undefined,
-              updatedAt: Date.now(),
-            });
-          }
+          tellReturned(context.currentRoom, context.currentClient, endedAbsence);
         }
 
         const displayNameSnapshot = context.currentRoom.getDisplayNameSnapshot({
@@ -1745,6 +1729,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
           ...(roomRecoveryPass ? { roomRecoveryPass } : {}),
           reportsSenderPacketCounts: true,
         });
+        tellWhoIsAway(context.currentRoom, context.currentClient);
       } catch (error) {
         Logger.error("Error joining room:", error);
         respond(callback, { error: (error as Error).message });
