@@ -406,6 +406,7 @@ function GameConfigView({
               maxLength={opt.maxLength}
               placeholder={opt.placeholder}
               onChange={(event) => setValue(opt.id, event.currentTarget.value)}
+              className="text-[13px]"
               style={{
                 width: "100%",
                 minWidth: 0,
@@ -414,7 +415,6 @@ function GameConfigView({
                 background: color.surface,
                 color: color.text,
                 fontFamily: HEAD_FONT,
-                fontSize: 13,
                 outline: "none",
                 padding: "10px 12px",
               }}
