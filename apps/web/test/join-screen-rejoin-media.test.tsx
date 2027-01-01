@@ -2,7 +2,7 @@
 import { PropertySymbol, Window } from "happy-dom";
 import { act, lazy, StrictMode, Suspense, useEffect, useState, type ComponentProps } from "react";
 import type { Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import JoinScreen from "../src/app/components/JoinScreen";
 import { NO_EARLY_CONNECTIONS } from "./support/early-connections";
 import { CARD_BEFORE_JOINING } from "./support/join-card";
@@ -81,7 +81,9 @@ function RoomPage({
   suppliedRoomId,
   onJoin = noop,
   onLookup = noop,
+  user = { id: "member", name: "Guest" },
 }: {
+  user?: ComponentProps<typeof JoinScreen>["user"];
   home?: boolean;
   suppliedRoomId?: string;
   onJoin?: (id: string) => void;
@@ -108,7 +110,7 @@ function RoomPage({
           setJoined(true);
         }}
         {...CARD_BEFORE_JOINING}
-        user={{ id: "member", name: "Guest" }}
+        user={user}
         userEmail=""
         isAdmin={isAdmin}
         enableRoomRouting={!suppliedRoomId}
@@ -211,6 +213,63 @@ it("moves the address to the room the home page joins after leaving another", as
   expect(previousRoom).not.toBe("next-room");
   expect(join).toHaveBeenLastCalledWith("next-room");
   expect(browser.location.pathname).toBe("/next-room");
+});
+
+describe("Rejoin on the end screen", () => {
+  const refuseCapture = () => getUserMedia.mockRejectedValueOnce(new DOMException("Busy", "NotReadableError"));
+  const rejoin = async (media = carried, user?: ComponentProps<typeof JoinScreen>["user"]) => {
+    saveRejoinIntent(target, { ...media, joinsAtOnce: true });
+    const join = vi.fn();
+    const show = (as = user) =>
+      act(async () => root.render(<StrictMode><RoomPage onJoin={join} user={as} /></StrictMode>));
+    await show();
+    return { join, show };
+  };
+
+  it.each([
+    { isMicOn: true, isCameraOn: true, isAudioOnly: false },
+    { isMicOn: false, isCameraOn: true, isAudioOnly: false },
+    { isMicOn: false, isCameraOn: false, isAudioOnly: false },
+    { isMicOn: true, isCameraOn: false, isAudioOnly: true },
+  ])("goes straight back into the call with the devices as they were: %o", async (media) => {
+    const { join } = await rejoin(media);
+    expect(join).toHaveBeenCalledExactlyOnceWith("rejoin-room");
+    expect(commitMedia).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(media));
+  });
+
+  it("happens once: leaving that call shows the join card again", async () => {
+    const { join } = await rejoin();
+    await click("Leave call");
+    expect(button("Join")).toBeDefined();
+    expect(join).toHaveBeenCalledOnce();
+  });
+
+  it("waits until the page knows who is joining", async () => {
+    const { join, show } = await rejoin(carried, { name: "" });
+    expect(join).not.toHaveBeenCalled();
+    await show({ id: "guest-1", name: "Bo" });
+    expect(join).toHaveBeenCalledOnce();
+  });
+
+  it("stays on the join card if a device does not open", async () => {
+    refuseCapture();
+    const { join } = await rejoin();
+    expect(join).not.toHaveBeenCalled();
+    expect(button("Turn on microphone")).toBeDefined();
+    expect(button("Turn off camera")).toBeDefined();
+    await click("Join");
+    expect(join).toHaveBeenCalledOnce();
+  });
+
+  it("leaves the last word to someone who changes a device on the way in", async () => {
+    const pending = holdCapture();
+    const { join } = await rejoin();
+    expect(button("Joining…")).toBeDefined();
+    await click("Turn on camera");
+    await act(async () => pending.resolve(capture("audio")));
+    expect(join).not.toHaveBeenCalled();
+    expect(button("Join")?.disabled).toBe(false);
+  });
 });
 
 it("does not reopen either device on the join card after leaving a call", async () => {

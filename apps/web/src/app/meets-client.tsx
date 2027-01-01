@@ -3355,7 +3355,7 @@ export default function MeetsClient({
           if (outcome.rejoinMedia) {
             saveRejoinIntent(
               rejoinDestination,
-              outcome.rejoinMedia,
+              { ...outcome.rejoinMedia, joinsAtOnce: true },
             );
           }
           window.location.assign(rejoinPath);

@@ -4,6 +4,7 @@ export interface RejoinMedia {
   isMicOn: boolean;
   isCameraOn: boolean;
   isAudioOnly: boolean;
+  joinsAtOnce?: boolean;
   microphoneId?: string;
   cameraId?: string;
 }
@@ -20,6 +21,7 @@ const RejoinIntent = z.object({
   isMicOn: z.boolean(),
   isCameraOn: z.boolean(),
   isAudioOnly: z.boolean(),
+  joinsAtOnce: z.boolean().optional(),
   microphoneId: z.string().optional(),
   cameraId: z.string().optional(),
 });
@@ -74,6 +76,7 @@ export function readRejoinIntent(
     isMicOn: intent.isMicOn,
     isCameraOn: intent.isCameraOn && !intent.isAudioOnly,
     isAudioOnly: intent.isAudioOnly,
+    joinsAtOnce: intent.joinsAtOnce,
     microphoneId: intent.microphoneId,
     cameraId: intent.cameraId,
   };

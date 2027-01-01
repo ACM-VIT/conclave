@@ -403,6 +403,7 @@ function JoinScreen({
   const [isAudioOnly, setIsAudioOnly] = useState(false);
   const audioOnlyRef = useRef(false);
   const [isOwnMicOn, setIsOwnMicOn] = useState(false);
+  const [rejoin, setRejoin] = useState<"off" | "openingDevices" | "ready">("off");
   const liveStream = isEntering ? meetingMedia.stream : ownStream;
   const localStream = useSameCamera(liveStream);
   const isMicOn = isEntering ? meetingMedia.isMicOn : isOwnMicOn;
@@ -624,6 +625,7 @@ function JoinScreen({
   useEffect(() => onCapturesReturned((tracks) => takeBackPreview(tracks)), []);
 
   const markUserMediaChoice = () => {
+    setRejoin("off");
     cancelRejoinRestore();
     cancelCaptures((owner) => owner.source === "restore");
   };
@@ -964,10 +966,11 @@ function JoinScreen({
     isBusy: Boolean(pending) || isEntering,
   });
 
-  const cancelRejoinRestore = useRejoinMediaRestore(initialMedia, (media, signal) => {
+  const cancelRejoinRestore = useRejoinMediaRestore(initialMedia, async (media, signal) => {
     hadCarriedMediaRef.current = true;
     onInitialMediaUsed?.();
-    return applyRejoinMedia(media, {
+    if (media.joinsAtOnce) setRejoin("openingDevices");
+    await applyRejoinMedia(media, {
       canRestore: () => !signal.aborted,
       isAudioOnly: () => audioOnlyRef.current,
       isMicOn: () => previewMedia(livePreviewTracks()).isMicOn,
@@ -976,12 +979,18 @@ function JoinScreen({
       turnOnMic: () => capturePreviewDevice("audio", "restore"),
       turnOnCamera: () => capturePreviewDevice("video", "restore"),
     });
+    if (!media.joinsAtOnce || signal.aborted) return;
+    const opened = previewMedia(livePreviewTracks());
+    const isAsBefore =
+      opened.isMicOn === media.isMicOn && opened.isCameraOn === media.isCameraOn;
+    setRejoin(isAsBefore ? "ready" : "off");
   });
   const settlePreviewForEntry = () => {
     const skipMutedMicWarmup =
       Boolean(initialMedia) ||
       hadCarriedMediaRef.current ||
       PREJOIN_MEDIA_KINDS.some((kind) => captureSlotsRef.current[kind]);
+    setRejoin("off");
     cancelRejoinRestore();
     blockedRetryRef.current?.abort();
     cancelCaptures(() => true);
@@ -1021,6 +1030,12 @@ function JoinScreen({
     onIsAdminChange(false);
     setPending({ mode: "join", destination });
   };
+
+  const rejoinNow = useEffectEvent(joinMeeting);
+  const isRejoining = rejoin === "openingDevices" || (rejoin === "ready" && hasIdentity);
+  useEffect(() => {
+    if (rejoin === "ready" && hasIdentity) rejoinNow();
+  }, [rejoin, hasIdentity]);
 
   const canRetryBlockedDevices = !pending && !isEntering;
   const retryBlockedDevices = async (
@@ -1304,6 +1319,7 @@ function JoinScreen({
             handlers: joinIntent.handlersFor("new"),
           };
         }
+        if (isRejoining) return { label: busyLabel, isBusy: true, onPress: joinMeeting };
         return asksInviteCode
           ? { label: "Join", onPress: sendInviteCode }
           : { label: phase.kind === "ended" ? "Try again" : "Join", isDisabled: !canSubmit, onPress: joinMeeting, handlers: joinHandlers };
