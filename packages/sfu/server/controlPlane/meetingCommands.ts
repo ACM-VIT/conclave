@@ -142,10 +142,12 @@ export const cancelMeeting =
     const cancelled = updateMeeting(id, { status: "cancelled" }, access)(tx);
     if (!cancelled.ok || !before || !options.mailGuest) return cancelled;
     const guest = before.source === "booking_link" && isActiveMeeting(before) ? before.attendeeEmail : null;
-    const taskId = `cancellation:${id}`;
-    const isBeingSent = Boolean(tx.get("deletionTask", taskId)?.value.lease);
-    if (guest && guest.toLowerCase() !== before.hostEmail.toLowerCase() && !isBeingSent) {
+    if (guest && guest.toLowerCase() !== before.hostEmail.toLowerCase()) {
+      const taskId = `cancellation:${id}`;
+      const waiting = tx.get("deletionTask", taskId)?.value;
+      const schedule = waiting?.lease ? waiting : { lease: null, attempts: 0, nextAttemptAt: tx.now };
       tx.put("deletionTask", {
+        ...schedule,
         id: taskId,
         action: {
           kind: "cancellation",
@@ -154,9 +156,6 @@ export const cancelMeeting =
           startAt: before.scheduledStartAt,
           timeZone: before.attendeeTimeZone || "UTC",
         },
-        lease: null,
-        attempts: 0,
-        nextAttemptAt: tx.now,
       });
     }
     return cancelled;
