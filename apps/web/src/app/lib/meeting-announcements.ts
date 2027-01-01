@@ -43,8 +43,13 @@ export function diffRoster(
     }
   }
   if (!quiet) {
+    const joined = new Set(
+      events.filter(({ kind }) => kind === "joined").map(({ name }) => name),
+    );
     for (const [userId, person] of previous) {
-      if (!next.has(userId)) events.push({ kind: "left", name: person.name });
+      if (!next.has(userId) && !joined.has(person.name)) {
+        events.push({ kind: "left", name: person.name });
+      }
     }
   }
   return events;

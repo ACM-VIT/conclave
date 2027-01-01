@@ -2845,6 +2845,12 @@ export function useMeetSocket({
       }
       const timeoutId = window.setTimeout(() => {
         leaveTimeoutsRef.current.delete(leftUserId);
+        setDisplayNames((prev) => {
+          if (!prev.has(leftUserId)) return prev;
+          const next = new Map(prev);
+          next.delete(leftUserId);
+          return next;
+        });
         dispatchParticipants({
           type: "REMOVE_PARTICIPANT",
           userId: leftUserId,
@@ -2852,7 +2858,7 @@ export function useMeetSocket({
       }, 200);
       leaveTimeoutsRef.current.set(leftUserId, timeoutId);
     },
-    [dispatchParticipants, leaveTimeoutsRef],
+    [dispatchParticipants, leaveTimeoutsRef, setDisplayNames],
   );
 
   const clearParticipantConnectionStatusTimer = useCallback(
@@ -9017,21 +9023,25 @@ export function useMeetSocket({
 
             onLive(
               "userLeft",
-              ({ userId: leftUserId }: { userId: string }) => {
+              ({
+                userId: leftUserId,
+                replacedBy,
+              }: {
+                userId: string;
+                replacedBy?: string;
+              }) => {
                 console.info("[Meets] User left:", leftUserId);
                 markRemoteParticipantDeparted(leftUserId);
+                if (replacedBy) {
+                  participantIdsRef.current.delete(leftUserId);
+                  participantIdsRef.current.add(replacedBy);
+                }
                 if (
                   leftUserId !== userId &&
                   shouldPlayJoinLeaveSound("leave", leftUserId)
                 ) {
                   playNotificationSound("leave");
                 }
-                setDisplayNames((prev) => {
-                  if (!prev.has(leftUserId)) return prev;
-                  const next = new Map(prev);
-                  next.delete(leftUserId);
-                  return next;
-                });
                 clearParticipantConnectionStatus(leftUserId);
 
                 const producersToClose = Array.from(
@@ -9057,6 +9067,22 @@ export function useMeetSocket({
 
                 for (const producerInfo of producersToClose) {
                   dropDepartedProducer(producerInfo);
+                }
+
+                if (replacedBy && replacedBy !== userId) {
+                  setDisplayNames((prev) => {
+                    const next = new Map(prev);
+                    const name = prev.get(leftUserId);
+                    if (name) next.set(replacedBy, name);
+                    next.delete(leftUserId);
+                    return next;
+                  });
+                  dispatchParticipants({
+                    type: "REPLACE_PARTICIPANT",
+                    userId: leftUserId,
+                    replacedBy,
+                  });
+                  return;
                 }
 
                 dispatchParticipants({

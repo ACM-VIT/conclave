@@ -13,6 +13,7 @@ export type ParticipantAction =
       reviveIfPresent?: boolean;
     }
   | { type: "REMOVE_PARTICIPANT"; userId: string }
+  | { type: "REPLACE_PARTICIPANT"; userId: string; replacedBy: string }
   | { type: "MARK_LEAVING"; userId: string }
   | {
       type: "UPDATE_STREAM";
@@ -114,6 +115,20 @@ export function participantReducer(
       if (!state.has(action.userId)) return state;
       const next = new Map(state);
       next.delete(action.userId);
+      return next;
+    }
+    case "REPLACE_PARTICIPANT": {
+      const next = new Map<string, Participant>();
+      for (const [userId, participant] of state) {
+        if (userId !== action.userId) {
+          next.set(userId, participant);
+        } else if (!state.has(action.replacedBy)) {
+          next.set(
+            action.replacedBy,
+            createParticipantWithoutMedia(action.replacedBy),
+          );
+        }
+      }
       return next;
     }
     case "MARK_LEAVING": {

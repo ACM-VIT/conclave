@@ -51,7 +51,7 @@ const assistantReply = (
   assistantStatus,
 });
 
-const names = (userId: string) => userId;
+const names = (userId: string) => userId.split("#")[0];
 
 async function show(
   people: Participant[],
@@ -109,6 +109,15 @@ it("announces a join and a leave once the room has settled", async () => {
   await show([person("Ben")]);
   await wait(1300);
   expect(announced()).toBe("Ann left");
+});
+
+it("says someone who came back in another tab joined, not that they left", async () => {
+  await show([person("Ann#tab-1")]);
+  await wait(3500);
+
+  await show([person("Ann#tab-2")]);
+  await wait(1300);
+  expect(announced()).toBe("Ann joined");
 });
 
 it("folds a burst of joins into one sentence", async () => {
