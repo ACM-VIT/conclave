@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { act } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { releaseAllCaptures } from "../src/app/lib/media-captures";
 import { CAMERA_QUALITY_PRESETS } from "../src/app/lib/media-quality-settings";
 import {
@@ -443,7 +443,7 @@ describe("a chosen device ends up sending", () => {
     expect(unwanted(world, rig.rig())).toEqual([]);
   });
 
-  it("muting while a microphone recovery publishes keeps the client and the SFU agreeing when the SFU refuses the mute", async () => {
+  it("muting while a microphone recovery publishes ends muted on both sides when the SFU refuses the mute", async () => {
     const rig = await join({ camera: false });
     world.holds.add("produce");
     await act(async () => liveMicrophoneSource()?.lose());
@@ -456,8 +456,8 @@ describe("a chosen device ends up sending", () => {
     await releaseAll(rig);
 
     const [producer] = world.producers.filter((candidate) => !candidate.closed && candidate.kind === "audio");
-    expect([producer?.paused, world.sfu.get(producer?.id ?? "")?.paused]).toEqual([false, false]);
-    expect(rig.rig().state.isMuted).toBe(false);
+    expect([producer?.paused, world.sfu.get(producer?.id ?? "")?.paused]).toEqual([true, true]);
+    expect(rig.rig().state.isMuted).toBe(true);
     expect(unwanted(world, rig.rig())).toEqual([]);
   });
 
@@ -1983,6 +1983,77 @@ describe("ADR 0031: a result that arrives after a newer press", () => {
     expect(rig.rig().state.mediaError).toBeNull();
     expect(await sendingWithin(rig)).toEqual([]);
     expect(unwanted(world, rig.rig())).toEqual([]);
+  });
+});
+
+describe("ADR 0100: a mute stays until the person unmutes", () => {
+  const ANSWER_WAIT_MS = 5000;
+
+  const shortenAnswerWait = () => {
+    const setTimer = window.setTimeout;
+    const spy = vi.spyOn(window, "setTimeout").mockImplementation(((run: () => void, delay?: number) =>
+      setTimer(run, delay === ANSWER_WAIT_MS ? 20 : delay)) as typeof window.setTimeout);
+    onTestFinished(() => spy.mockRestore());
+  };
+
+  const outlastAnswerWait = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 60)); });
+
+  const pressMicrophone = (rig: InCallRig) => act(async () => { await rig.rig().media.toggleMute(); });
+
+  const expectMutedEverywhere = (rig: InCallRig) => {
+    expect(rig.rig().state.isMuted).toBe(true);
+    expect(rig.rig().state.meetError).toBeNull();
+    expect([...world.sfu.values()].filter((producer) => !producer.closed).map((producer) => producer.paused)).toEqual([true]);
+    expect(unwanted(world, rig.rig())).toEqual([]);
+  };
+
+  it("while the server takes longer than the wait for its answer", async () => {
+    const rig = await join({ camera: false });
+    shortenAnswerWait();
+    world.holds.add("toggleMute");
+    await pressMicrophone(rig);
+    await outlastAnswerWait();
+    expectMutedEverywhere(rig);
+    await releaseAll(rig);
+    expectMutedEverywhere(rig);
+  });
+
+  it("and reaches a server that missed it, but not after a newer unmute", async () => {
+    const rig = await join({ camera: false });
+    shortenAnswerWait();
+    world.lostRequests.set("toggleMute", 1);
+    await pressMicrophone(rig);
+    await until("the mute on the server", () => [...world.sfu.values()].some((producer) => producer.paused));
+    await rig.settle();
+    expectMutedEverywhere(rig);
+
+    await pressMicrophone(rig);
+    world.lostRequests.set("toggleMute", 1);
+    await pressMicrophone(rig);
+    await pressMicrophone(rig);
+    await outlastAnswerWait();
+    expect(rig.rig().state.isMuted).toBe(false);
+    expect(notLive(world, rig.rig())).toEqual([]);
+  });
+
+  it("when it is pressed while the connection is down", async () => {
+    const rig = await join({ camera: false });
+    rig.socket.connected = false;
+    await pressMicrophone(rig);
+    let reconnecting: Promise<unknown> = Promise.resolve();
+    await act(async () => { reconnecting = reconnectAfterDrop(rig, false); });
+    await releaseAll(rig, reconnecting);
+    await rig.tick(WATCHDOG_MS);
+
+    expect(rig.rig().state.connectionState).toBe("joined");
+    expectMutedEverywhere(rig);
+  });
+
+  it("whatever the server says about this person's microphone", async () => {
+    const rig = await join({ camera: false });
+    await pressMicrophone(rig);
+    await act(async () => rig.dispatch("participantMuted", { userId: "viewer#session", muted: false }));
+    expectMutedEverywhere(rig);
   });
 });
 

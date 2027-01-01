@@ -1,14 +1,16 @@
 "use client";
 
 import { memo } from "react";
+import { androidMeetingHref, PLAY_STORE_URL } from "../../lib/native-app-links";
 import { APP_ICON_URL } from "../../lib/site-icons";
 
 interface AndroidUpsellSheetProps {
   isOpen: boolean;
   onClose: () => void;
+  meetingPath: string | null;
 }
 
-function AndroidUpsellSheet({ isOpen, onClose }: AndroidUpsellSheetProps) {
+function AndroidUpsellSheet({ isOpen, onClose, meetingPath }: AndroidUpsellSheetProps) {
   return (
     <div
       className="mobile-sheet-root z-50"
@@ -21,7 +23,7 @@ function AndroidUpsellSheet({ isOpen, onClose }: AndroidUpsellSheetProps) {
           className="mobile-sheet w-full max-h-[70vh] p-4 pb-6 safe-area-pb"
           role="dialog"
           aria-modal="true"
-          aria-label="Install the Conclave app"
+          aria-label="Conclave for Android"
           onClick={(event) => event.stopPropagation()}
         >
           <div className="relative px-1 pb-3">
@@ -48,13 +50,13 @@ function AndroidUpsellSheet({ isOpen, onClose }: AndroidUpsellSheetProps) {
 
             <div className="mt-4 space-y-3">
               <a
-                href="https://play.google.com/store/apps/details?id=com.acmvit.conclave"
-                target="_blank"
+                href={meetingPath ? androidMeetingHref(meetingPath) : PLAY_STORE_URL}
+                target={meetingPath ? undefined : "_blank"}
                 rel="noreferrer"
                 className="flex h-12 w-full items-center justify-center rounded-xl bg-[#F95F4A] px-4 text-center text-sm font-medium text-white transition-colors hover:bg-[#e8553f]"
                 style={{ fontFamily: "'PolySans Trial', sans-serif" }}
               >
-                Install Conclave
+                {meetingPath ? "Open in the app" : "Install Conclave"}
               </a>
               <button
                 type="button"
