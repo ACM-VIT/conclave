@@ -170,7 +170,6 @@ private fun LobbyCardSlot(premeeting: PremeetingPresenter, routeId: Int, cache: 
                           bandCover: Dp? = null, modifier: Modifier) {
     val media = premeeting.lobbyMedia?.takeIf { it.routeId == routeId } ?: return
     val card = cache.card(media)
-    val anchors = LocalEntryTransitionAnchors.current
     var showsEffectsSheet by remember { mutableStateOf(false) }
     val lobbyEffects = remember { EffectsPresenter(scope = EffectsScope.lobby, defaults = skip.foundation.UserDefaults.standard) }
     HostingTheme(inCall = true) {
@@ -187,7 +186,7 @@ private fun LobbyCardSlot(premeeting: PremeetingPresenter, routeId: Int, cache: 
                 premeeting.openEffects()
                 if (media.showsEffects) showsEffectsSheet = true
             },
-            modifier = modifier.entryTransitionAnchor(anchors, routeId),
+            modifier = modifier,
         )
         if (showsEffectsSheet) {
             EffectsLobbySheet(lobbyEffects, onClosed = { showsEffectsSheet = false },

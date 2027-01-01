@@ -42,8 +42,6 @@ enum EntryTransitionStyle: String, CaseIterable, Equatable {
 
 enum EntryTransitionPolicy {
 
-    static let androidPremeetingFadeMillis = 120
-
     static let revealDurationMillis = 160
 
     static func style(entersCall: Bool, expandsIntoCall: Bool, hasCardFrame: Bool, prefersCrossFade: Bool) -> EntryTransitionStyle {
