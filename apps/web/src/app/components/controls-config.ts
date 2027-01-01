@@ -73,6 +73,7 @@ export interface ControlsBarProps {
   onSendReaction: (reaction: ReactionOption) => void;
   onLeave: () => void;
   onEndForEveryone?: () => void;
+  hasOthersInCall?: boolean;
   selectedAudioInputDeviceId?: string;
   selectedAudioOutputDeviceId?: string;
   selectedVideoInputDeviceId?: string;

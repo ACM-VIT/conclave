@@ -2081,6 +2081,8 @@ export default function MeetsMainContent({
     onSendReaction: sendReaction,
     onLeave: leaveRoom,
     onEndForEveryone: endRoomForEveryone ? handleEndRoomForEveryone : undefined,
+    hasOthersInCall:
+      nonSystemParticipants.length > 0 || (webinarConfig?.attendeeCount ?? 0) > 0,
     selectedAudioInputDeviceId,
     selectedAudioOutputDeviceId,
     selectedVideoInputDeviceId,

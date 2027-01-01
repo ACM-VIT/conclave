@@ -22,6 +22,8 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type KeyboardEvent,
+  type MouseEvent,
 } from "react";
 import { Drawer } from "vaul";
 import { Avatar, ControlButton } from "@conclave/ui-tokens/web";
@@ -34,6 +36,7 @@ import {
 } from "./DeviceCaretMenu";
 import type { ReactionOption, TranscriptSessionStatus } from "../lib/types";
 import { normalizeBrowserUrl } from "../lib/utils";
+import AnchoredPopover from "./AnchoredPopover";
 import HotkeyTooltip from "./HotkeyTooltip";
 import Coachmark from "./Coachmark";
 import MeetingInfoTag from "./MeetingInfoTag";
@@ -501,7 +504,7 @@ function useClickOutside(
 ) {
   useEffect(() => {
     if (!open) return;
-    const handler = (event: MouseEvent) => {
+    const handler = (event: globalThis.MouseEvent) => {
       if (ref.current && !ref.current.contains(event.target as Node)) close();
     };
     document.addEventListener("mousedown", handler);
@@ -512,94 +515,80 @@ function useClickOutside(
 function LeaveControl({
   onLeave,
   onEndForEveryone,
-  iconSize,
-  strokeWidth,
 }: {
   onLeave: () => void;
   onEndForEveryone?: () => void;
-  iconSize: number;
-  strokeWidth: number;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const longPressTriggered = useRef(false);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const closeMenu = useCallback(() => setMenuOpen(false), []);
+  if (menuOpen && !onEndForEveryone) setMenuOpen(false);
 
-  useClickOutside(menuOpen, ref, () => setMenuOpen(false));
-
-  if (!onEndForEveryone) {
-    return (
-      <HotkeyTooltip label="Leave call">
-        <button
-          type="button"
-          onClick={onLeave}
-          aria-label="Leave call"
-          title="Leave call"
-          className="ml-1 inline-flex h-12 w-[68px] items-center justify-center rounded-full bg-[#ea4335] text-white transition-colors duration-[120ms] hover:bg-[#e8533f] active:bg-[#d24a37]"
-        >
-          <PhoneOff size={iconSize} strokeWidth={strokeWidth} />
-        </button>
-      </HotkeyTooltip>
-    );
-  }
-
-  const clearLongPress = () => {
-    if (longPressTimer.current) {
-      clearTimeout(longPressTimer.current);
-      longPressTimer.current = null;
+  const press = (event: MouseEvent<HTMLButtonElement>) => {
+    if (!onEndForEveryone) {
+      onLeave();
+      return;
     }
+    if (event.detail < 2) setMenuOpen((open) => !open);
+  };
+  const moveFocus = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    event.preventDefault();
+    const items = [...event.currentTarget.querySelectorAll("button")];
+    const current = items.findIndex((item) => item === document.activeElement);
+    const step = event.key === "ArrowDown" ? 1 : items.length - 1;
+    items[(current + step) % items.length]?.focus();
   };
 
   return (
-    <div
-      ref={ref}
-      className="relative ml-1"
-      onMouseEnter={() => setMenuOpen(true)}
-      onMouseLeave={() => setMenuOpen(false)}
-    >
-      {menuOpen && (
-        <div className="absolute bottom-full left-1/2 z-50 -translate-x-1/2 pb-2">
-          <button
-            type="button"
-            onClick={() => {
-              setMenuOpen(false);
-              onEndForEveryone();
-            }}
-            className="flex origin-bottom items-center gap-2.5 whitespace-nowrap rounded-full border border-[#ea4335]/40 bg-[#2a1d1d]/95 py-2.5 pl-3.5 pr-4 text-sm font-semibold text-[#ff7a6e] shadow-[0_10px_30px_rgba(0,0,0,0.45)] backdrop-blur-md transition-colors will-change-transform hover:border-[#ea4335] hover:bg-[#ea4335] hover:text-white hover:shadow-[0_10px_30px_rgba(234,67,53,0.4)] animate-[meet-popover-in_150ms_cubic-bezier(0.22,1,0.36,1)]"
-          >
-            <Users size={17} strokeWidth={strokeWidth} className="shrink-0" />
-            End call for everyone
-          </button>
-        </div>
-      )}
+    <>
       <button
+        ref={buttonRef}
         type="button"
-        onClick={() => {
-          if (longPressTriggered.current) {
-            longPressTriggered.current = false;
-            return;
-          }
-          setMenuOpen(false);
-          onLeave();
-        }}
-        onTouchStart={() => {
-          clearLongPress();
-          longPressTriggered.current = false;
-          longPressTimer.current = setTimeout(() => {
-            longPressTriggered.current = true;
-            setMenuOpen(true);
-          }, 450);
-        }}
-        onTouchEnd={clearLongPress}
-        onTouchMove={clearLongPress}
-        onContextMenu={(e) => e.preventDefault()}
+        onClick={press}
         aria-label="Leave call"
+        aria-haspopup={onEndForEveryone ? "menu" : undefined}
+        aria-expanded={onEndForEveryone ? menuOpen : undefined}
         title="Leave call"
-        className="inline-flex h-12 w-[68px] items-center justify-center rounded-full bg-[#ea4335] text-white transition-colors duration-[120ms] hover:bg-[#e8533f] active:bg-[#d24a37]"
+        className="ml-1 inline-flex h-12 w-[68px] items-center justify-center rounded-full bg-[#ea4335] text-white transition-colors duration-[120ms] hover:bg-[#e8533f] active:bg-[#d24a37]"
       >
-        <PhoneOff size={iconSize} strokeWidth={strokeWidth} />
+        <PhoneOff size={ICON} strokeWidth={STROKE} />
       </button>
-    </div>
+      {onEndForEveryone ? (
+        <AnchoredPopover
+          anchorRef={buttonRef}
+          open={menuOpen}
+          onClose={closeMenu}
+          align="center"
+          gap={12}
+          role="menu"
+          ariaLabel="Leave call"
+        >
+          <div
+            onKeyDown={moveFocus}
+            className={popoverPanelClass + " w-60"}
+            style={{ backgroundColor: color.surfaceRaised, borderColor: color.border }}
+          >
+            <OverflowItem
+              role="menuitem"
+              row={{ id: "leave", icon: PhoneOff, label: "Leave call" }}
+              onActivate={() => {
+                closeMenu();
+                onLeave();
+              }}
+            />
+            <OverflowItem
+              role="menuitem"
+              row={{ id: "end", icon: Users, label: "End call for everyone" }}
+              onActivate={() => {
+                closeMenu();
+                onEndForEveryone();
+              }}
+            />
+          </div>
+        </AnchoredPopover>
+      ) : null}
+    </>
   );
 }
 
@@ -614,6 +603,7 @@ function ControlsBar(props: ControlsBarProps) {
     onSendReaction,
     onLeave,
     onEndForEveryone,
+    hasOthersInCall = false,
     isAdmin,
     isBrowserActive = false,
     isBrowserLaunching = false,
@@ -1181,9 +1171,7 @@ function ControlsBar(props: ControlsBarProps) {
 
         <LeaveControl
           onLeave={onLeave}
-          onEndForEveryone={showHost ? onEndForEveryone : undefined}
-          iconSize={ICON}
-          strokeWidth={STROKE}
+          onEndForEveryone={showHost && hasOthersInCall ? onEndForEveryone : undefined}
         />
       </div>
 
@@ -1227,11 +1215,20 @@ function ControlsBar(props: ControlsBarProps) {
   );
 }
 
-function OverflowItem({ row, onActivate }: { row: OverflowRow; onActivate: () => void }) {
+function OverflowItem({
+  row,
+  role,
+  onActivate,
+}: {
+  row: OverflowRow;
+  role?: "menuitem";
+  onActivate: () => void;
+}) {
   const Icon = row.icon;
   return (
     <button
       type="button"
+      role={role}
       aria-label={row.label}
       title={row.label}
       disabled={row.disabled}
