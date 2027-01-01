@@ -3269,7 +3269,7 @@ export default function MeetsClient({
     connectionState,
     roomId,
   });
-  useBackLeavesCall({ isInCall: isJoined, hasEnded: callOutcome !== null, onLeave: leaveRoom });
+  useBackLeavesCall({ isInCall: isJoined, onLeave: leaveRoom });
 
   if (!mounted) {
     return hideJoinUI || joinMode === "webinar_attendee" ? (

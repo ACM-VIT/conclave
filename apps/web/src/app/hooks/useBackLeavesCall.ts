@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useEffectEvent } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 
 const CALL_ENTRY = "conclaveCall";
 
@@ -9,33 +9,46 @@ const isCallEntry = (state: unknown): boolean =>
 
 interface UseBackLeavesCallOptions {
   isInCall: boolean;
-  hasEnded: boolean;
   onLeave: () => void;
 }
 
-export function useBackLeavesCall({
-  isInCall,
-  hasEnded,
-  onLeave,
-}: UseBackLeavesCallOptions) {
-  const leave = useEffectEvent(onLeave);
+export function useBackLeavesCall({ isInCall, onLeave }: UseBackLeavesCallOptions) {
+  const isSteppingOffRef = useRef(false);
+  const isPageClosingRef = useRef(false);
 
-  useEffect(() => {
-    if (!isInCall) return;
-    if (!isCallEntry(window.history.state)) {
+  const matchEntryToCall = useEffectEvent(() => {
+    if (isSteppingOffRef.current || isPageClosingRef.current) return;
+    if (isInCall === isCallEntry(window.history.state)) return;
+    if (isInCall) {
       window.history.pushState({ [CALL_ENTRY]: true }, "", window.location.href);
+      return;
     }
-    const handlePopState = (event: PopStateEvent) => {
-      if (!isCallEntry(event.state)) leave();
-    };
-    window.addEventListener("popstate", handlePopState);
-    return () => window.removeEventListener("popstate", handlePopState);
-  }, [isInCall]);
+    isSteppingOffRef.current = true;
+    window.history.back();
+  });
+
+  const handlePopState = useEffectEvent((event: PopStateEvent) => {
+    if (isSteppingOffRef.current) {
+      isSteppingOffRef.current = false;
+      matchEntryToCall();
+      return;
+    }
+    if (!isInCall) window.location.reload();
+    else if (!isCallEntry(event.state)) onLeave();
+  });
 
   useEffect(() => {
-    if (!hasEnded) return;
-    const openPage = () => window.location.reload();
-    window.addEventListener("popstate", openPage);
-    return () => window.removeEventListener("popstate", openPage);
-  }, [hasEnded]);
+    const onPopState = (event: PopStateEvent) => handlePopState(event);
+    const onBeforeUnload = () => {
+      isPageClosingRef.current = true;
+    };
+    window.addEventListener("popstate", onPopState);
+    window.addEventListener("beforeunload", onBeforeUnload, { capture: true });
+    return () => {
+      window.removeEventListener("popstate", onPopState);
+      window.removeEventListener("beforeunload", onBeforeUnload, { capture: true });
+    };
+  }, []);
+
+  useEffect(() => matchEntryToCall(), [isInCall]);
 }

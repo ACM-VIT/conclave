@@ -4,23 +4,26 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useBackLeavesCall } from "../src/app/hooks/useBackLeavesCall";
 
+const HOME = "/";
 const ROOM = "/abc-mnop-xyz?clientId=conclave";
 const onLeave = vi.fn();
 let root: Root;
+let openPage: ReturnType<typeof vi.spyOn>;
 
-function Call({ isInCall, hasEnded = false }: { isInCall: boolean; hasEnded?: boolean }) {
-  useBackLeavesCall({ isInCall, hasEnded, onLeave });
+function Call({ isInCall }: { isInCall: boolean }) {
+  useBackLeavesCall({ isInCall, onLeave });
   return null;
 }
 
-const render = (props: Parameters<typeof Call>[0]) =>
-  act(async () => root.render(<Call {...props} />));
-const arriveAt = (state: unknown) =>
-  act(async () => window.dispatchEvent(new PopStateEvent("popstate", { state })));
+const show = (isInCall: boolean) => act(async () => root.render(<Call isInCall={isInCall} />));
+const pressBack = () => act(async () => window.history.back());
+const address = () => window.location.pathname + window.location.search;
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  window.history.replaceState(null, "", ROOM);
+  window.history.pushState(null, "", HOME);
+  window.history.pushState(null, "", ROOM);
+  openPage = vi.spyOn(window.location, "reload").mockImplementation(() => {});
   onLeave.mockClear();
   root = createRoot(document.createElement("div"));
 });
@@ -31,30 +34,62 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it("gives Back a step inside the meeting page, and that step leaves the call", async () => {
-  const before = window.history.length;
-  await render({ isInCall: false });
-  expect(window.history.length).toBe(before);
-
-  await render({ isInCall: true });
-  expect(window.history.length).toBe(before + 1);
-  expect(window.location.pathname + window.location.search).toBe(ROOM);
-  await arriveAt(null);
+it("leaves the call on the first Back and the page on the next", async () => {
+  await show(false);
+  await show(true);
+  await pressBack();
   expect(onLeave).toHaveBeenCalledOnce();
+  expect(address()).toBe(ROOM);
+
+  await show(false);
+  expect(address()).toBe(ROOM);
+  await pressBack();
+  expect(address()).toBe(HOME);
+  expect(openPage).toHaveBeenCalledOnce();
 });
 
-it("does not add a step each time the call is joined again on the same page", async () => {
-  await render({ isInCall: true });
-  const during = window.history.length;
-  await render({ isInCall: false });
-  await render({ isInCall: true });
-  expect(window.history.length).toBe(during);
-});
+it("leaves the page on the first Back once the call has ended", async () => {
+  await show(true);
+  await show(false);
+  expect(address()).toBe(ROOM);
+  expect(openPage).not.toHaveBeenCalled();
 
-it("opens the page Back lands on once the call is over", async () => {
-  const reload = vi.spyOn(window.location, "reload").mockImplementation(() => {});
-  await render({ isInCall: false, hasEnded: true });
-  await arriveAt(null);
-  expect(reload).toHaveBeenCalledOnce();
+  await pressBack();
   expect(onLeave).not.toHaveBeenCalled();
+  expect(address()).toBe(HOME);
+  expect(openPage).toHaveBeenCalledOnce();
+});
+
+it("leaves the page on the first Back after a reload during the call", async () => {
+  await show(true);
+  await act(async () => root.unmount());
+  root = createRoot(document.createElement("div"));
+
+  await show(false);
+  await pressBack();
+  expect(address()).toBe(HOME);
+  expect(openPage).toHaveBeenCalledOnce();
+});
+
+it("keeps a call that starts while the old step is still being taken away", async () => {
+  const goBack = window.history.back.bind(window.history);
+  const held = vi.spyOn(window.history, "back").mockImplementation(() => {});
+  await show(true);
+  await show(false);
+  await show(true);
+  held.mockRestore();
+  await act(async () => goBack());
+  expect(onLeave).not.toHaveBeenCalled();
+
+  await pressBack();
+  expect(onLeave).toHaveBeenCalledOnce();
+  expect(address()).toBe(ROOM);
+});
+
+it("does not step back over another page that is already loading", async () => {
+  await show(true);
+  const stepBack = vi.spyOn(window.history, "back");
+  window.dispatchEvent(new Event("beforeunload"));
+  await show(false);
+  expect(stepBack).not.toHaveBeenCalled();
 });
