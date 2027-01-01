@@ -22,6 +22,7 @@ The choice in the device reducer ([ADR 0026](0026-join-card-hands-live-media-to-
 3. One connection delivers in order, so a late request is always followed by the newer one. The server needs no sequence number.
 4. Without a connection nothing is sent. Every rejoin publishes a new producer, and it starts paused or live as the choice says at that moment.
 5. When the server answers with a refusal, the producer is closed and a new one is published from the choice. A refused mute is then silent on both sides. A refused unmute fails in that publish, which shows the microphone error.
+6. A host can mute a person and not unmute them. `participantMuted` about this person is taken only when it says muted.
 
 ## Consequences
 
@@ -40,6 +41,6 @@ The choice in the device reducer ([ADR 0026](0026-join-card-hands-live-media-to-
 ## Code
 
 - `apps/web/src/app/hooks/useMeetMedia.ts`: `sendMicrophoneChoice`, `toggleMute`
-- `apps/web/src/app/hooks/useMeetSocket.ts`: `produce`
+- `apps/web/src/app/hooks/useMeetSocket.ts`: `produce`, the `participantMuted` handler
 - `packages/sfu/server/socket/handlers/mediaHandlers.ts`: `toggleMute`
 - `apps/web/test/in-call-device-intent.test.tsx`: "ADR 0100: a mute stays until the person unmutes"

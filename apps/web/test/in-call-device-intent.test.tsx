@@ -2048,6 +2048,13 @@ describe("ADR 0100: a mute stays until the person unmutes", () => {
     expect(rig.rig().state.connectionState).toBe("joined");
     expectMutedEverywhere(rig);
   });
+
+  it("whatever the server says about this person's microphone", async () => {
+    const rig = await join({ camera: false });
+    await pressMicrophone(rig);
+    await act(async () => rig.dispatch("participantMuted", { userId: "viewer#session", muted: false }));
+    expectMutedEverywhere(rig);
+  });
 });
 
 const mulberry32 = (seed: number) => () => {
