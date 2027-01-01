@@ -280,4 +280,25 @@ class CallNotificationLaneTests {
 
         assertNull(posted())
     }
+
+    @Test
+    fun aCallThatOpensBeforeTheServiceStartsIsNotShownAsJoining() {
+        val presence = CallPresence()
+        presence.adapters = CallNotificationBridge.fixtureAdapters(presence)
+        CallNotificationBridge.startGate.reset()
+        service.onStartCommand(Intent(CallForegroundService.ACTION_STOP), 0, 1)
+        lane.drain()
+        val asked = mutableListOf<Intent>()
+        CallNotificationBridge.startServiceForTesting = { asked.add(it) }
+        try {
+            presence.apply(CallPresenceInputs.make(callSession = 1, sessionPhase = MeetingPhaseKind.entering))
+            presence.apply(CallPresenceInputs.make(callSession = 1, sessionPhase = MeetingPhaseKind.inCall))
+            assertEquals(CallNotificationStatusKind.joining.rawValue, CallNotificationModel.fromIntent(asked.single())?.status)
+            service.onStartCommand(asked.single(), 0, 2)
+            assertEquals(CallNotificationStatusKind.none.rawValue, CallForegroundService.lastModel?.status)
+        } finally {
+            CallNotificationBridge.startServiceForTesting = null
+            CallNotificationBridge.fixtureAdapters(CallPresence())
+        }
+    }
 }

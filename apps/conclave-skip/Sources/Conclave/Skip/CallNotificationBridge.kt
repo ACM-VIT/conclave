@@ -88,6 +88,11 @@ object CallNotificationBridge {
         send(action, snapshot)
     }
 
+    internal fun newest(asked: CallNotificationModel?): CallNotificationModel? {
+        val snapshot = presence?.snapshot ?: return asked
+        return if (asked?.presenceSession == snapshot.presenceSession) CallNotificationModel.from(snapshot) else asked
+    }
+
     fun setAppActive(active: Boolean) {
         if (startGate.setAppActive(active)) repostCurrent()
     }
