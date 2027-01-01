@@ -88,11 +88,15 @@ function BarButton({ d, size = 48 }: { d: ControlDescriptor; size?: number }) {
 
 function MediaClusterButton({
   d,
+  isMenuOpen,
+  onMenuOpenChange,
   disabled,
   audio,
   video,
 }: {
   d: ControlDescriptor;
+  isMenuOpen: boolean;
+  onMenuOpenChange: (isOpen: boolean) => void;
   disabled?: boolean;
   audio?: Pick<
     MediaControlClusterProps,
@@ -111,6 +115,8 @@ function MediaClusterButton({
   const cluster = (
     <MediaControlCluster
       kind={d.id === "mic" ? "mic" : "video"}
+      isOpen={isMenuOpen}
+      onOpenChange={onMenuOpenChange}
       icon={d.icon}
       variant={d.variant}
       label={d.label}
@@ -662,6 +668,8 @@ function ControlsBar(props: ControlsBarProps) {
 
   const [dockFlyoutOpen, setDockFlyoutOpen] = useState(false);
   const [leaveMenuOpen, setLeaveMenuOpen] = useState(false);
+  const [micMenuOpen, setMicMenuOpen] = useState(false);
+  const [cameraMenuOpen, setCameraMenuOpen] = useState(false);
   const endForEveryone = isAdmin && hasOthersInCall ? onEndForEveryone : undefined;
   if (leaveMenuOpen && !endForEveryone) setLeaveMenuOpen(false);
   const reactionRef = useRef<HTMLDivElement>(null);
@@ -684,7 +692,9 @@ function ControlsBar(props: ControlsBarProps) {
     !reactionsOpen &&
     !browserOpen &&
     !dockFlyoutOpen &&
-    !leaveMenuOpen;
+    !leaveMenuOpen &&
+    !micMenuOpen &&
+    !cameraMenuOpen;
   const filtersTip = useOneTimeHint("more-filters", {
     enabled: mayShowTips && hasEffects,
     delay: 1800,
@@ -846,6 +856,8 @@ function ControlsBar(props: ControlsBarProps) {
               <MediaClusterButton
                 key={d.id}
                 d={d}
+                isMenuOpen={micMenuOpen}
+                onMenuOpenChange={setMicMenuOpen}
                 audio={{
                   selectedAudioInputDeviceId,
                   selectedAudioOutputDeviceId,
@@ -862,6 +874,8 @@ function ControlsBar(props: ControlsBarProps) {
               <MediaClusterButton
                 key={d.id}
                 d={d}
+                isMenuOpen={cameraMenuOpen}
+                onMenuOpenChange={setCameraMenuOpen}
                 video={{
                   selectedVideoInputDeviceId,
                   onVideoInputDeviceChange,

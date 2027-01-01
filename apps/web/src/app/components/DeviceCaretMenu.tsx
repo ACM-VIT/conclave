@@ -280,6 +280,8 @@ export function DeviceSettingsSection({
 
 export interface MediaControlClusterProps {
   kind: "mic" | "video";
+  isOpen: boolean;
+  onOpenChange: (isOpen: boolean) => void;
   icon: LucideIcon;
   variant: ControlButtonVariant;
   label: string;
@@ -303,6 +305,8 @@ export interface MediaControlClusterProps {
 export function MediaControlCluster(props: MediaControlClusterProps) {
   const {
     kind,
+    isOpen: open,
+    onOpenChange: setOpen,
     icon: Icon,
     variant,
     label,
@@ -322,7 +326,6 @@ export function MediaControlCluster(props: MediaControlClusterProps) {
     isNoiseCancellationEnabled,
     onToggleNoiseCancellation,
   } = props;
-  const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const { audioInput, audioOutput, videoInput, canSelectAudioOutput } =
     useEnumeratedDevices(open);
@@ -356,7 +359,7 @@ export function MediaControlCluster(props: MediaControlClusterProps) {
       document.removeEventListener("mousedown", onDown);
       window.removeEventListener("keydown", onKey);
     };
-  }, [open]);
+  }, [open, setOpen]);
 
   const handleSelect =
     (cb?: (id: string) => void) => (id: string) => {
@@ -409,7 +412,7 @@ export function MediaControlCluster(props: MediaControlClusterProps) {
           disabled={disabled}
           aria-label={kind === "mic" ? "Audio settings" : "Camera settings"}
           aria-expanded={open}
-          onClick={() => setOpen((v) => !v)}
+          onClick={() => setOpen(!open)}
           className={
             "absolute left-0 top-0 z-0 inline-flex h-12 items-center justify-start rounded-full border " +
             "transition-[background-color,filter] duration-[120ms] disabled:cursor-not-allowed " +

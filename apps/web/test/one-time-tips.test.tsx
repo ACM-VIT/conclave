@@ -34,6 +34,8 @@ const showCall = (options: Partial<ComponentProps<typeof ControlsBar>> = {}) =>
           onSendReaction={noop}
           onLeave={noop}
           onToggleVideoEffects={noop}
+          onAudioInputDeviceChange={noop}
+          onVideoInputDeviceChange={noop}
           onOpenWatch={noop}
           onToggleGames={noop}
           {...options}
@@ -110,7 +112,7 @@ describe("one-time tips", () => {
     expect(tipsOver(60)).toEqual([FILTERS]);
   });
 
-  it.each(["Reactions", "Leave call"])("leave room for the %s menu and do not count the time behind it", (label) => {
+  it.each(["Reactions", "Leave call", "Audio settings", "Camera settings"])("leave room for the %s menu and do not count the time behind it", (label) => {
     showCall({ hasOthersInCall: true, onEndForEveryone: noop });
     expect(tipsOver(3)).toEqual([FILTERS]);
     const control = container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
