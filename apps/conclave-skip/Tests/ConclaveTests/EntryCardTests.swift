@@ -335,6 +335,33 @@ struct EntryCardPresenterTests {
         #expect(presenter.lobbyStatus?.card.button == .start)
     }
 
+    @Test func everyCodeCheckGetsItsOwnTwoSeconds() async {
+        let presenter = PremeetingPresenter()
+        presenter.apply(PremeetingInputs.make(accountName: "Avery"))
+        presenter.slowNoticeDelayMillis = 5
+        let hooks = LobbyCoreHooks()
+        hooks.fetchPresence = { _, _ in
+            while !Task.isCancelled { try? await Task.sleep(nanoseconds: 1_000_000) }
+            return 0
+        }
+        presenter.lobbyHooks = hooks
+        presenter.newMeeting()
+        presenter.lobbyDidAppear(routeId: presenter.path.last?.id ?? 0)
+        presenter.startOrJoin()
+        #expect(await settle { presenter.lobbyStatus?.card.title == .stillStarting })
+        presenter.cancelJoin()
+        presenter.slowNoticeDelayMillis = 60_000
+        presenter.startOrJoin()
+        #expect(presenter.lobbyStatus?.card.button == .starting)
+        #expect(presenter.lobbyStatus?.card.title == .newMeeting, "the last try's two seconds are not this one's")
+        presenter.cancelJoin()
+        presenter.slowNoticeDelayMillis = 5
+        presenter.startOrJoin()
+        #expect(await settle { presenter.lobbyStatus?.card.title == .stillStarting }, "and this one still gets its own")
+        presenter.cancelJoin()
+        #expect(presenter.liveTaskCount == 0)
+    }
+
     private func account(_ seed: String?, _ phase: MeetingPhaseKind, outcome: MeetingTerminalOutcomeKind? = nil,
                          rejoin: String = "") -> PremeetingInputs {
         PremeetingInputs.make(callSession: 1, phase: phase, outcomeId: outcome == nil ? 0 : 5, outcomeKind: outcome,

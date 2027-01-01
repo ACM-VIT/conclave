@@ -557,6 +557,7 @@ final class PremeetingPresenter {
             collisionTask?.cancel()
             collisionTask = nil
             isStarting = false
+            slowNoticeShown = false
             refreshLobby()
             return
         }
