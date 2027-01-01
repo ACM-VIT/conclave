@@ -893,7 +893,12 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
             const isFormerSeat = formerSeatIds.has(candidateUserId);
             if (
               candidateUserId === userId ||
-              (candidateUserKey !== userKey && !isFormerSeat)
+              !(
+                isFormerSeat ||
+                candidateUserKey === userKey ||
+                (roomGuestProof !== undefined &&
+                  room.isSamePerson(userKey, candidateUserKey, "rights", roomGuestProof, guestLink))
+              )
             ) {
               return [];
             }
@@ -952,6 +957,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
         ) => {
           const client = room.getClient(targetUserId);
           if (!client) return;
+          const wasAbsent = room.isAbsent(targetUserId);
 
           const awarenessRemovals = room.apps.clearUserAwareness(targetUserId);
           for (const removal of awarenessRemovals) {
@@ -978,7 +984,8 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
             });
           }
           if (client.socket.id !== socket.id) {
-            client.socket.disconnect(true);
+            if (wasAbsent) client.socket.conn.close(true);
+            else client.socket.disconnect(true);
           }
 
           if (!options?.notifyPeers) return;
@@ -986,6 +993,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
             io.to(roomChannelId).emit("userLeft", {
               userId: targetUserId,
               roomId: room.id,
+              ...(isWebinarAttendeeJoin ? {} : { replacedBy: userId }),
             });
           }
         };

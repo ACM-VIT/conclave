@@ -143,3 +143,33 @@ describe("somebody whose connection drops", () => {
     expect(told(amara, "participantConnectionState", "producerClosed")).toEqual([]);
   });
 });
+
+describe("coming back in a new tab", () => {
+  it("takes the dropped seat of the same guest pass, and not that of a namesake", async () => {
+    const { sfu, amara, omar } = await callOfTwo();
+    const namesake = await guest(sfu, "Omar", "another", "tab-9");
+    await letIn(amara, namesake, (userId) => amara.ask("admitUser", { userId }));
+    dies(omar);
+    dies(namesake);
+    await pass(1_000);
+
+    expect((await (await guest(sfu, "Omar", "omar", "tab-2")).join()).status).toBe("joined");
+    await amara.heard("userJoined", ({ userId }) => userId === seatId("omar", "tab-2"));
+    expect(told(amara, "userLeft")).toEqual([["userLeft", seatId("omar", "tab-1")]]);
+    expect(await amara.heard("userLeft")).toMatchObject({ replacedBy: seatId("omar", "tab-2") });
+  });
+
+  it("leaves one seat when the old tab died unnoticed, and two when both tabs live", async () => {
+    const { sfu, amara, omar } = await callOfTwo();
+    await (await guest(sfu, "Omar", "omar", "tab-2")).join();
+    await pass(20_000);
+    expect(told(amara, "userLeft")).toEqual([]);
+
+    await goesSilent(sfu, omar);
+    await pass(500);
+    await (await guest(sfu, "Omar", "omar", "tab-3")).join();
+    await pass(10_000);
+    expect(told(amara, "userLeft", "participantConnectionState")).toEqual([["userLeft", seatId("omar", "tab-1")]]);
+    expect(await headcount(sfu)).toBe(3);
+  });
+});

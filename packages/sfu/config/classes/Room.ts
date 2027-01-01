@@ -3742,6 +3742,24 @@ export class Room {
     return this.clients.size - away;
   }
 
+  hasLaterSeatOfSamePerson(userId: string, since: number): boolean {
+    const userKey = this.userKeysById.get(userId);
+    if (userKey === undefined) return false;
+    for (const other of this.clients.values()) {
+      const otherKey = this.userKeysById.get(other.id);
+      if (
+        other.id !== userId &&
+        other.seatedAt > since &&
+        otherKey !== undefined &&
+        !this.isAbsent(other.id) &&
+        this.isSamePerson(userKey, otherKey, "rights")
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   get cleanupDeadline(): number | null {
     return this.cleanupTimer ? this.cleanupTimerDeadline : null;
   }

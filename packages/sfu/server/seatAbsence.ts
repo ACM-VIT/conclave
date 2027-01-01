@@ -129,6 +129,10 @@ const beginAbsence = (seat: Seat, since: number, reason: string): Absence => {
 
 const tellOthers = (seat: Seat, absence: Absence): void => {
   const { room, client } = seat;
+  if (room.hasLaterSeatOfSamePerson(client.id, absence.since)) {
+    endAbsentSeat(seat);
+    return;
+  }
   absence.told = true;
   tellRoom(room, client, connectionState(room, client, "reconnecting", { reason: absence.reason }));
   absence.after(SHARE_ENDS_AFTER_MS - OTHERS_ARE_TOLD_AFTER_MS, () => {

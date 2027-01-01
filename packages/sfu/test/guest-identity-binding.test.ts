@@ -1219,7 +1219,7 @@ describe("a tab that comes back under another pass while its old socket still lo
     expect(after.ack).toHaveBeenCalledWith(joined);
     expect([...room.clients.keys()].sort()).toEqual([guestHostSeat, newSeat].sort());
     expect([...room.userKeysById.keys()].sort()).toEqual([guestHostSeat, newSeat].sort());
-    expect(broadcast).toHaveBeenCalledWith("userLeft", { userId: guestSeat, roomId: "room" });
+    expect(broadcast).toHaveBeenCalledWith("userLeft", { userId: guestSeat, roomId: "room", replacedBy: newSeat });
   });
 
   it("is the host once, when the old seat was the host", async () => {
