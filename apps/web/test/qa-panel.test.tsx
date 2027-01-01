@@ -3,6 +3,7 @@ import { act, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { QaPanel } from "../src/app/components/qa/QaPanel";
+import { useMeetingDrafts } from "../src/app/hooks/useMeetingDrafts";
 import type { WebinarQaEntry } from "../src/app/lib/types";
 
 let root: Root;
@@ -20,20 +21,25 @@ const entry = (overrides: Partial<WebinarQaEntry>): WebinarQaEntry => ({
   ...overrides,
 });
 
-const render = async (props: Partial<ComponentProps<typeof QaPanel>>) => {
-  await act(async () =>
-    root.render(
-      <QaPanel
-        audience="meeting"
-        entries={[]}
-        qaEnabled
-        currentUserId="ben#1"
-        onClose={() => {}}
-        {...props}
-      />,
-    ),
-  );
-};
+type CallProps = Partial<ComponentProps<typeof QaPanel>> & { isPanelOpen?: boolean };
+
+function Call({ isPanelOpen = true, ...props }: CallProps) {
+  const { questionDraft, setQuestionDraft } = useMeetingDrafts(true);
+  return isPanelOpen ? (
+    <QaPanel
+      draft={questionDraft}
+      onDraftChange={setQuestionDraft}
+      audience="meeting"
+      entries={[]}
+      qaEnabled
+      currentUserId="ben#1"
+      onClose={() => {}}
+      {...props}
+    />
+  ) : null;
+}
+
+const render = (props: CallProps) => act(async () => root.render(<Call {...props} />));
 
 const entryCard = (question: string) =>
   Array.from(container.querySelectorAll<HTMLElement>('[data-testid="qa-entry"]')).find(
@@ -243,4 +249,19 @@ it("shows no late error on a new connection for an upvote the old connection sen
   await act(async () => oldAnswer.settle({ ok: false, error: "You are voting too quickly" }));
 
   expect(container.textContent).not.toContain("voting too quickly");
+});
+
+it("keeps a half-written question while the panel is closed, until it is asked", async () => {
+  const typed = () => container.querySelector<HTMLTextAreaElement>('[data-testid="qa-input"]')!.value;
+  const onSubmit = async () => ({ ok: true });
+  await render({ onSubmit });
+  await typeQuestion("Who keeps the slides?");
+  await render({ onSubmit, isPanelOpen: false });
+  await render({ onSubmit });
+  expect(typed()).toBe("Who keeps the slides?");
+
+  await act(async () => sendButton().click());
+  await render({ onSubmit, isPanelOpen: false });
+  await render({ onSubmit });
+  expect(typed()).toBe("");
 });

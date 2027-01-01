@@ -86,6 +86,7 @@ function Probe({
   legacyQa: typeof legacy;
 }) {
   const hold = useReconnectHold({ isJoined, connectionState });
+  const [question, setQuestion] = useState("");
   const [list, setList] = useState<WebinarQaList>(legacyQa.entries);
   const [sent, setSent] = useState<WebinarQaList>(legacyQa.entries);
   const [fromThisConnection, setFromThisConnection] = useState(legacyQa.fromThisConnection);
@@ -119,6 +120,8 @@ function Probe({
   });
   return withPanel ? (
     <QaPanel
+      draft={question}
+      onDraftChange={setQuestion}
       audience="webinar"
       entries={qa.entries}
       qaEnabled

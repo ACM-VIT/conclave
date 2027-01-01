@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AuthorityProvider } from "@conclave/apps-sdk";
@@ -51,6 +51,7 @@ function Webinar({
   fromThisConnection: boolean;
 }) {
   const hold = useReconnectHold({ isJoined: true, connectionState });
+  const [question, setQuestion] = useState("");
   const qa = useMeetingQa({
     legacy: { entries, fromThisConnection, forget: () => {}, submit, upvote, moderate },
     isWebinar: true,
@@ -59,6 +60,8 @@ function Webinar({
   });
   return (
     <QaPanel
+      draft={question}
+      onDraftChange={setQuestion}
       audience="webinar"
       entries={qa.entries}
       qaEnabled

@@ -24,6 +24,7 @@ import AttendeeEntry from "./AttendeeEntry";
 import JoinScreen, { type MeetingMedia } from "./JoinScreen";
 import type { RoomAiController } from "../hooks/useRoomAi";
 import { useElementSize } from "../hooks/useElementSize";
+import { useMeetingDrafts } from "../hooks/useMeetingDrafts";
 import type { ConfirmAiUse } from "../hooks/useAiConsent";
 import ControlsBar, { type ControlsBarProps } from "./ControlsBar";
 import CommandPalette from "./CommandPalette";
@@ -710,6 +711,7 @@ export default function MeetsMainContent({
   const onSubmitWebinarQuestion = meetingQa.onSubmit;
   const onUpvoteWebinarQuestion = meetingQa.onUpvote;
   const onModerateWebinarQuestion = meetingQa.onModerate;
+  const { pollDraft, setPollDraft, questionDraft, setQuestionDraft } = useMeetingDrafts(isJoined);
   const [isGamesOpen, setIsGamesOpen] = useState(false);
   const [isAppsOpen, setIsAppsOpen] = useState(false);
   const [activityPanel, setActivityPanel] = useState<"polls" | "qa" | null>(
@@ -2530,6 +2532,8 @@ export default function MeetsMainContent({
 
           {isWebinarQaOpen && isWebinarQaEnabled ? (
             <QaPanel
+              draft={questionDraft}
+              onDraftChange={setQuestionDraft}
               audience="webinar"
               entries={webinarQaEntries}
               qaEnabled={isWebinarQaEnabled}
@@ -2816,6 +2820,8 @@ export default function MeetsMainContent({
 
       {isJoined && isPollsOpen && (
         <PollsPanel
+          draft={pollDraft}
+          onDraftChange={setPollDraft}
           polls={polls.polls}
           isHost={polls.canManage}
           canVote={polls.canVote}
@@ -2833,6 +2839,8 @@ export default function MeetsMainContent({
 
       {isJoined && isMeetingQaOpen && (
         <QaPanel
+          draft={questionDraft}
+          onDraftChange={setQuestionDraft}
           audience="meeting"
           entries={webinarQaEntries}
           qaEnabled
