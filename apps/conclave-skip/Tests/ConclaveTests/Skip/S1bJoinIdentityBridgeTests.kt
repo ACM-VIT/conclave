@@ -27,8 +27,9 @@ class S1bJoinIdentityBridgeTests {
     )
 
     private fun home(rejoinId: String?, rows: List<RecentMeetingRow>): HomeSnapshot = HomeSnapshot(
-        revision = 1, noticeKind = HomeNoticeKind.none, noticeText = "",
-        rejoin = if (rejoinId == null) null else RejoinCard(recentId = rejoinId, title = "Rejoin", endedAtText = "", end = RecentEnd.left),
+        revision = 1, noticeKind = HomeNoticeKind.none,
+        card = if (rejoinId == null) null
+        else HomeCard(kind = HomeCardKind.left, recentId = rejoinId, roomLabel = "Rejoin", endedAtText = "", minutes = 0),
         recents = skip.lib.Array(rows), isSignedIn = false, accountName = "", accountSeed = "", updateRequired = false, storeURL = "",
     )
 
@@ -126,7 +127,7 @@ class S1bJoinIdentityBridgeTests {
     @Test fun theRejoinRoomKeepsItsFaceOnceItMovesIntoTheRecents() {
         val entry = presenter(now)
         val room = PremeetingFixtureScript.roomLabel
-        assertEquals(RecentMeetingsPolicy.recordId(roomId = room, joinMode = JoinMode.meeting), entry.home.rejoin?.recentId)
+        assertEquals(RecentMeetingsPolicy.recordId(roomId = room, joinMode = JoinMode.meeting), entry.home.card?.recentId)
         assertFalse(entry.home.recents.any { it.roomId == room })
         val knownIds = JoinRoomIdentityPolicy.knownRoomIds(home = entry.home)
         assertEquals(ids(room, "lily-zoro-iris", "maple-goku-tulip", WebinarLandingFixtureScript.slug), knownIds)
@@ -136,7 +137,7 @@ class S1bJoinIdentityBridgeTests {
         assertEquals(typed, JoinRoomIdentityPolicy.rejoinSeed(home = entry.home))
 
         val later = presenter(now + 20.0 * minute)
-        assertNull(later.home.rejoin)
+        assertNull(later.home.card)
         assertTrue(later.home.recents.any { it.roomId == room })
         assertEquals(typed, JoinRoomIdentityPolicy.seed(input = room, knownRoomIds = JoinRoomIdentityPolicy.knownRoomIds(home = later.home)))
         val face = ConclaveAvatarIdentity.fromSeed(typed)

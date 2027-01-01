@@ -26,6 +26,13 @@ enum MeetingEntryOrigin: String, CaseIterable, Equatable {
     case initial, recovery
 }
 
+struct WaitingFor: Equatable {
+    let hostPresent: Bool
+    let hostName: String
+
+    static let notToldYet = WaitingFor(hostPresent: true, hostName: "")
+}
+
 struct MeetingTerminalOutcome: Equatable {
     let id: Int
     let callSession: Int
@@ -158,8 +165,6 @@ struct MeetingEntrySnapshot: Equatable {
     let micIntentOn: Bool
     let cameraIntentOn: Bool
     let formError: String?
-    let showsEntryOverlayIntent: Bool
-    let entryAction: MeetingEntryAction?
 }
 
 struct MeetingShellFeedbackState: Equatable {
@@ -179,11 +184,8 @@ struct MeetingShellInputs: Equatable {
     let isResumingFromBackground: Bool
     let isNetworkOffline: Bool
     let serverRestartNotice: String?
-    let waitingMessage: String?
     let joinFormErrorMessage: String?
     let meetingEndedNoticeMessage: String?
-    let isEnteringMeeting: Bool
-    let meetingEntryAction: MeetingEntryAction?
     let roomId: String
     let displayName: String
     let isAdmin: Bool
@@ -221,11 +223,8 @@ struct MeetingShellInputs: Equatable {
         isResumingFromBackground: Bool = false,
         isNetworkOffline: Bool = false,
         serverRestartNotice: String? = nil,
-        waitingMessage: String? = nil,
         joinFormErrorMessage: String? = nil,
         meetingEndedNoticeMessage: String? = nil,
-        isEnteringMeeting: Bool = false,
-        meetingEntryAction: MeetingEntryAction? = nil,
         roomId: String = "",
         displayName: String = "",
         isAdmin: Bool = false,
@@ -260,11 +259,8 @@ struct MeetingShellInputs: Equatable {
             isResumingFromBackground: isResumingFromBackground,
             isNetworkOffline: isNetworkOffline,
             serverRestartNotice: serverRestartNotice,
-            waitingMessage: waitingMessage,
             joinFormErrorMessage: joinFormErrorMessage,
             meetingEndedNoticeMessage: meetingEndedNoticeMessage,
-            isEnteringMeeting: isEnteringMeeting,
-            meetingEntryAction: meetingEntryAction,
             roomId: roomId,
             displayName: displayName,
             isAdmin: isAdmin,

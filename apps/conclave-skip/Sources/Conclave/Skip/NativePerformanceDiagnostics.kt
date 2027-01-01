@@ -70,7 +70,6 @@ object NativePerformanceDiagnostics {
 
     @Volatile private var installed = false
     @Volatile private var frameMonitorStarted = false
-    @Volatile private var lottieNativePrewarmStarted = false
     @Volatile private var diagnosticsListenersInstalled = false
     private val mainHandler = Handler(Looper.getMainLooper())
     private val renderCounts = ConcurrentHashMap<String, Int>()
@@ -93,7 +92,6 @@ object NativePerformanceDiagnostics {
             startSlowFrameMonitor()
         }
         warmMeetingIcons()
-        prewarmDotLottieNativeLibraries()
     }
 
     fun enabled(): Boolean = verboseLogsEnabled()
@@ -123,15 +121,6 @@ object NativePerformanceDiagnostics {
         lastRenderLogAt[name] = now
         val suffix = if (details.isBlank()) "" else " $details"
         Log.d(TAG, "render $name count=$count$suffix thread=${Thread.currentThread().name}")
-    }
-
-    fun lottie(message: String) {
-        if (!verboseLogsEnabled()) return
-        Log.i(TAG, "lottie $message")
-    }
-
-    fun lottieError(message: String, throwable: Throwable? = null) {
-        Log.e(TAG, "lottie $message", throwable)
     }
 
     fun timing(name: String, startedAtNs: Long, details: String = "") {
@@ -524,25 +513,6 @@ object NativePerformanceDiagnostics {
             start()
         } else {
             mainHandler.post(start)
-        }
-    }
-
-    private fun prewarmDotLottieNativeLibraries() {
-        if (lottieNativePrewarmStarted) return
-        lottieNativePrewarmStarted = true
-        Thread {
-            val startedAt = System.nanoTime()
-            try {
-                System.loadLibrary("dlplayer")
-                System.loadLibrary("dotlottie_player")
-                timingAlways("lottie_native_prewarm", startedAt)
-            } catch (error: Throwable) {
-                Log.w(TAG, "lottie native prewarm failed: ${error.message}", error)
-            }
-        }.apply {
-            name = "ConclaveLottiePrewarm"
-            isDaemon = true
-            start()
         }
     }
 

@@ -40,11 +40,7 @@ enum LobbyMode: String, CaseIterable, Equatable {
 enum LobbyIssue: String, CaseIterable, Equatable {
     case none, offline, nameMissing, roomNotFound, inviteCodeRequired, inviteCodeInvalid, signInRequired,
          appSuspended, failedNetwork, failedMedia, failedServerBusy, failedServerText, failedUnknown,
-         updateRequired
-}
-
-enum WaitingKind: String, CaseIterable, Equatable {
-    case standard, locked, noHost, hostAvailable, reconnecting, offline, serverRestarting
+         updateRequired, declined, askedTooOften, meetingEnded
 }
 
 struct LobbyStatusSnapshot: Equatable {
@@ -52,18 +48,11 @@ struct LobbyStatusSnapshot: Equatable {
     let intent: LobbyIntent
     let mode: LobbyMode
     let issue: LobbyIssue
-    let issueServerText: String
-    let isPrimaryEnabled: Bool
-    let primaryReason: String
-    let showsSlowNotice: Bool
-    let waitingKind: WaitingKind
-    let isPrimaryPending: Bool
-
-    let waitingText: String
+    let card: EntryCard
 }
 
 enum HomeNoticeKind: String, CaseIterable, Equatable {
-    case none, endedByHost, roomClosed, invalidLink, sessionExpired, movedToAudience
+    case none, invalidLink, sessionExpired, movedToAudience
 }
 
 enum RecentRole: String, CaseIterable, Equatable {
@@ -85,19 +74,26 @@ struct RecentMeetingRow: Equatable, Identifiable {
     let end: RecentEnd
 }
 
-struct RejoinCard: Equatable {
+enum HomeCardKind: String, CaseIterable, Equatable {
+    case left, lostConnection, endedByHost, closed, removed, updateNeeded
+
+    var canRejoin: Bool { self == .left || self == .lostConnection }
+    var canDismiss: Bool { self == .endedByHost || self == .closed || self == .removed }
+}
+
+struct HomeCard: Equatable {
+    let kind: HomeCardKind
     let recentId: String
-    let title: String
+    let roomLabel: String
 
     let endedAtText: String
-    let end: RecentEnd
+    let minutes: Int
 }
 
 struct HomeSnapshot: Equatable {
     let revision: Int
     let noticeKind: HomeNoticeKind
-    let noticeText: String
-    let rejoin: RejoinCard?
+    let card: HomeCard?
     let recents: [RecentMeetingRow]
     let isSignedIn: Bool
     let accountName: String
@@ -106,7 +102,7 @@ struct HomeSnapshot: Equatable {
     let updateRequired: Bool
     let storeURL: String
 
-    static let empty = HomeSnapshot(revision: 0, noticeKind: .none, noticeText: "", rejoin: nil, recents: [],
+    static let empty = HomeSnapshot(revision: 0, noticeKind: .none, card: nil, recents: [],
                                     isSignedIn: false, accountName: "", accountSeed: "", updateRequired: false,
                                     storeURL: "")
 }
@@ -117,33 +113,6 @@ struct RoomSwitchPrompt: Equatable {
     let currentLabel: String
 
     let targetLabel: String
-}
-
-enum OutcomeVariant: String, CaseIterable, Equatable {
-    case removed, denied, connectionLost, serverDisconnected, rejoinFailed
-}
-
-enum OutcomeAction: String, CaseIterable, Equatable {
-    case rejoin, tryAgain, backHome, none
-}
-
-struct OutcomeModel: Equatable {
-    let id: Int
-    let variant: OutcomeVariant
-    let primary: OutcomeAction
-    let secondary: OutcomeAction
-    let serverDetail: String
-    let failure: LobbyIssue
-
-    init(id: Int, variant: OutcomeVariant, primary: OutcomeAction, secondary: OutcomeAction, serverDetail: String,
-         failure: LobbyIssue = LobbyIssue.none) {
-        self.id = id
-        self.variant = variant
-        self.primary = primary
-        self.secondary = secondary
-        self.serverDetail = serverDetail
-        self.failure = failure
-    }
 }
 
 enum PremeetingRootKind: String, CaseIterable, Equatable {
@@ -159,12 +128,10 @@ struct PremeetingRootDecision: Equatable {
 
     let showsReconnecting: Bool
 
-    let showsOutcome: Bool
-
-    static let home = PremeetingRootDecision(root: .premeeting, lobbyMode: nil, pushesLobby: false,
-                                             showsReconnecting: false, showsOutcome: false)
-    static let call = PremeetingRootDecision(root: .call, lobbyMode: nil, pushesLobby: false,
-                                             showsReconnecting: false, showsOutcome: false)
+    static let home = PremeetingRootDecision(root: .premeeting, lobbyMode: nil, pushesLobby: false, showsReconnecting: false)
+    static let call = PremeetingRootDecision(root: .call, lobbyMode: nil, pushesLobby: false, showsReconnecting: false)
+    static let failedEntry = PremeetingRootDecision(root: .premeeting, lobbyMode: .failed, pushesLobby: true,
+                                                    showsReconnecting: false)
 }
 
 enum PremeetingRootPolicy {
@@ -177,74 +144,69 @@ enum PremeetingRootPolicy {
         lastPreCallWasWaiting: Bool
     ) -> PremeetingRootDecision {
         switch phase {
-        case .home:
-            return PremeetingRootDecision.home
         case .entering:
-            return PremeetingRootDecision(root: .premeeting, lobbyMode: .connecting, pushesLobby: true,
-                                          showsReconnecting: false, showsOutcome: false)
+            return PremeetingRootDecision(root: .premeeting, lobbyMode: .connecting, pushesLobby: true, showsReconnecting: false)
         case .waiting:
-            return PremeetingRootDecision(root: .premeeting, lobbyMode: .waiting, pushesLobby: true,
-                                          showsReconnecting: false, showsOutcome: false)
+            return PremeetingRootDecision(root: .premeeting, lobbyMode: .waiting, pushesLobby: true, showsReconnecting: false)
         case .recovering:
             if hasBeenAdmittedThisSession {
                 return PremeetingRootDecision.call
             }
             return PremeetingRootDecision(root: .premeeting, lobbyMode: lastPreCallWasWaiting ? LobbyMode.waiting : LobbyMode.connecting,
-                                          pushesLobby: true, showsReconnecting: true, showsOutcome: false)
+                                          pushesLobby: true, showsReconnecting: true)
         case .inCall:
             return PremeetingRootDecision.call
         case .leaving:
 
             return hasBeenAdmittedThisSession ? PremeetingRootDecision.call : PremeetingRootDecision.home
-        case .outcome:
-            guard let kind = outcomeKind else { return PremeetingRootDecision.home }
-            switch kind {
-            case .joinFailed:
-                if entryOrigin == .initial {
-                    return PremeetingRootDecision(root: .premeeting, lobbyMode: .failed, pushesLobby: true,
-                                                  showsReconnecting: false, showsOutcome: false)
-                }
-                return outcomeScreen
-            case .removed, .denied, .connectionLost, .serverDisconnected:
-                return outcomeScreen
-            case .left, .endedByYou, .endedByHost, .roomClosed:
-                return PremeetingRootDecision.home
-            }
+        case .home, .outcome:
+            guard let kind = outcomeKind, stopsAtTheLobby(kind, hasBeenAdmittedThisSession: hasBeenAdmittedThisSession,
+                                                          entryOrigin: entryOrigin) else { return PremeetingRootDecision.home }
+            return PremeetingRootDecision.failedEntry
         }
     }
 
-    private static let outcomeScreen = PremeetingRootDecision(root: .premeeting, lobbyMode: nil, pushesLobby: false,
-                                                              showsReconnecting: false, showsOutcome: true)
-
-    static func outcomeVariant(_ kind: MeetingTerminalOutcomeKind, entryOrigin: MeetingEntryOrigin) -> OutcomeVariant? {
+    private static func stopsAtTheLobby(_ kind: MeetingTerminalOutcomeKind, hasBeenAdmittedThisSession: Bool,
+                                        entryOrigin: MeetingEntryOrigin) -> Bool {
         switch kind {
-        case .removed:
-            return .removed
-        case .denied:
-            return .denied
-        case .connectionLost:
-            return .connectionLost
-        case .serverDisconnected:
-            return .serverDisconnected
+        case .left, .endedByYou:
+            return false
         case .joinFailed:
-            return entryOrigin == .recovery ? .rejoinFailed : nil
-        case .left, .endedByYou, .endedByHost, .roomClosed:
+            return !hasBeenAdmittedThisSession || entryOrigin == .initial
+        case .removed, .denied, .connectionLost, .serverDisconnected, .endedByHost, .roomClosed:
+            return !hasBeenAdmittedThisSession
+        }
+    }
+
+    static func entryIssue(_ kind: MeetingTerminalOutcomeKind, category: String, diagnosticCode: String,
+                           serverText: String) -> LobbyIssue {
+        switch kind {
+        case .denied, .removed:
+            return .declined
+        case .connectionLost, .serverDisconnected:
+            return .failedNetwork
+        case .endedByHost, .roomClosed:
+            return .meetingEnded
+        case .joinFailed, .left, .endedByYou:
+            return EntryFailurePolicy.issue(category: category, diagnosticCode: diagnosticCode, serverText: serverText)
+        }
+    }
+
+    static func homeCard(_ kind: MeetingTerminalOutcomeKind?, hasBeenAdmittedThisSession: Bool) -> HomeCardKind? {
+        guard let kind, hasBeenAdmittedThisSession else { return nil }
+        switch kind {
+        case .endedByHost:
+            return .endedByHost
+        case .roomClosed:
+            return .closed
+        case .removed, .denied:
+            return .removed
+        case .left, .endedByYou, .joinFailed, .connectionLost, .serverDisconnected:
             return nil
         }
     }
 
-    static func homeNotice(_ notice: MeetingNoticeKind) -> HomeNoticeKind {
-        switch notice {
-        case .endedByHost:
-            return .endedByHost
-        case .roomClosed:
-            return .roomClosed
-        case .none, .formError, .reconnecting, .offline, .serverRestarting, .resuming, .onHold:
-            return .none
-        }
-    }
-
-    static func recentEnd(_ kind: MeetingTerminalOutcomeKind) -> RecentEnd {
+    static func recentEnd(_ kind: MeetingTerminalOutcomeKind, entryOrigin: MeetingEntryOrigin) -> RecentEnd {
         switch kind {
         case .left:
             return .left
@@ -257,7 +219,7 @@ enum PremeetingRootPolicy {
         case .denied:
             return .denied
         case .joinFailed:
-            return .failed
+            return entryOrigin == .recovery ? RecentEnd.connectionLost : RecentEnd.failed
         case .connectionLost, .serverDisconnected:
             return .connectionLost
         }
@@ -317,6 +279,8 @@ struct PremeetingInputs: Equatable {
 
     let serverRestartText: String
 
+    let waitingFor: WaitingFor?
+
     let joinFailureCategory: String
     let joinFailureCode: String
 
@@ -352,6 +316,7 @@ struct PremeetingInputs: Equatable {
         storeURL: String = "",
         rejoinRoomId: String = "",
         serverRestartText: String = "",
+        waitingFor: WaitingFor? = nil,
         joinFailureCategory: String = "",
         joinFailureCode: String = "",
         entrySocketConnected: Bool = false
@@ -386,6 +351,7 @@ struct PremeetingInputs: Equatable {
             storeURL: storeURL,
             rejoinRoomId: rejoinRoomId,
             serverRestartText: serverRestartText,
+            waitingFor: waitingFor,
             joinFailureCategory: joinFailureCategory,
             joinFailureCode: joinFailureCode,
             entrySocketConnected: entrySocketConnected
@@ -423,6 +389,7 @@ struct PremeetingInputs: Equatable {
             storeURL: storeURL,
             rejoinRoomId: rejoinRoomId,
             serverRestartText: serverRestartText,
+            waitingFor: waitingFor,
             joinFailureCategory: joinFailureCategory,
             joinFailureCode: joinFailureCode,
             entrySocketConnected: entrySocketConnected
@@ -460,6 +427,7 @@ struct PremeetingInputs: Equatable {
             storeURL: storeURL,
             rejoinRoomId: rejoinRoomId,
             serverRestartText: serverRestartText,
+            waitingFor: waitingFor,
             joinFailureCategory: joinFailureCategory,
             joinFailureCode: joinFailureCode,
             entrySocketConnected: entrySocketConnected
@@ -497,6 +465,7 @@ struct PremeetingInputs: Equatable {
             storeURL: base.storeURL,
             rejoinRoomId: base.rejoinRoomId,
             serverRestartText: base.serverRestartText,
+            waitingFor: base.waitingFor,
             joinFailureCategory: base.joinFailureCategory,
             joinFailureCode: base.joinFailureCode,
             entrySocketConnected: base.entrySocketConnected

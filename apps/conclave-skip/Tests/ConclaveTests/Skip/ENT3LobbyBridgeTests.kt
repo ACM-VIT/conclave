@@ -62,10 +62,10 @@ class ENT3LobbyBridgeTests {
         assertEquals(routeId, presenter.lobbyAudio?.routeId)
         assertEquals("https://conclave.acmvit.in/rose-sora-luffy?clientId=acme", presenter.lobbyLink?.meetingLink)
         assertEquals("Avery", presenter.lobbyIdentity?.guestName)
-        assertEquals(true, presenter.lobbyStatus?.isPrimaryEnabled)
+        assertEquals(true, presenter.lobbyStatus?.card?.isButtonEnabled)
         presenter.setGuestName("")
-        assertEquals(false, presenter.lobbyStatus?.isPrimaryEnabled)
-        assertEquals(LobbyPrimaryReason.nameMissingJoin.rawValue, presenter.lobbyStatus?.primaryReason)
+        assertEquals(false, presenter.lobbyStatus?.card?.isButtonEnabled)
+        assertEquals(EntryCardDetail.nameMissing, presenter.lobbyStatus?.card?.detail)
         presenter.applyPermissions(microphone = MediaPermissionState.granted, camera = MediaPermissionState.denied,
             canAskAgainMicrophone = true, canAskAgainCamera = false)
         assertEquals(PreviewState.blocked, presenter.lobbyMedia?.preview)
@@ -136,10 +136,6 @@ class ENT3LobbyBridgeTests {
         val second = cache.card(presenter.lobbyMedia!!)
         assertNotSame(first, second)
         assertTrue(second.isCameraBlocked)
-        val status = cache.status(presenter.lobbyStatus!!)
-        assertSame(status, cache.status(presenter.lobbyStatus!!))
-        assertEquals(LobbyPrimaryReason.none, status.reason)
-        assertFalse(status.isBusy)
     }
 
     @Test fun routeRowsNameTheKindsAndMarkTheCurrentOne() {

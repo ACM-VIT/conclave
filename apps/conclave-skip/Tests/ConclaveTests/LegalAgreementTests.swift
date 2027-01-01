@@ -9,8 +9,6 @@ struct LegalAgreementTests {
             #expect(LegalLinks.agreement(lobbyIntent: intent) == .joining)
         }
         #expect(LegalLinks.agreement(lobbyIntent: .promotion) == nil)
-        #expect(LegalLinks.agreement(outcomeAction: .rejoin) == .joining && LegalLinks.agreement(outcomeAction: .tryAgain) == .joining)
-        #expect(LegalLinks.agreement(outcomeAction: .backHome) == nil && LegalLinks.agreement(outcomeAction: .none) == nil)
         #expect(LegalLinks.termsURL == "https://conclave.acmvit.in/terms" && LegalLinks.privacyURL == "https://conclave.acmvit.in/privacy")
     }
 }

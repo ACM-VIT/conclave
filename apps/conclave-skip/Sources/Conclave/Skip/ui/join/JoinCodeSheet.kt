@@ -67,7 +67,7 @@ internal fun JoinCodeSheet(premeeting: PremeetingPresenter) {
     var showsInvalid by rememberSaveable { mutableStateOf(false) }
     var isSubmitting by remember { mutableStateOf(false) }
     val clipboardHasText = remember { ClipboardHelper.hasText(context) }
-    val suggestion = premeeting.home.rejoin?.title
+    val suggestion = premeeting.home.card?.takeIf { it.kind.canRejoin }?.roomLabel
     val seed = remember(text, premeeting.home.revision) {
         JoinRoomIdentityPolicy.seed(input = text, knownRoomIds = JoinRoomIdentityPolicy.knownRoomIds(home = premeeting.home))
     }

@@ -44,12 +44,12 @@ LOGO_SHA = {
     'conclave-wordmark-dark.svg': 'b0487b0acfa49d05e3e521b18ab4627bd43ca93267cc7fac16fc100603b26431',
     'conclave-wordmark-light.svg': 'd612b240fb33df91f9e54f49c6ce94d632dbc9e91c6ea23f90aa05a9aaadff8b',
 }
-LOGOS = (('wordmark', 138), ('camera', 220))
-SPLASH_VIEWPORT = 1152
+LOGO_ARTWORK = ('camera', 'wordmark')
+LOGOS = (('wordmark', 138),)
 DRAWABLES_NIGHT = DRAWABLES.with_name('drawable-night')
 LOGO_DRAWABLES = {'light': DRAWABLES, 'dark': DRAWABLES_NIGHT}
 CATALOG = Path('apps/conclave-skip/Darwin/Assets.xcassets')
-LOGO_IMAGESETS = {'wordmark': CATALOG / 'ConclaveWordmark.imageset', 'camera': CATALOG / 'ConclaveCamera.imageset'}
+LOGO_IMAGESETS = {'wordmark': CATALOG / 'ConclaveWordmark.imageset'}
 APP_ICON = Path('apps/conclave-skip/Darwin/AppIcon.icon')
 CALLKIT_ICON = Path('apps/conclave-skip/Darwin/Assets.xcassets/CallKitIcon.imageset')
 TOKEN_COLORS = Path('apps/conclave-skip/Android/app/src/main/res/values/colors.xml')
@@ -784,18 +784,14 @@ def logo_layers(logo):
 
 def logo_drawables(root, generator_sha):
     outputs = {}
+    artwork = {name: brand_logo(root, name) for name in LOGO_ARTWORK}
     for name, width in LOGOS:
-        for tone, logo in brand_logo(root, name).items():
+        for tone, logo in artwork[name].items():
             source = f'conclave-{name}-{tone}.svg'
             comment = f'From {(BRAND / source).as_posix()} SHA256 {LOGO_SHA[source]}; generator SHA256 {generator_sha}.'
             viewport = logo['size']
             outputs[LOGO_DRAWABLES[tone] / f'conclave_{name}.xml'] = layered_drawable(
                 f'conclave_{name}', comment, (width, natural_height(width, viewport)), viewport, logo_layers(logo))
-            if name == 'camera':
-                offsets = [path_number(Fraction(SPLASH_VIEWPORT - side, 2), name) for side in viewport]
-                outputs[LOGO_DRAWABLES[tone] / 'conclave_splash.xml'] = layered_drawable(
-                    'conclave_splash', comment, (288, 288), (SPLASH_VIEWPORT, SPLASH_VIEWPORT), logo_layers(logo),
-                    (('translateX', offsets[0]), ('translateY', offsets[1])))
     return outputs
 
 

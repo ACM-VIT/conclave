@@ -13,11 +13,4 @@ enum LegalLinks {
         case .promotion: return nil
         }
     }
-
-    static func agreement(outcomeAction: OutcomeAction) -> LegalAgreement? {
-        switch outcomeAction {
-        case .rejoin, .tryAgain: return LegalAgreement.joining
-        case .backHome, .none: return nil
-        }
-    }
 }

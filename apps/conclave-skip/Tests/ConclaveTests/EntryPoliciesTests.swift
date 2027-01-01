@@ -141,18 +141,18 @@ struct EntryPoliciesTests {
         #expect(join.path.first?.roomId == "lily-zoro-iris")
     }
 
-    @Test func aLinkOverAnOutcomeClearsItAndOpensTheLobby() {
+    @Test func aLinkOverAnEndedCallClearsItsCardAndOpensTheLobby() {
         let recorder = Recorder()
         let presenter = presenter(recorder)
         presenter.apply(PremeetingInputs.make(callSession: 1, phase: .entering, roomLabel: "a-b-c", currentRoomId: "a-b-c"))
         presenter.apply(PremeetingInputs.make(callSession: 1, phase: .inCall, roomLabel: "a-b-c", hasBeenAdmittedThisSession: true,
                                               currentRoomId: "a-b-c"))
-        presenter.apply(PremeetingInputs.make(callSession: 1, phase: .outcome, outcomeId: 5, outcomeKind: .connectionLost,
+        presenter.apply(PremeetingInputs.make(callSession: 1, phase: .outcome, outcomeId: 5, outcomeKind: .removed,
                                               hasBeenAdmittedThisSession: true))
-        #expect(presenter.outcome != nil)
+        #expect(presenter.home.card?.kind == .removed)
         presenter.handleIncomingURL("conclave://rose-sora-luffy")
         #expect(recorder.commands == [.dismissOutcome])
-        #expect(presenter.outcome == nil)
+        #expect(presenter.home.card == nil)
         #expect(presenter.path.first?.roomId == "rose-sora-luffy")
     }
 

@@ -30,7 +30,7 @@ enum JoinRoomIdentityPolicy {
     }
 
     static func rejoinRoomId(home: HomeSnapshot) -> String {
-        guard let card = home.rejoin else {
+        guard let card = home.card, card.kind.canRejoin else {
             return ""
         }
         for row in home.recents {

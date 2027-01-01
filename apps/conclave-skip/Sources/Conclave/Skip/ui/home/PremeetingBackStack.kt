@@ -11,23 +11,11 @@ internal sealed interface PremeetingKey {
     data class AccountKey(val routeId: Int) : PremeetingKey
     data class LegalKey(val routeId: Int, val page: LegalPage) : PremeetingKey
     data class SettingsKey(val routeId: Int) : PremeetingKey
-
-    data class OutcomeKey(val outcomeId: Int) : PremeetingKey
 }
 
 internal object PremeetingBackStack {
 
-    fun from(path: List<PremeetingRoute>, outcome: OutcomeModel?): List<PremeetingKey> {
-        val keys = mutableListOf<PremeetingKey>(PremeetingKey.HomeKey)
-        if (outcome != null) {
-            keys.add(PremeetingKey.OutcomeKey(outcome.id))
-            return keys
-        }
-        for (route in path) {
-            keys.add(key(route))
-        }
-        return keys
-    }
+    fun from(path: List<PremeetingRoute>): List<PremeetingKey> = listOf(PremeetingKey.HomeKey) + path.map { key(it) }
 
     fun key(route: PremeetingRoute): PremeetingKey = when (route.kind) {
         PremeetingRouteKind.lobby -> PremeetingKey.LobbyKey(route.id, route.roomId)

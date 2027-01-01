@@ -79,7 +79,7 @@ class FeedbackPanelBridgeTests {
     }
 
     @Test fun realGeneratedVocabularyAndAllPlatformFallbacks() {
-        assertEquals(71, FeedbackKind.values().size)
+        assertEquals(70, FeedbackKind.values().size)
         assertEquals(10, MeetingPanel.values().size)
         for (api in listOf(28, 29, 30, 32, 33, 34, 36)) {
             val expected = mutableMapOf<FeedbackKind, Int?>()
@@ -104,7 +104,7 @@ class FeedbackPanelBridgeTests {
                 FeedbackKind.hostMadeHost, FeedbackKind.hostBulkApplied, FeedbackKind.hostInvitedToStage, FeedbackKind.hostMovedToAudience)
             group(reject, FeedbackKind.joinFailed, FeedbackKind.denied, FeedbackKind.removed,
                 FeedbackKind.connectionLost, FeedbackKind.hostMutedYou, FeedbackKind.gameWrong,
-                FeedbackKind.sessionExpired, FeedbackKind.stillConnecting, FeedbackKind.endForEveryonePrompted,
+                FeedbackKind.sessionExpired, FeedbackKind.endForEveryonePrompted,
                 FeedbackKind.validationFailed, FeedbackKind.cameraOffByHost, FeedbackKind.actionRejected,
                 FeedbackKind.routeSwitchFailed, FeedbackKind.liveNotesFailed, FeedbackKind.tapEarly,
                 FeedbackKind.guessInvalid, FeedbackKind.moveRejected, FeedbackKind.hostActionFailed, FeedbackKind.questionFailed)

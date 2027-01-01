@@ -32,30 +32,9 @@ internal data class LobbyCardUi(
         get() = preview == PreviewState.blocked
 }
 
-internal data class LobbyStatusUi(
-    val routeId: Int,
-    val intent: LobbyIntent,
-    val mode: LobbyMode,
-    val issue: LobbyIssue,
-    val issueServerText: String,
-    val isPrimaryEnabled: Boolean,
-    val isPrimaryPending: Boolean,
-    val reason: LobbyPrimaryReason,
-    val isReconnecting: Boolean,
-
-    val showsSlowNotice: Boolean,
-    val waitingKind: WaitingKind,
-    val waitingText: String,
-) {
-    val isBusy: Boolean
-        get() = mode == LobbyMode.connecting || mode == LobbyMode.waiting
-}
-
 internal class LobbyUiCache {
     private var lastMedia: LobbyMediaSnapshot? = null
     private var lastCard: LobbyCardUi? = null
-    private var lastStatus: LobbyStatusSnapshot? = null
-    private var lastStatusUi: LobbyStatusUi? = null
 
     var builds: Int = 0
         private set
@@ -95,30 +74,6 @@ internal class LobbyUiCache {
 
         val result = if (cached != null && cached == next) cached else next
         lastCard = result
-        return result
-    }
-
-    fun status(status: LobbyStatusSnapshot): LobbyStatusUi {
-        val cached = lastStatusUi
-        if (cached != null && status == lastStatus) return cached
-        val next = LobbyStatusUi(
-            routeId = status.routeId,
-            intent = status.intent,
-            mode = status.mode,
-            issue = status.issue,
-            issueServerText = status.issueServerText,
-            isPrimaryEnabled = status.isPrimaryEnabled,
-            isPrimaryPending = status.isPrimaryPending,
-            reason = LobbyPrimaryReason(rawValue = status.primaryReason) ?: LobbyPrimaryReason.none,
-            isReconnecting = status.waitingKind == WaitingKind.reconnecting,
-            showsSlowNotice = status.showsSlowNotice,
-            waitingKind = status.waitingKind,
-            waitingText = status.waitingText,
-        )
-        builds += 1
-        lastStatus = status
-        val result = if (cached != null && cached == next) cached else next
-        lastStatusUi = result
         return result
     }
 }

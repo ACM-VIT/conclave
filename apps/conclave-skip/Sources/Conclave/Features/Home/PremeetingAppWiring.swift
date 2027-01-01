@@ -27,8 +27,6 @@ enum PremeetingAppWiring {
 
         WebinarLandingProductionHooks.install(presenter: presenter, viewModel: viewModel, appState: appState)
 
-        viewModel.entryPresentation = EntryPresentation.native
-
         presenter.account.onSigningInChanged = { signingIn in
             viewModel.setPremeetingSigningIn(signingIn)
         }

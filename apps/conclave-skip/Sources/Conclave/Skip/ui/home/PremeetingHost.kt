@@ -146,7 +146,7 @@ private fun PremeetingPipOverlay(shell: MeetingShellPresenter, stage: StagePrese
 
 @Composable
 private fun PremeetingStack(premeeting: PremeetingPresenter) {
-    val keys = PremeetingBackStack.from(premeeting.path.toList(), premeeting.outcome)
+    val keys = PremeetingBackStack.from(premeeting.path.toList())
     NavDisplay(
         backStack = keys,
         modifier = Modifier.fillMaxSize(),
@@ -167,28 +167,24 @@ private fun StopAskingHost(premeeting: PremeetingPresenter) {
 }
 
 private fun premeetingBack(premeeting: PremeetingPresenter) {
-    if (premeeting.outcome != null) {
-        premeeting.performOutcomeAction(OutcomeAction.backHome)
-        return
-    }
     val top = premeeting.path.last
     if (top != null && top.kind == PremeetingRouteKind.account && !premeeting.account.snapshot.canDismiss) {
         return
     }
     val status = premeeting.lobbyStatus
     if (top != null && top.kind == PremeetingRouteKind.lobby && status != null && status.routeId == top.id) {
-        if (status.mode == LobbyMode.connecting) {
-            premeeting.cancelJoin()
-            return
-        }
         if (status.mode == LobbyMode.waiting) {
             premeeting.requestStopAsking()
+            return
+        }
+        if (status.card.isBusy) {
+            premeeting.cancelJoin()
             return
         }
     }
     val webinar = premeeting.webinar
     if (top != null && top.kind == PremeetingRouteKind.webinarLanding && webinar != null && webinar.routeId == top.id &&
-        WebinarLandingPolicy.isJoining(webinar.status)) {
+        webinar.card?.button == WebinarCardButton.joining) {
         premeeting.cancelJoin()
         return
     }
@@ -209,7 +205,6 @@ private fun PremeetingPage(premeeting: PremeetingPresenter, key: PremeetingKey) 
         )
         is PremeetingKey.LegalKey -> LegalPageScreen(key.page, onBack = { premeetingBack(premeeting) })
         is PremeetingKey.SettingsKey -> AppSettingsScreen(onBack = { premeetingBack(premeeting) })
-        is PremeetingKey.OutcomeKey -> OutcomeScreen(premeeting)
     }
 }
 

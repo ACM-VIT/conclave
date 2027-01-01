@@ -47,11 +47,11 @@ struct SYS3NotificationsTests {
                                        admissionChannelEnabled: admission, messagesChannelEnabled: messages)
     }
 
-    private func liveInputs(session: Int = 1, active: Bool = true, entering: Bool = false, pip: Bool = false,
+    private func liveInputs(session: Int = 1, active: Bool = true, pip: Bool = false,
                             native: Bool = true, chatVisible: Bool = false, attendee: Bool = false,
                             roomId: String = SYS3NotificationsTests.room) -> SystemNotificationInputs {
         SystemNotificationInputs.make(callSession: session, presenceSession: session + 10, roomId: roomId, roomLabel: roomId,
-                                      isLive: true, isEntering: entering, isInPictureInPicture: pip, isAppActive: active,
+                                      isLive: true, isInPictureInPicture: pip, isAppActive: active,
                                       isChatVisible: chatVisible, isAttendee: attendee, usesNativeStage: native,
                                       nativeRoutesActive: true)
     }
@@ -127,8 +127,6 @@ struct SYS3NotificationsTests {
     @Test func primingBannerShowsOnlyAfterStageEntryOncePerProcess() {
         let (presenter, recorder) = make(android: true)
         presenter.statusRead(androidReading())
-        presenter.apply(liveInputs(session: 1, entering: true))
-        #expect(!presenter.snapshot.showsPrimingBanner, "never during the entry")
         presenter.apply(liveInputs(session: 1))
         #expect(!presenter.snapshot.showsPrimingBanner, "not before stageEntryFinished")
         presenter.stageEntryFinished()
@@ -399,15 +397,6 @@ struct SYS3NotificationsTests {
         #expect(changes == 1)
         presenter.statusRead(androidReading())
         #expect(changes == 1, "an unchanged reading is not a change")
-    }
-
-    @Test func waitingRowCapabilityFollowsO3() {
-        #expect(!AdmissionNotifyCapability.waitingRoomCellPassed, "the O3 cell has not run")
-        #expect(!AdmissionNotifyCapability.offersRow(isAndroid: false, cellPassed: false, isWaiting: true, isPromotion: false))
-        #expect(AdmissionNotifyCapability.offersRow(isAndroid: false, cellPassed: true, isWaiting: true, isPromotion: false))
-        #expect(!AdmissionNotifyCapability.offersRow(isAndroid: true, cellPassed: true, isWaiting: true, isPromotion: false))
-        #expect(!AdmissionNotifyCapability.offersRow(isAndroid: false, cellPassed: true, isWaiting: false, isPromotion: false))
-        #expect(!AdmissionNotifyCapability.offersRow(isAndroid: false, cellPassed: true, isWaiting: true, isPromotion: true))
     }
 }
 #endif

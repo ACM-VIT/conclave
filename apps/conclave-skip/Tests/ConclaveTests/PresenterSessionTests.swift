@@ -285,7 +285,7 @@ struct PresenterSessionTests {
         for state in [ConnectionState.connecting, .connected, .joining] {
             #expect(phase(MeetingShellInputs.make(identity: session, connectionState: state)).phase == .entering, "\(state)")
         }
-        #expect(phase(MeetingShellInputs.make(identity: session, connectionState: .waiting, waitingMessage: "Waiting")) == MeetingPhaseResolution(phase: .waiting, notice: .none, noticeText: "Waiting"))
+        #expect(phase(MeetingShellInputs.make(identity: session, connectionState: .waiting)) == MeetingPhaseResolution(phase: .waiting, notice: .none, noticeText: nil))
         for kind in [MeetingTerminalOutcomeKind.removed, .denied, .joinFailed, .connectionLost] {
             #expect(phase(MeetingShellInputs.make(identity: session, connectionState: .error, terminalOutcome: outcome(kind))).phase == .outcome, "\(kind)")
         }
@@ -696,11 +696,8 @@ struct PresenterSessionViewModelTests {
         refreshes("isResumingFromBackground") { state.isResumingFromBackground = true }
         refreshes("isNetworkOffline") { state.isNetworkOffline = true }
         refreshes("serverRestartNotice") { state.serverRestartNotice = "Restarting" }
-        refreshes("waitingMessage") { state.waitingMessage = "Waiting" }
         refreshes("joinFormErrorMessage") { state.joinFormErrorMessage = "Invalid" }
         refreshes("meetingEndedNoticeMessage") { state.meetingEndedNoticeMessage = "Ended" }
-        refreshes("isEnteringMeeting") { state.isEnteringMeeting = true }
-        refreshes("meetingEntryAction") { state.meetingEntryAction = .join }
         refreshes("roomId") { state.roomId = "room-b" }
         refreshes("displayName") { state.displayName = "Robin" }
         refreshes("isAdmin") { state.isAdmin = true }

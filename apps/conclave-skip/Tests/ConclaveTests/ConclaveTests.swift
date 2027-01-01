@@ -538,55 +538,6 @@ final class ConclaveTests: XCTestCase {
         XCTAssertEqual(encoded["agreedCompanies"] as? [String], ["cloudflare"])
     }
 
-    func testMeetingEntryOverlayPolicyStopsAtSafetyCap() throws {
-        let startedAt = Date(timeIntervalSince1970: 1_000)
-
-        XCTAssertTrue(MeetingEntryOverlayPolicy.shouldShow(
-            isEnteringMeeting: true,
-            startedAt: startedAt,
-            now: Date(timeInterval: 11.9, since: startedAt),
-            connectionState: ConnectionState.joined
-        ))
-        XCTAssertFalse(MeetingEntryOverlayPolicy.shouldShow(
-            isEnteringMeeting: true,
-            startedAt: startedAt,
-            now: Date(timeInterval: 12.0, since: startedAt),
-            connectionState: ConnectionState.joined
-        ))
-    }
-
-    func testMeetingEntryOverlayPolicyOnlyCoversEntryConnectionStates() throws {
-        let startedAt = Date(timeIntervalSince1970: 1_000)
-
-        XCTAssertTrue(MeetingEntryOverlayPolicy.shouldShow(
-            isEnteringMeeting: true,
-            startedAt: startedAt,
-            now: startedAt,
-            connectionState: ConnectionState.connecting
-        ))
-        XCTAssertTrue(MeetingEntryOverlayPolicy.shouldShow(
-            isEnteringMeeting: true,
-            startedAt: startedAt,
-            now: startedAt,
-            connectionState: ConnectionState.joined
-        ))
-        XCTAssertFalse(MeetingEntryOverlayPolicy.shouldShow(
-            isEnteringMeeting: true,
-            startedAt: startedAt,
-            now: startedAt,
-            connectionState: ConnectionState.waiting
-        ))
-        XCTAssertFalse(MeetingEntryOverlayPolicy.shouldShow(
-            isEnteringMeeting: true,
-            startedAt: startedAt,
-            now: startedAt,
-            connectionState: ConnectionState.error
-        ))
-        XCTAssertTrue(MeetingEntryOverlayPolicy.shouldClearMeetingEntry(on: ConnectionState.waiting))
-        XCTAssertTrue(MeetingEntryOverlayPolicy.shouldClearMeetingEntry(on: ConnectionState.error))
-        XCTAssertTrue(MeetingEntryOverlayPolicy.shouldClearMeetingEntry(on: ConnectionState.disconnected))
-    }
-
     func testConnectionQualityHintPolicyDoesNotKeepReducedQualityLatchedAfterGoodRtcStats() throws {
         XCTAssertEqual(
             ConnectionQualityHintPolicy.combined(sampledQuality: ConnectionQuality.good, networkHint: ConnectionQuality.fair),
@@ -1239,12 +1190,12 @@ final class ConclaveTests: XCTestCase {
     #endif
 
     @MainActor
-    func testWaitingRoomApprovalRestartsMeetingEntryOverlay() async throws {
+    func testWaitingRoomApprovalKeepsWhoLetsYouInAndStartsJoining() async throws {
         let viewModel = isolatedViewModel()
         viewModel.state = MeetingState(userId: "local@example.com#local-session", sessionId: "local-session")
         viewModel.state.roomId = "room-a"
         viewModel.state.connectionState = ConnectionState.waiting
-        viewModel.state.waitingMessage = "Waiting for host"
+        viewModel.state.waitingFor = WaitingFor(hostPresent: true, hostName: "Samuel")
         viewModel.lastJoinContext = MeetingViewModel.JoinContext(
             roomId: "room-a",
             displayName: "Local User",
@@ -1262,10 +1213,7 @@ final class ConclaveTests: XCTestCase {
         await Task.yield()
 
         XCTAssertEqual(viewModel.state.connectionState, ConnectionState.joining)
-        XCTAssertNil(viewModel.state.waitingMessage)
-        XCTAssertTrue(viewModel.state.isEnteringMeeting)
-        XCTAssertEqual(viewModel.state.meetingEntryAction, MeetingEntryAction.join)
-        XCTAssertNotNil(viewModel.state.meetingEntryStartedAt)
+        XCTAssertEqual(viewModel.state.waitingFor?.hostName, "Samuel")
     }
 
     @MainActor
@@ -4677,14 +4625,14 @@ final class ConclaveTests: XCTestCase {
         viewModel.state.sfuUserId = "local@example.com"
         viewModel.state.roomId = "room-a"
         viewModel.state.connectionState = ConnectionState.waiting
-        viewModel.state.waitingMessage = "Waiting for host"
+        viewModel.state.waitingFor = WaitingFor(hostPresent: true, hostName: "Samuel")
 
         viewModel.socketManager.onJoinRejected?(JoinDecisionNotification(roomId: "old-room"))
 
         try? await Task.sleep(nanoseconds: 30_000_000)
 
         XCTAssertEqual(viewModel.state.connectionState, ConnectionState.waiting)
-        XCTAssertEqual(viewModel.state.waitingMessage, "Waiting for host")
+        XCTAssertEqual(viewModel.state.waitingFor, WaitingFor(hostPresent: true, hostName: "Samuel"))
         XCTAssertNil(viewModel.state.errorMessage)
     }
 

@@ -20,12 +20,13 @@ struct ConclaveButton: View {
     let isPending: Bool
     let lineLimit: Int?
     let fillsWidth: Bool
+    let reservedTitles: [String]
     let identifier: String
     let action: () -> Void
     @Environment(\.conclaveInCallRoot) private var isInCall
 
     init(_ title: String, systemImage: String = "", role: ConclaveButtonRole = .primary, isEnabled: Bool = true,
-         isPending: Bool = false, lineLimit: Int? = nil, fillsWidth: Bool = false, identifier: String,
+         isPending: Bool = false, lineLimit: Int? = nil, fillsWidth: Bool = false, reservedTitles: [String] = [], identifier: String,
          action: @escaping () -> Void) {
         self.title = title
         self.systemImage = systemImage
@@ -34,6 +35,7 @@ struct ConclaveButton: View {
         self.isPending = isPending
         self.lineLimit = lineLimit
         self.fillsWidth = fillsWidth
+        self.reservedTitles = reservedTitles
         self.identifier = identifier
         self.action = action
     }
@@ -51,6 +53,7 @@ struct ConclaveButton: View {
         case .primary where !isInCall, .tonal where !isInCall:
             Button(action: action) {
                 ConclaveBrandButtonLabel(title: title, systemImage: systemImage, isPending: isPending, lineLimit: lineLimit)
+                    .modifier(ConclaveReservedTitles(titles: reservedTitles))
             }
             .buttonStyle(ConclaveBrandButtonStyle(isMain: role == .primary, isPending: isPending))
         case .primary:
@@ -108,6 +111,26 @@ struct ConclaveBrandButtonLabel: View {
                 .lineLimit(lineLimit)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+private struct ConclaveReservedTitles: ViewModifier {
+    let titles: [String]
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    func body(content: Content) -> some View {
+        ZStack {
+            if dynamicTypeSize.isAccessibilitySize {
+                ForEach(titles, id: \.self) { title in
+                    Text(title)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .hidden()
+                        .accessibilityHidden(true)
+                }
+            }
+            content
         }
     }
 }

@@ -252,24 +252,20 @@ struct NativeRootFeedbackIntegrationTests {
         #expect(!DeliveredTokenKinds.delivers(.signInSucceeded) && !DeliveredTokenKinds.delivers(.sessionExpired))
     }
 
-    @Test func visibleConnectingLobbyPublishesTheAdmittedWarningKindOnce() async throws {
+    @Test func aSlowJoinChangesTheCardWithoutABuzz() async throws {
         let premeeting = PremeetingPresenter()
         premeeting.slowNoticeDelayMillis = 1
         premeeting.apply(PremeetingInputs.make(callSession: 1, phase: .entering, roomLabel: "rose-sora-luffy",
                                                currentRoomId: "rose-sora-luffy"))
         let route = try #require(premeeting.path.last).id
+        let quiet = premeeting.feedbackState
         premeeting.lobbyDidAppear(routeId: route)
         defer { premeeting.lobbyDidDisappear(routeId: route) }
-        for _ in 0..<100 where premeeting.feedbackState.token.kind != .stillConnecting {
+        for _ in 0..<500 where premeeting.lobbyStatus?.card.title != .stillJoining {
             try await Task.sleep(nanoseconds: 2_000_000)
         }
-        #expect(premeeting.feedbackState.token.kind == .stillConnecting)
-        #expect(NativePremeetingFeedbackKinds.delivers(.stillConnecting))
-        #expect(FeedbackHapticContract.ios(.stillConnecting) == "warning")
-        #expect(FeedbackHapticContract.android(.stillConnecting, api: 34) == "REJECT")
-        let state = premeeting.feedbackState
-        premeeting.lobbyDidAppear(routeId: route)
-        #expect(premeeting.feedbackState == state)
+        #expect(premeeting.lobbyStatus?.card.title == .stillJoining)
+        #expect(premeeting.feedbackState == quiet)
     }
 }
 
@@ -335,7 +331,7 @@ struct NativeRootFeedbackIOSAdapterTests {
         #expect(delivery.intendedCount == 1 && delivery.lastKind == "validationFailed")
     }
 
-    @Test func actualPremeetingAdapterMapsAccountAndConnectingWarnings() async throws {
+    @Test func actualPremeetingAdapterMapsAccountWarnings() throws {
         let name = "NativeRootFeedbackIOSAccountTests." + UUID().uuidString
         let defaults = try #require(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
@@ -356,21 +352,6 @@ struct NativeRootFeedbackIOSAdapterTests {
         premeeting.account.sessionDidExpire()
         delivery.observe(mount: 1); delivery.observe(mount: 1)
         #expect(delivery.intendedCount == 2 && delivery.lastKind == "sessionExpired")
-        let connecting = PremeetingPresenter()
-        let connectingDelivery = IOSFeedbackDelivery.nativePremeeting(premeeting: connecting, defaults: defaults, recordOnly: true)
-        connectingDelivery.attach(mount: 1, active: true)
-        connecting.slowNoticeDelayMillis = 1
-        connecting.apply(PremeetingInputs.make(callSession: 1, phase: .entering, roomLabel: "rose-sora-luffy",
-                                              currentRoomId: "rose-sora-luffy"))
-        let route = try #require(connecting.path.last).id
-        connecting.lobbyDidAppear(routeId: route)
-        defer { connecting.lobbyDidDisappear(routeId: route) }
-        for _ in 0..<100 where connecting.feedbackState.token.kind != .stillConnecting {
-            try await Task.sleep(nanoseconds: 2_000_000)
-        }
-        #expect(connecting.feedbackState.token.kind == .stillConnecting)
-        connectingDelivery.observe(mount: 1); connectingDelivery.observe(mount: 1)
-        #expect(connectingDelivery.intendedCount == 1 && connectingDelivery.lastKind == "stillConnecting")
     }
 }
 #endif

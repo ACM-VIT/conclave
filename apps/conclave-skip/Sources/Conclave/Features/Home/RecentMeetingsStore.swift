@@ -16,6 +16,7 @@ struct RecentMeetingRecord: Codable, Equatable, Identifiable {
 
     var recentRole: RecentRole { RecentRole(rawValue: role) ?? RecentRole.participant }
     var recentEnd: RecentEnd? { RecentEnd(rawValue: end) }
+    var minutes: Int { endedAtMillis > lastJoinedAtMillis ? Int((endedAtMillis - lastJoinedAtMillis) / 60000.0) : 0 }
     var isWebinar: Bool { joinMode == JoinMode.webinarAttendee.rawValue }
 
     func ended(_ end: RecentEnd, atMillis millis: Double) -> RecentMeetingRecord {

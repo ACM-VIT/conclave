@@ -26,7 +26,7 @@ enum DeliveredTokenKinds {
 }
 
 enum NativePremeetingFeedbackKinds {
-    static let kinds: [FeedbackKind] = [.signInSucceeded, .validationFailed, .sessionExpired, .stillConnecting]
+    static let kinds: [FeedbackKind] = [.signInSucceeded, .validationFailed, .sessionExpired]
 
     static func delivers(_ kind: FeedbackKind) -> Bool {
         kinds.contains(kind)

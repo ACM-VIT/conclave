@@ -76,7 +76,6 @@ struct NotificationPrimingInputs: Equatable {
     let usesNativeStage: Bool
     let isLive: Bool
     let stageEntryFinished: Bool
-    let isEntering: Bool
     let isInPictureInPicture: Bool
     let isRequesting: Bool
     let dismissedThisSession: Bool
@@ -85,11 +84,11 @@ struct NotificationPrimingInputs: Equatable {
     static func make(isAndroid: Bool = false, apiLevel: Int = 0, hasReadStatus: Bool = false,
                      permission: NotificationPermissionState = NotificationPermissionState.notDetermined,
                      usesNativeStage: Bool = false, isLive: Bool = false, stageEntryFinished: Bool = false,
-                     isEntering: Bool = false, isInPictureInPicture: Bool = false, isRequesting: Bool = false,
+                     isInPictureInPicture: Bool = false, isRequesting: Bool = false,
                      dismissedThisSession: Bool = false, offeredInAnotherSession: Bool = false) -> NotificationPrimingInputs {
         NotificationPrimingInputs(isAndroid: isAndroid, apiLevel: apiLevel, hasReadStatus: hasReadStatus,
                                   permission: permission, usesNativeStage: usesNativeStage, isLive: isLive,
-                                  stageEntryFinished: stageEntryFinished, isEntering: isEntering,
+                                  stageEntryFinished: stageEntryFinished,
                                   isInPictureInPicture: isInPictureInPicture, isRequesting: isRequesting,
                                   dismissedThisSession: dismissedThisSession,
                                   offeredInAnotherSession: offeredInAnotherSession)
@@ -103,7 +102,7 @@ enum NotificationPrimingPolicy {
               inputs.hasReadStatus, inputs.usesNativeStage else { return false }
         guard inputs.permission == NotificationPermissionState.notDetermined
             || inputs.permission == NotificationPermissionState.denied else { return false }
-        guard inputs.isLive, inputs.stageEntryFinished, !inputs.isEntering, !inputs.isInPictureInPicture else { return false }
+        guard inputs.isLive, inputs.stageEntryFinished, !inputs.isInPictureInPicture else { return false }
         return !inputs.isRequesting && !inputs.dismissedThisSession && !inputs.offeredInAnotherSession
     }
 
@@ -343,14 +342,6 @@ enum NotificationPreferences {
     }
 }
 
-enum AdmissionNotifyCapability {
-    static let waitingRoomCellPassed = false
-
-    static func offersRow(isAndroid: Bool, cellPassed: Bool, isWaiting: Bool, isPromotion: Bool) -> Bool {
-        !isAndroid && cellPassed && isWaiting && !isPromotion
-    }
-}
-
 struct NotificationStatusReading: Equatable {
     let authorization: String
     let apiLevel: Int
@@ -410,7 +401,6 @@ struct SystemNotificationInputs: Equatable {
     let isLive: Bool
     let isRecovering: Bool
 
-    let isEntering: Bool
     let isInPictureInPicture: Bool
 
     let isAppActive: Bool
@@ -423,12 +413,12 @@ struct SystemNotificationInputs: Equatable {
 
     static func make(callSession: Int = 0, presenceSession: Int = 0, roomId: String = "", roomLabel: String = "",
                      isWaiting: Bool = false, isConnecting: Bool = false, isLive: Bool = false,
-                     isRecovering: Bool = false, isEntering: Bool = false, isInPictureInPicture: Bool = false,
+                     isRecovering: Bool = false, isInPictureInPicture: Bool = false,
                      isAppActive: Bool = true, isChatVisible: Bool = false, isAttendee: Bool = false,
                      usesNativeStage: Bool = false, nativeRoutesActive: Bool = false) -> SystemNotificationInputs {
         SystemNotificationInputs(callSession: callSession, presenceSession: presenceSession, roomId: roomId,
                                  roomLabel: roomLabel, isWaiting: isWaiting, isConnecting: isConnecting, isLive: isLive,
-                                 isRecovering: isRecovering, isEntering: isEntering,
+                                 isRecovering: isRecovering,
                                  isInPictureInPicture: isInPictureInPicture, isAppActive: isAppActive,
                                  isChatVisible: isChatVisible, isAttendee: isAttendee, usesNativeStage: usesNativeStage,
                                  nativeRoutesActive: nativeRoutesActive)
@@ -759,7 +749,7 @@ final class SystemNotifications {
         let priming = NotificationPrimingInputs.make(
             isAndroid: isAndroid, apiLevel: reading.apiLevel, hasReadStatus: hasReadStatus, permission: permission,
             usesNativeStage: inputs.usesNativeStage, isLive: inputs.isLive,
-            stageEntryFinished: session != 0 && stageEntryFinishedSession == session, isEntering: inputs.isEntering,
+            stageEntryFinished: session != 0 && stageEntryFinishedSession == session,
             isInPictureInPicture: inputs.isInPictureInPicture, isRequesting: isRequesting,
             dismissedThisSession: session != 0 && primingDismissedSession == session,
             offeredInAnotherSession: (primingOfferedSession != 0 && primingOfferedSession != session)

@@ -4,43 +4,6 @@ import Observation
 import ReplayKit
 #endif
 
-enum MeetingEntryAction: Equatable {
-    case new
-    case join
-}
-
-enum MeetingEntryOverlayPolicy {
-    static let safetyTimeoutSeconds: TimeInterval = 12.0
-    static let safetyTimeoutNanoseconds = UInt64(12_000_000_000)
-
-    static func canCover(connectionState: ConnectionState) -> Bool {
-        switch connectionState {
-        case .connecting, .connected, .joining, .joined:
-            return true
-        case .disconnected, .reconnecting, .waiting, .error:
-            return false
-        }
-    }
-
-    static func shouldClearMeetingEntry(on connectionState: ConnectionState) -> Bool {
-        !canCover(connectionState: connectionState)
-    }
-
-    static func shouldShow(
-        isEnteringMeeting: Bool,
-        startedAt: Date?,
-        now: Date,
-        connectionState: ConnectionState
-    ) -> Bool {
-        guard isEnteringMeeting,
-              canCover(connectionState: connectionState),
-              let startedAt else {
-            return false
-        }
-        return now.timeIntervalSince(startedAt) < safetyTimeoutSeconds
-    }
-}
-
 struct MeetingGridSnapshot {
     let userIds: [String]
     let hiddenParticipantCount: Int
@@ -171,25 +134,13 @@ final class MeetingState {
     var isCaptivePortal: Bool = false {
         didSet { if oldValue != isCaptivePortal { onStageInputChanged?() } }
     }
-    var waitingMessage: String? = nil {
+    var waitingFor: WaitingFor? = nil {
         didSet { onShellInputChanged?() }
     }
 
     var terminalOutcome: MeetingTerminalOutcome? = nil {
         didSet { onShellInputChanged?() }
     }
-
-    var isEnteringMeeting: Bool = false {
-        didSet {
-            PerformanceDiagnostics.state("isEnteringMeeting", old: "\(oldValue)", new: "\(isEnteringMeeting)")
-            onShellInputChanged?()
-        }
-    }
-    var meetingEntryAction: MeetingEntryAction? = nil {
-        didSet { onShellInputChanged?() }
-    }
-    var meetingEntryStartedAt: Date?
-    var meetingEntryGeneration: Int = 0
 
     var roomId: String = "" {
         didSet { onShellInputChanged?(); onStageInputChanged?(); onPeopleInputChanged?() }

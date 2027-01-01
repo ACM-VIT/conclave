@@ -77,9 +77,10 @@ class EntryPoliciesBridgeTests {
         assertEquals(PremeetingRootKind.call, decide(MeetingPhaseKind.inCall, admitted = true).root)
         assertEquals(PremeetingRootKind.premeeting, decide(MeetingPhaseKind.leaving).root)
         assertEquals(LobbyMode.failed, decide(MeetingPhaseKind.outcome, outcome = MeetingTerminalOutcomeKind.joinFailed).lobbyMode)
-        assertTrue(decide(MeetingPhaseKind.outcome, outcome = MeetingTerminalOutcomeKind.joinFailed, origin = MeetingEntryOrigin.recovery).showsOutcome)
-        assertTrue(decide(MeetingPhaseKind.outcome, admitted = true, outcome = MeetingTerminalOutcomeKind.removed).showsOutcome)
-        assertEquals(PremeetingRootDecision.home, decide(MeetingPhaseKind.outcome, outcome = MeetingTerminalOutcomeKind.endedByHost))
+        assertEquals(PremeetingRootDecision.home,
+            decide(MeetingPhaseKind.outcome, admitted = true, outcome = MeetingTerminalOutcomeKind.joinFailed, origin = MeetingEntryOrigin.recovery))
+        assertEquals(PremeetingRootDecision.home, decide(MeetingPhaseKind.outcome, admitted = true, outcome = MeetingTerminalOutcomeKind.removed))
+        assertEquals(PremeetingRootDecision.failedEntry, decide(MeetingPhaseKind.outcome, outcome = MeetingTerminalOutcomeKind.denied))
     }
 
     @Test fun switchRulesMatchTheS10Table() {
@@ -146,7 +147,7 @@ class EntryPoliciesBridgeTests {
         presenter.openAccount()
 
         assertFalse(presenter.isAccountSheetPresented)
-        val keys = PremeetingBackStack.from(presenter.path.toList(), presenter.outcome)
+        val keys = PremeetingBackStack.from(presenter.path.toList())
         assertEquals(3, keys.size)
         assertSame(PremeetingKey.HomeKey, keys[0])
         assertTrue(keys[1] is PremeetingKey.LobbyKey)
@@ -154,10 +155,6 @@ class EntryPoliciesBridgeTests {
         val popped = PremeetingBackStack.popped(presenter.path.toList())
         presenter.setPath(skip.lib.Array(popped))
         assertEquals(1, presenter.path.count)
-
-        val outcome = OutcomeModel(id = 4, variant = OutcomeVariant.removed, primary = OutcomeAction.backHome,
-            secondary = OutcomeAction.none, serverDetail = "")
-        assertEquals(listOf(PremeetingKey.HomeKey, PremeetingKey.OutcomeKey(4)), PremeetingBackStack.from(emptyList(), outcome))
     }
 
     @Test fun homeRowsAreCachedPerRevisionAndUnchangedRowsKeepTheirInstance() {
