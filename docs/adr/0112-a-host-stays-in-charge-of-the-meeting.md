@@ -14,6 +14,7 @@ A teacher ran a class of seven in a test call (user sweep, January 2027). Turnin
 - **Any other host can be made a participant again, by any host but themselves.** Hosts can already remove each other, so a narrower rule for the smaller step would only push people to the larger one. The person keeps their admission. In the same turn the server takes their host commands, the lobby and, through `closeMediaNotAllowed`, the microphone or camera that the meeting's settings do not allow participants.
 - **Sharing a screen is the third thing a host can turn off for participants**, next to unmuting and turning on video, and it works like those two: on by default, never for hosts, and checked when a share starts and again once the server has made its producer. Turning it off stops a participant's running share. It wins over every other reason a share could be refused or allowed, so the button names the host and not whoever is presenting.
 - **"Remove" on the web also keeps the person out.** It sends `kickUser` with `keepOut`, which blocks the person instead of only ending their admission, so they cannot knock. A block is the one mark that nothing but a host's decision about that person clears: not the lock, not "no guests", not an invite code or a pass. Hosts see who is kept out under "Removed" at the end of the participants list and can let them back in, which admits them. A guest the room cannot admit from a distance (`canGrantTo`) is only unblocked and knocks. The phones' "Remove" does not send the flag, because their dialog says the person can join again unless blocked and offers "Remove and Block" beside it.
+- **When the last host leaves, a person with an account hosts before a guest does**, in the order they came. An account can be told from another and is the same one when its person comes back. A guest still hosts when only guests are left, because a meeting without a host ends.
 
 ## Consequences
 
@@ -34,7 +35,7 @@ A teacher ran a class of seven in a test call (user sweep, January 2027). Turnin
 ## Code
 
 - `packages/sfu/config/classes/Room.ts`: `takeRequestsNeedingNoHost`, `isInCharge`, `getOwnerUserIds`
-- `packages/sfu/server/admin/controlPlane.ts`: `askWaitingToJoinNow`, `applyRoomPolicyUpdate`, `takeHostAway`, `closeMediaNotAllowed`
+- `packages/sfu/server/admin/controlPlane.ts`: `askWaitingToJoinNow`, `applyRoomPolicyUpdate`, `takeHostAway`, `closeMediaNotAllowed`, `promoteNextAdmin`
 - `packages/sfu/server/socket/handlers/adminHandlers.ts`: `reachesTheOwner`, `demoteHost`, `kickUser`
 - `packages/sfu/server/socket/handlers/mediaHandlers.ts`: `getParticipantMediaActivationError`, `refusedByPolicy`
 - `apps/web/src/app/components/ParticipantsPanel.tsx`: `HostChange`

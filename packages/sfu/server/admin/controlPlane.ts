@@ -246,10 +246,15 @@ export const applyHostGrant = (
 };
 
 const promoteNextAdmin = (room: Room): Admin[] | null => {
-  for (const client of [...room.clients.values()]) {
-    if (client instanceof Admin || client.isObserver || client.isWebinarAttendee) continue;
-    const userKey = room.userKeysById.get(client.id);
-    if (!userKey) continue;
+  const present = [...room.clients.values()].flatMap((client) => {
+    if (client instanceof Admin || client.isObserver || client.isWebinarAttendee) return [];
+    return room.userKeysById.get(client.id) ?? [];
+  });
+  const accountsFirst = [
+    ...present.filter((userKey) => !isGuestUserKey(userKey)),
+    ...present.filter(isGuestUserKey),
+  ];
+  for (const userKey of accountsFirst) {
     const promoted = applyHostGrant(room, { userKey, basis: "fallback" });
     if (promoted && promoted.length > 0) return promoted;
   }

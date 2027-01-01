@@ -213,6 +213,21 @@ describe("what a host decides about a person by their ID", () => {
     await back.heard("hostAssigned");
   });
 
+  it("passes to somebody with an account when the only host leaves, though a guest came first", async () => {
+    const sfu = await startSfu();
+    const host = await ada(sfu);
+    await host.join();
+    const admit = (userId: string) => host.ask("admitUser", { userId });
+    const guest = await sit(sfu, person("Gale"), { roomId: ROOM, sessionId: "tab-gale" });
+    await letIn(host, guest, admit);
+    const member = await ben(sfu);
+    await letIn(host, member, admit);
+    const memberId = await idOf(member);
+
+    host.leave();
+    await guest.heard("adminUsersChanged", (sent) => String(sent.hostUserIds) === memberId);
+  });
+
   it("removes only the stay the host was shown, when the same tab leaves and comes back", async () => {
     const sfu = await startSfu();
     const { host, member, memberId } = await callOfTwo(sfu);
