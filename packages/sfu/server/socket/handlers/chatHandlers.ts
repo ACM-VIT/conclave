@@ -13,6 +13,7 @@ import { TTS_MAX_TEXT_LENGTH } from "@conclave/meeting-core/chat-limits";
 import { UNNAMED_PARTICIPANT } from "@conclave/meeting-core/public-name";
 import jwt from "jsonwebtoken";
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { z } from "zod";
 import type {
   ChatGifAttachment,
   ChatImageAttachment,
@@ -58,6 +59,7 @@ const MAX_TTS_VOICE_TOKEN_LENGTH = 2048;
 const TTS_VOICE_TOKEN_PATTERN = /^[A-Za-z0-9._~-]+$/;
 const KLIPY_MEDIA_HOSTS = new Set(["static.klipy.com"]);
 const KLIPY_PAGE_HOSTS = new Set(["klipy.com", "www.klipy.com"]);
+const sendIdSchema = z.string().min(1).max(64).optional();
 
 const normalizeTtsVoiceToken = (value: unknown): string | undefined => {
   if (typeof value !== "string") return undefined;
@@ -617,6 +619,17 @@ export const registerChatHandlers = (context: ConnectionContext): void => {
           rejectMessage("Watch-only attendees cannot send chat messages");
           return;
         }
+        const sendId = sendIdSchema.safeParse(data?.sendId);
+        if (!sendId.success) {
+          rejectMessage("Invalid message");
+          return;
+        }
+        const alreadySent =
+          sendId.data && room.findSentChatMessage(sender.id, sendId.data);
+        if (alreadySent) {
+          respond(callback, { success: true, message: alreadySent });
+          return;
+        }
         if (
           room.isChatLocked &&
           !(context.currentClient instanceof Admin)
@@ -754,7 +767,7 @@ export const registerChatHandlers = (context: ConnectionContext): void => {
           dmTargetDisplayName: dmTarget?.displayName,
         };
 
-        room.recordChatMessage(message);
+        room.recordChatMessage(message, sendId.data);
         if (dmTarget) {
           targetClient!.socket.emit("chatMessage", message);
         } else {

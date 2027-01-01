@@ -68,6 +68,37 @@ describe("what was already said in the chat", () => {
     }
   });
 
+  it("tells only the sender which of their messages arrived", async () => {
+    const { sfu, host, ben } = await meetingWithAChat();
+    await ben.seat.ask("sendChat", { content: "On my way", sendId: "ben-1" });
+    await loseConnection(sfu, ben.seat);
+    const back = await returningSeat(sfu);
+    await back.join();
+    const vik = await guestAtTheDoor(sfu);
+    await letIn(host, vik, (userId) => host.ask("admitUser", { userId }));
+
+    expect(await back.heard(HISTORY)).toMatchObject({
+      messages: [{}, {}, { content: "On my way", sendId: "ben-1" }],
+    });
+    expect(await historyOf(vik)).toContain("On my way");
+    expect(everythingReceived(vik) + everythingReceived(host)).not.toContain("ben-1");
+  });
+
+  it("holds a message once when its sender tries again after a lost receipt", async () => {
+    const { host, ben } = await meetingWithAChat();
+    const send = (content: string, sendId: string) => ben.seat.ask("sendChat", { content, sendId });
+
+    const before = host.events.length;
+    const receipt = await send("ok", "ben-1");
+    expect(await send("ok", "ben-1")).toMatchObject(receipt);
+    await send("ok", "ben-2");
+    await send("bye", "ben-3");
+
+    await host.heard("chatMessage", ({ content }) => content === "bye");
+    const heard = host.events.slice(before).filter(({ event }) => event === "chatMessage").map(({ payload }) => payload.content);
+    expect(heard).toEqual(["ok", "ok", "bye"]);
+  });
+
   it("stays away from a webinar viewer", async () => {
     const { sfu, slug } = await meetingWithAChat();
 
