@@ -251,8 +251,11 @@ it("accepts the development sign-in's address only in development", async () => 
   expect((await joinAs(cookie)).email).toBeUndefined();
 });
 
-it("signs in a Google token made for the Android app and no other client", async () => {
-  vi.stubEnv("GOOGLE_ANDROID_CLIENT_ID", "google-android");
+it.each([
+  { configured: "", accepted: "354185850500-ivrl68hu3fdeeiflj9fnr2vrk2gs4dq4.apps.googleusercontent.com" },
+  { configured: "google-android", accepted: "google-android" },
+])("signs in a Google token made for the Android app and no other client (configured: '$configured')", async ({ configured, accepted }) => {
+  vi.stubEnv("GOOGLE_ANDROID_CLIENT_ID", configured);
   vi.resetModules();
   const server = (await import("../src/lib/auth")).auth;
   const statusFor = async (audience: string) => {
@@ -261,6 +264,6 @@ it("signs in a Google token made for the Android app and no other client", async
       .setIssuer(issuers.google.iss).setAudience(audience).sign(key.privateKey);
     return (await post("sign-in/social", { provider: "google", disableRedirect: true, idToken: { token } }, "", server)).status;
   };
-  expect(await statusFor("google-android")).toBe(200);
+  expect(await statusFor(accepted)).toBe(200);
   expect(await statusFor("another-app")).toBe(401);
 });
