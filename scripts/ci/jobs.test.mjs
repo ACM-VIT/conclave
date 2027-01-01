@@ -59,11 +59,13 @@ test("the unit runner includes both web shards without ignoring failures", async
   const runner = workflow.jobs["test-unit"];
   assert.equal(runner.env.CI_JOB, "${{ matrix.job }}");
   assert.equal(runner.strategy["fail-fast"], false);
-  assert.deepEqual(runner.strategy.matrix.job, ["test", "test-web-unit-b"]);
-  assert.deepEqual(jobs.test.tasks.filter(({ dir }) => dir === "apps/web"), [
-    { dir: "apps/web", script: "test:unit-a" },
-  ]);
+  assert.deepEqual(runner.strategy.matrix.job, ["test", "test-web-unit-b", "test-packages"]);
+  assert.deepEqual(jobs.test.tasks, [{ dir: "apps/web", script: "test:unit-a" }]);
   assert.deepEqual(jobs["test-web-unit-b"].tasks, [{ dir: "apps/web", script: "test:unit-b" }]);
+  assert.deepEqual(
+    jobs["test-packages"].tasks.map(({ dir }) => dir),
+    ["packages/shared-browser", "packages/meeting-core", "packages/ai"],
+  );
   assert.deepEqual(runStepProblems(runner), []);
 });
 
@@ -112,7 +114,7 @@ test("test budgets always start with the run step", async () => {
   const bin = await mkdtemp(path.join(tmpdir(), "ci-test-clock-"));
   try {
     await writeFile(path.join(bin, "pnpm"), "#!/bin/sh\nexit 0\n", { mode: 0o700 });
-    for (const job of ["test", "test-web-unit-b", "test-sfu", "test-sfu-b", "test-sfu-app-model"]) {
+    for (const job of ["test", "test-web-unit-b", "test-packages", "test-sfu", "test-sfu-b", "test-sfu-app-model"]) {
       for (const miss of [false, true]) {
         const result = spawnSync(process.execPath, ["scripts/ci/run.mjs", job], {
           cwd: repoRoot,
