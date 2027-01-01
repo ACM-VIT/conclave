@@ -225,6 +225,7 @@ struct CallRecoveryTests {
         #expect(await settle { rig.tries == pressed + 1 })
         #expect(await rig.wait(5))
         #expect(rig.tries == pressed + 1)
+        #expect(await settle { rig.call.reconnectingBanner() != nil })
         await rig.finish()
     }
 

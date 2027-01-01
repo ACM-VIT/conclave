@@ -2959,12 +2959,10 @@ final class MeetingViewModel {
     private func scheduleForegroundResumePresentationRelease() {
         foregroundResumePresentationTask?.cancel()
         guard state.isResumingFromBackground else { return }
-        let lifecycleGeneration = meetingLifecycleGeneration
+        let pause = recoveryPause
         foregroundResumePresentationTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 3_000_000_000)
-            guard !Task.isCancelled,
-                  let self,
-                  self.meetingLifecycleGeneration == lifecycleGeneration else { return }
+            await pause(3.0)
+            guard !Task.isCancelled, let self else { return }
             self.state.isResumingFromBackground = false
             self.foregroundResumePresentationTask = nil
         }
