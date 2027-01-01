@@ -230,7 +230,10 @@ export const applyHostGrant = (
 };
 
 const promoteNextAdmin = (room: Room): Admin[] | null => {
-  for (const client of [...room.clients.values()]) {
+  const presentFirst = [...room.clients.values()].sort(
+    (one, other) => Number(room.isAbsent(one.id)) - Number(room.isAbsent(other.id)),
+  );
+  for (const client of presentFirst) {
     if (client instanceof Admin || client.isObserver || client.isWebinarAttendee) continue;
     const userKey = room.userKeysById.get(client.id);
     if (!userKey) continue;

@@ -188,6 +188,17 @@ describe("somebody whose connection drops", () => {
     expect(await shareScreen(back)).toBeTruthy();
     expect(told(amara, "userLeft")).toEqual([]);
   });
+
+  it("does not become host while somebody who is there can", async () => {
+    const { sfu, amara, omar } = await callOfTwo();
+    const noor = await guest(sfu, "Noor", "noor", "tab-5");
+    await letIn(amara, noor, (userId) => amara.ask("admitUser", { userId }));
+    dies(omar);
+    await pass(5_000);
+    const before = noor.events.length;
+    amara.leave();
+    expect(await noor.heard("hostChanged", undefined, before)).toMatchObject({ hostUserId: seatId("noor", "tab-5") });
+  });
 });
 
 describe("coming back in a new tab", () => {
