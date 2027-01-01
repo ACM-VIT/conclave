@@ -100,6 +100,17 @@ class CallHoldTests {
     }
 
     @Test
+    fun theMicrophoneOpensAfterTwoHoldsInARow() {
+        call.state.isMuted = false
+        system(SystemCallCommandKind.hold)
+        system(SystemCallCommandKind.resume)
+        system(SystemCallCommandKind.hold)
+        assertFalse(microphoneOpens())
+        system(SystemCallCommandKind.resume)
+        assertTrue(microphoneOpens())
+    }
+
+    @Test
     fun aHostsMuteAfterTheHoldWins() {
         resumeWhileTheMuteIsStillOnItsWay()
         hostMutes()

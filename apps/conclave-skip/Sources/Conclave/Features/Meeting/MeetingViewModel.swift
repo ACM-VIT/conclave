@@ -10075,7 +10075,7 @@ final class MeetingViewModel {
                 shell.toggleMicrophone()
             }
             #if SKIP
-            unmutesAfterHold = wasUnmuted && state.isMuted
+            if wasUnmuted { unmutesAfterHold = state.isMuted }
             #endif
 
             setCameraSuspendedForHold(true)
