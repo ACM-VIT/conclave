@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { mergeChatHistory } from "../src/app/lib/chat-history";
+import type { AssistantChatMessage } from "../src/app/lib/conclave-assistant";
 import { unconfirmedMessageId } from "../src/app/lib/public-chat";
 import type { ChatMessage } from "../src/app/lib/types";
 
@@ -35,6 +36,29 @@ describe("the chat after a reconnect", () => {
     const after = mergeChatHistory([mine(first, first, 1), mine(second, second, 2)], [mine("m2", second, 2)]);
 
     expect(after.map(({ id }) => id)).toEqual([first, "m2"]);
+  });
+
+  it("finishes an answer and brings reactions up to date when you were away", () => {
+    const halfWritten = {
+      ...said("answer", 1, { content: "The launch is", reactions: [{ emoji: "👍", userIds: ["tara"] }] }),
+      isAssistant: true,
+      assistantStatus: "streaming",
+      reasoning: "Looking at the plan",
+      reasoningStatus: "streaming",
+      tasks: [{ id: "t1", kind: "answer", status: "running" }],
+    } as AssistantChatMessage;
+
+    const [after] = mergeChatHistory([halfWritten], [
+      said("answer", 5, { content: "The launch is on Friday.", reactions: [{ emoji: "🎉", userIds: ["ben"] }] }),
+    ]);
+
+    expect(after).toMatchObject({
+      content: "The launch is on Friday.",
+      assistantStatus: "done",
+      reasoningStatus: "done",
+      tasks: [{ status: "done" }],
+      reactions: [{ emoji: "🎉", userIds: ["ben"] }],
+    });
   });
 
   it("leaves a cleared chat cleared", () => {

@@ -1,13 +1,20 @@
 import { normalizeChatMessage } from "./chat-commands";
-import type { AssistantChatMessage } from "./conclave-assistant";
+import { completeAssistantTasks, type AssistantChatMessage } from "./conclave-assistant";
 import type { ChatMessage } from "./types";
 
-const caughtUp = (message: ChatMessage, latest: ChatMessage): ChatMessage => {
-  const reactions = latest.reactions?.length ? latest.reactions : undefined;
-  const { isMissingFromRoom } = message as AssistantChatMessage;
-  if (message.reactions === reactions && !isMissingFromRoom) return message;
-  return { ...message, reactions, isMissingFromRoom: false } as ChatMessage;
-};
+const finishedAnswer = ({ reasoning, tasks }: AssistantChatMessage): Partial<AssistantChatMessage> => ({
+  assistantStatus: "done",
+  reasoningStatus: reasoning ? "done" : undefined,
+  tasks: completeAssistantTasks(tasks),
+  isMissingFromRoom: false,
+});
+
+const caughtUp = (shown: AssistantChatMessage, latest: ChatMessage): ChatMessage => ({
+  ...shown,
+  ...(shown.isAssistant ? finishedAnswer(shown) : {}),
+  content: latest.content,
+  reactions: latest.reactions?.length ? latest.reactions : undefined,
+});
 
 export const mergeChatHistory = (
   current: ChatMessage[],
