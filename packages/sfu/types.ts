@@ -392,6 +392,7 @@ export interface ScheduledWebinar {
   coHostInviteTokenHash: string | null;
   coHostInviteTokenCreatedAt: number | null;
   inviteCodeHash?: string | null;
+  isTurnedOff?: boolean;
 }
 
 export interface CreateScheduledWebinarRequest {

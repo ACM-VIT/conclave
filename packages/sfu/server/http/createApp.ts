@@ -61,7 +61,7 @@ import {
   ROOM_LEASE_UNCONFIRMED_ERROR,
   withSharedWriteScope,
 } from "../rooms.js";
-import { endRoomForEveryone } from "../endRoom.js";
+import { DEFAULT_END_ROOM_MESSAGE, endRoomForEveryone } from "../endRoom.js";
 import { forceDrainRooms } from "../serverShutdown.js";
 import { resolveCorsOrigins } from "../cors.js";
 import { secretsMatch } from "../secret.js";
@@ -126,8 +126,6 @@ const MAX_ID_LENGTH = 256;
 const MAX_USER_ID_LENGTH = 512;
 const CONTROL_CHARACTER_PATTERN = /[\u0000-\u001f\u007f]/;
 
-const DEFAULT_END_ROOM_MESSAGE =
-  "This meeting has been ended by the host.";
 const MAX_END_ROOM_DELAY_MS = 30000;
 
 const normalizePlainText = (

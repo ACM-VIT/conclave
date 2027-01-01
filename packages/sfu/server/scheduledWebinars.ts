@@ -460,6 +460,7 @@ export const resolveScheduledWebinarAttendeeEntry = (
   const isOpen =
     canonicalizeClientId(webinar.clientId) === canonicalizeClientId(clientId) &&
     !isConcludedWebinar(webinar) &&
+    !webinar.isTurnedOff &&
     (webinar.status === "live" || isWithinEarlyEntryWindow(webinar, now));
   return { kind: isOpen ? "open" : "closed", webinar };
 };
@@ -544,5 +545,6 @@ export const normalizeStoredWebinar = (raw: unknown): ScheduledWebinar | null =>
       typeof record.coHostInviteTokenHash === "string" ? record.coHostInviteTokenHash : null,
     coHostInviteTokenCreatedAt: storedTimestampOrNull(record.coHostInviteTokenCreatedAt) || null,
     inviteCodeHash: typeof record.inviteCodeHash === "string" ? record.inviteCodeHash : null,
+    ...(record.isTurnedOff === true ? { isTurnedOff: true } : {}),
   };
 };

@@ -9,13 +9,15 @@ import {
   advanceWebinars,
   openWebinars,
   setWebinarInviteCode,
+  setWebinarTurnedOff,
   webinarsByIds,
   type WebinarSchedule,
 } from "./controlPlane/webinarCommands.js";
 import type { CommitResult } from "./controlPlane/model.js";
-import type { Query } from "./controlPlane/tx.js";
+import type { Command, Query } from "./controlPlane/tx.js";
 import type { SfuState } from "./state.js";
 import { emitWebinarAttendeeCountChanged, emitWebinarConfigChanged } from "./webinarNotifications.js";
+import { putOutAudienceOfStoppedWebinar } from "./webinarAudience.js";
 import {
   clearWebinarLinkSlug,
   getOrCreateWebinarRoomConfig,
@@ -32,6 +34,7 @@ const DEFAULT_TICK_MS = 10_000;
 /** Room controls a schedule seeds and the host can then change live. */
 type ScheduledRoomControls = {
   status: ScheduledWebinar["status"];
+  isTurnedOff: boolean;
   publicAccess: boolean;
   maxAttendees: number;
   waitingRoomEnabled: boolean;
@@ -66,6 +69,7 @@ const applyScheduledRoomControls = (
 ): { previous: ScheduledRoomControls | undefined; next: ScheduledRoomControls } => {
   const next: ScheduledRoomControls = {
     status: webinar.status,
+    isTurnedOff: webinar.isTurnedOff === true,
     publicAccess: webinar.publicAccess,
     maxAttendees: webinar.maxAttendees,
     waitingRoomEnabled: webinar.waitingRoomEnabled,
@@ -84,7 +88,7 @@ const applyScheduledRoomControls = (
   const isOpen = !isTerminalWebinarStatus(next.status);
   if (isOpen && !wasOpen) {
     // First application, or the schedule was reopened: open the room.
-    webinarConfig.enabled = true;
+    webinarConfig.enabled = !next.isTurnedOff;
     webinarConfig.locked = false;
   } else if (!isOpen && previous?.status !== next.status) {
     // Ended or cancelled schedules lock the room, as the /end and /cancel
@@ -93,6 +97,8 @@ const applyScheduledRoomControls = (
     if (next.status === "cancelled") {
       webinarConfig.enabled = false;
     }
+  } else if (isOpen && previous && previous.isTurnedOff !== next.isTurnedOff) {
+    webinarConfig.enabled = !next.isTurnedOff;
   }
 
   if (!previous || previous.publicAccess !== next.publicAccess) {
@@ -190,6 +196,8 @@ export const notifyRoomConfig =
     const io = getIo();
     const room = state.rooms.get(channelId);
     if (!io || !room) return;
+    putOutAudienceOfStoppedWebinar(io, state, room);
+    if (state.rooms.get(channelId) !== room) return;
     emitWebinarConfigChanged(io, state, room);
     emitWebinarAttendeeCountChanged(io, state, room);
   };
@@ -285,19 +293,35 @@ export const refreshWebinarRoomConfig = (
   notify: WebinarConfigNotify,
 ): Promise<void> => reconcileWebinarRooms(state, new Map([[webinar.id, channelOf(webinar)]]), notify);
 
-export const saveLiveWebinarCode = async (
+const saveLiveChange = async (
   state: SfuState,
   webinarId: string,
-  inviteCodeHash: string | null,
+  change: Command<ScheduledWebinar>,
   notify: WebinarConfigNotify,
 ): Promise<CommitResult<ScheduledWebinar>> => {
-  const saved = await state.controlPlane.commit(setWebinarInviteCode(webinarId, inviteCodeHash));
+  const saved = await state.controlPlane.commit(change);
   if (saved.ok) {
     const { rev, value } = saved;
     settleWebinarRoom(state, channelOf(value), { id: webinarId, rev, value }, notify);
   }
   return saved;
 };
+
+export const saveLiveWebinarCode = (
+  state: SfuState,
+  webinarId: string,
+  inviteCodeHash: string | null,
+  notify: WebinarConfigNotify,
+): Promise<CommitResult<ScheduledWebinar>> =>
+  saveLiveChange(state, webinarId, setWebinarInviteCode(webinarId, inviteCodeHash), notify);
+
+export const saveLiveWebinarMode = (
+  state: SfuState,
+  webinarId: string,
+  isOn: boolean,
+  notify: WebinarConfigNotify,
+): Promise<CommitResult<ScheduledWebinar>> =>
+  saveLiveChange(state, webinarId, setWebinarTurnedOff(webinarId, !isOn), notify);
 
 export const publishDeletedWebinar = (
   state: SfuState,

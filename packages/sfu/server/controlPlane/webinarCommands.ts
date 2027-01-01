@@ -185,6 +185,18 @@ export const setWebinarInviteCode =
     return done(served(next));
   };
 
+export const setWebinarTurnedOff =
+  (id: string, isTurnedOff: boolean): Command<ScheduledWebinar> =>
+  (tx) => {
+    const current = tx.get("webinar", id);
+    if (!current) return fail("not_found", WEBINAR_NOT_FOUND);
+    if (Boolean(current.value.isTurnedOff) === isTurnedOff) return done(served(current.value));
+    const { isTurnedOff: _previous, ...webinar } = current.value;
+    const next = { ...webinar, ...(isTurnedOff ? { isTurnedOff } : {}), updatedAt: tx.now };
+    tx.put("webinar", next);
+    return done(served(next));
+  };
+
 export const deleteWebinar =
   (id: string, access: WebinarAccess): Command<ScheduledWebinar> =>
   (tx) =>

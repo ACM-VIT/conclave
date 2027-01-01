@@ -110,6 +110,7 @@ import { emitToHost } from "../../admin/hostOnlyEvents.js";
 import { getSocketAuthUser } from "../auth.js";
 import type { ConnectionContext } from "../context.js";
 import { attachLegacyQaFeed } from "../../apps/authority/legacyWebinarQa.js";
+import { webinarEndedFor } from "../../webinarAudience.js";
 import { respond } from "./ack.js";
 import { emitChatHistorySnapshot } from "./chatHistory.js";
 import { emitGameSnapshot } from "./gameHandlers.js";
@@ -363,6 +364,16 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
 
         const refuseWebinarNotLive = async (scheduled?: ScheduledWebinar): Promise<void> => {
           const error = "Webinar is not live.";
+          const watchedRoomId = attendeeRoomIdOf(state, scheduled ?? null, requestedRoomId, clientId);
+          const stopped = watchedRoomId && webinarEndedFor(
+            state,
+            state.rooms.get(getRoomChannelId(clientId, watchedRoomId)),
+            seatIdOf(userKeyShownIn({ clientId, roomId: watchedRoomId }, userKey), identity.sessionId),
+          );
+          if (stopped) {
+            respond(callback, { error, roomEnded: stopped });
+            return;
+          }
           const lookup = () => state.roomEndings.forWebinar(requestedRoomId, clientId);
           if (scheduled) {
             state.roomEndings.webinarClaimed(
@@ -495,11 +506,10 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
         }
         // A host invite ("bring on stage") lets an attendee identity rejoin as
         // a full participant; the promotion registry lives on the live room.
-        // Honored only while webinar mode is on, so a stale invite can never
-        // bypass an ordinary meeting's lock or invite code later.
+        const isOnStage = knownRoom?.getClient(userId)?.isWebinarAttendee === false;
         let isWebinarPromotedJoin =
           !isWebinarAttendeeJoin &&
-          Boolean(preexistingWebinarConfig?.enabled) &&
+          (preexistingWebinarConfig?.enabled === true || isOnStage) &&
           Boolean(
             state.rooms
               .get(resolvedChannelId)

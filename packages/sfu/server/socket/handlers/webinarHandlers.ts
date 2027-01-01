@@ -27,7 +27,8 @@ import { forgetLostSeat, type ConnectionContext } from "../context.js";
 import { RATE_LIMITS, takeToken } from "../rateLimit.js";
 import { respond } from "./ack.js";
 import { getRoomChannelId, saveBeforePublishing } from "../../rooms.js";
-import { notifyRoomConfig, saveLiveWebinarCode } from "../../scheduledWebinarScheduler.js";
+import { notifyRoomConfig, saveLiveWebinarCode, saveLiveWebinarMode } from "../../scheduledWebinarScheduler.js";
+import { putOutAudienceOfStoppedWebinar } from "../../webinarAudience.js";
 import { STORE_UNAVAILABLE_MESSAGE } from "../../http/controlPlaneReplies.js";
 import { Logger } from "../../../utilities/loggers.js";
 import { webinarBySlug } from "../../controlPlane/webinarCommands.js";
@@ -109,6 +110,26 @@ export const registerWebinarHandlers = (context: ConnectionContext): void => {
     return webinarConfig.scheduledWebinarId ? saveCode(room, inviteCodeHash) : null;
   };
 
+  const saveMode = async (room: Room, isOn: boolean): Promise<string | null> => {
+    const scheduledWebinarId = state.webinarConfigs.get(room.channelId)?.scheduledWebinarId;
+    if (!scheduledWebinarId) return null;
+    const notify = notifyRoomConfig(state, () => io);
+    const saved = await saveLiveWebinarMode(state, scheduledWebinarId, isOn, notify).catch((error: unknown) => {
+      Logger.error(`[Webinar] Could not save the mode of ${scheduledWebinarId}`, error);
+      return null;
+    });
+    return saved?.ok ? null : saved?.message ?? STORE_UNAVAILABLE_MESSAGE;
+  };
+
+  const turnOff = (room: Room, turnedOffBy: string): void => {
+    const config = getOrCreateWebinarRoomConfig(state.webinarConfigs, room.channelId);
+    const changed = updateWebinarRoomConfig(config, { enabled: false });
+    putOutAudienceOfStoppedWebinar(io, state, room, turnedOffBy);
+    if (!changed) return;
+    emitWebinarConfigChanged(io, state, room);
+    emitWebinarAttendeeCountChanged(io, state, room);
+  };
+
   socket.on(
     "webinar:getConfig",
     (
@@ -183,6 +204,19 @@ export const registerWebinarHandlers = (context: ConnectionContext): void => {
           webinarLinks: state.webinarLinks,
           channelId: room.channelId,
         });
+        if (disablingWebinar) turnOff(room, context.currentClient!.id);
+        if (typeof update.enabled === "boolean") {
+          const error = await saveMode(room, update.enabled);
+          if (error) {
+            respond(callback, { error });
+            return;
+          }
+          const after = stillAdminOf(context, room);
+          if ("error" in after) {
+            respond(callback, after);
+            return;
+          }
+        }
         if (update.inviteCode !== undefined) {
           if (requestedLinkSlug) {
             releaseLinkSlug = holdWebinarLinkSlug({
