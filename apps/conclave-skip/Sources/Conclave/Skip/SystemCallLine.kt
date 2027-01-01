@@ -9,6 +9,7 @@ import androidx.core.telecom.CallControlResult
 import androidx.core.telecom.CallControlScope
 import androidx.core.telecom.CallEndpointCompat
 import androidx.core.telecom.CallsManager
+import androidx.webkit.WebViewCompat
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
@@ -64,6 +65,16 @@ internal interface SystemCallLine {
     suspend fun open(title: String, startsOnEarpiece: Boolean, events: SystemCallEvents, opened: (SystemCallControls) -> Unit)
 }
 
+internal object WebPageSound {
+    private const val FIRST_VERSION_THAT_WAITS_FOR_FOCUS = 150
+
+    fun playsDuringCalls(webViewVersion: String?): Boolean {
+        if (webViewVersion == null) return true
+        val major = webViewVersion.substringBefore('.').toIntOrNull() ?: return false
+        return major >= FIRST_VERSION_THAT_WAITS_FOR_FOCUS
+    }
+}
+
 internal class CoreTelecomLine(private val context: Context) : SystemCallLine {
     private val calls: CallsManager by lazy {
         CallsManager(context).apply { registerAppWithTelecom(CallsManager.CAPABILITY_SUPPORTS_VIDEO_CALLING) }
@@ -75,6 +86,7 @@ internal class CoreTelecomLine(private val context: Context) : SystemCallLine {
         events: SystemCallEvents,
         opened: (SystemCallControls) -> Unit,
     ) {
+        check(WebPageSound.playsDuringCalls(WebViewCompat.getCurrentWebViewPackage(context)?.versionName)) { "This WebView stops page sound during a call" }
         calls.addCall(
             callAttributes = CallAttributesCompat(
                 displayName = title,

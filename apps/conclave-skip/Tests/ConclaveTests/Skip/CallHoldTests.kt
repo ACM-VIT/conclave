@@ -3,6 +3,7 @@ package conclave.module
 import android.os.Looper
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -11,6 +12,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.webrtc.VideoTrack
 
 @RunWith(RobolectricTestRunner::class)
 @Config(manifest = Config.NONE, sdk = [33])
@@ -68,5 +70,32 @@ class CallHoldTests {
         shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1))
 
         assertTrue(call.state.isMuted)
+    }
+
+    @Test
+    fun theOwnTileHasNoPictureOnHold() {
+        val client = call.webRTCClient
+        val camera = WebRTCClient::class.java.getDeclaredField("localVideoTrackWrapper").apply { isAccessible = true }
+        val track = object : VideoTrack(1L) {
+            override fun id(): String = "own-camera"
+            override fun enabled(): Boolean = true
+        }
+        camera.set(client, VideoTrackWrapper(id = "own", userId = "me", isLocal = true, track = track))
+        try {
+            assertEquals("own-camera", client.localVideoStageKey())
+            client.fenceLocalVideoForHold()
+            assertEquals("", client.localVideoStageKey())
+        } finally {
+            camera.set(client, null)
+        }
+    }
+
+    @Test
+    fun onlyAWebViewThatWaitsForTheSoundKeepsAVideoGoing() {
+        assertTrue(WebPageSound.playsDuringCalls("150.0.7871.20"))
+        assertTrue(WebPageSound.playsDuringCalls("161.0.1.2"))
+        assertTrue(WebPageSound.playsDuringCalls(null))
+        assertFalse(WebPageSound.playsDuringCalls("134.0.6998.135"))
+        assertFalse(WebPageSound.playsDuringCalls("custom"))
     }
 }

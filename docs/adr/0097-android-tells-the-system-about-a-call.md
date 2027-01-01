@@ -46,7 +46,7 @@ Everything runs on the call audio thread, so `CallAudioRouter` reads the state w
 
 - The manifest gains `MANAGE_OWN_CALLS`, a normal permission without a prompt.
 - The system decides the first route and what happens when a headset comes or goes. Bluetooth works without the Bluetooth permission.
-- While the system has the call, other audio focus requests are refused or delayed. WebView plays on with a delayed answer since version 150. An older one can pause the video of Watch together.
+- While the system has the call, other audio focus requests are refused or delayed. WebView plays on with a delayed answer since version 150. An older one could pause the video of Watch together for everyone, so a phone with an older WebView does not register its calls and keeps the audio code it had.
 - The library offers no way to show the app's own mute on a watch. A mute from a watch is taken over, and only the watch or the person undoes it.
 - A call in another app that does not use Telecom no longer pauses Conclave, because that app cannot get the focus.
 

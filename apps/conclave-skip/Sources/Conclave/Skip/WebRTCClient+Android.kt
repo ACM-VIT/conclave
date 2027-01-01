@@ -5463,7 +5463,8 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
     internal fun getLocalVideoTrack(): Any? = localVideoTrackWrapper
 
     /** Keys the self tile on the committed renderable, which an off-main camera start installs only after its produce. */
-    internal fun localVideoStageKey(): String = localVideoTrackWrapper?.rtcVideoTrack?.id() ?: ""
+    internal fun localVideoStageKey(): String =
+        localVideoTrackWrapper?.takeIf { it.isEnabled }?.rtcVideoTrack?.id() ?: ""
 
     internal fun remoteVideoTrack(forUserId: String): VideoTrackWrapper? {
         val normalized = forUserId.trim()

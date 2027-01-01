@@ -10121,6 +10121,7 @@ final class MeetingViewModel {
         #if os(iOS) || SKIP
         if suspended { webRTCClient.fenceLocalVideoForHold() }
         #endif
+        requestStageRefresh()
         cameraHoldRevision += 1
         let revision = cameraHoldRevision
         let generation = cameraHoldGeneration
