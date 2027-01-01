@@ -139,10 +139,15 @@ struct StageLayoutSnapshot: Equatable {
     }
 }
 
+enum StageAlonePhase: String, Equatable {
+    case company, nobodyYet, everyoneLeft
+}
+
 struct StageAloneSnapshot: Equatable {
     let slotId: String
     let roomLabel: String
     let seed: String
+    let phase: StageAlonePhase
 }
 
 struct StageCapsuleModel: Equatable {

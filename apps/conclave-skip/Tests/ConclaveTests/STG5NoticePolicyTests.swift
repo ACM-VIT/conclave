@@ -55,12 +55,12 @@ struct STG5NoticePolicyTests {
                                            connectionQuality: .emergency, cameraPermissionRevoked: true,
                                            microphonePermissionRevoked: true, showsNotificationsPrime: true)
         let android = MeetingNoticePolicy.bannerCandidates(first, hostNotice: notice, currentPanel: "",
-                                                           platform: NoticePlatform.android)
+                                                           platform: NoticePlatform.android, invitePhase: .nobodyYet)
         #expect(android.map(\.kind) == [NoticeKind.captivePortal, NoticeKind.reconnecting, NoticeKind.serverRestart,
                                          NoticeKind.recapPosting, NoticeKind.onHold, NoticeKind.knock,
                                          NoticeKind.sharing, NoticeKind.shareRestoreFailed, NoticeKind.hostNotice,
                                          NoticeKind.catchUp, NoticeKind.audioOnly, NoticeKind.permission, NoticeKind.permission,
-                                         NoticeKind.notificationsOff])
+                                         NoticeKind.invite, NoticeKind.notificationsOff])
         let second = StageNoticeInputs.make(callSession: 1, isHost: true, localUserId: "you", isOffline: true, isAudioPaused: true,
                                             shareIssue: MeetingNoticePolicy.shareIssueNotSending, shareIssueSerial: 2,
                                             connectionQuality: .emergency)
@@ -73,7 +73,7 @@ struct STG5NoticePolicyTests {
             priorities.insert(candidate.priority)
             #expect(candidate.lane == .banner && candidate.expiresAtMillis == 0)
         }
-        #expect(priorities == Set(1...16))
+        #expect(priorities == Set(1...17))
         for list in [android, ios] {
             #expect(list.map(\.priority) == list.map(\.priority).sorted())
         }
@@ -82,7 +82,7 @@ struct STG5NoticePolicyTests {
                                                           platform: NoticePlatform.ios)
         #expect(iosAll.first?.kind == NoticeKind.offline)
         #expect(!iosAll.map(\.kind).contains(NoticeKind.captivePortal) && !iosAll.map(\.kind).contains(NoticeKind.notificationsOff))
-        #expect(NoticeKind.bannerKinds.count == 18)
+        #expect(NoticeKind.bannerKinds.count == 19)
     }
 
     @Test func closingOrDecliningTheNotificationsPromptBothRememberTheChoice() {

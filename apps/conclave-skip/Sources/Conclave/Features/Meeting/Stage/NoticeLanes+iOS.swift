@@ -109,9 +109,14 @@ struct NoticeBannerView: View {
                                            identifier: "stage.banner." + notice.kind + "." + action.id, style: style,
                                            isEnabled: action.isEnabled,
                                            disabledHint: action.id == NoticeAction.retryRecovery ? ConclaveStrings.text("Retrying now") : "",
+                                           invite: action.id == NoticeAction.shareInvite ? inviteLink : nil,
                                            action: { perform(action.id, notice: notice) }))
         }
         return result
+    }
+
+    private var inviteLink: MeetingInviteLink? {
+        URL(string: stage.layout.meetingLink).map { MeetingInviteLink(url: $0, roomLabel: stage.capsule.title) }
     }
 
     private func perform(_ actionId: String, notice: MeetingNotice) {
@@ -223,6 +228,8 @@ enum NoticeCopy {
         case NoticeKind.voiceAssistant:
             return ConclaveStrings.format("The voice assistant is on. What you say, your name, the chat and live notes are sent to %@.",
                                           AIProviderPolicy.openAI)
+        case NoticeKind.invite:
+            return StageAloneText.status(StageAlonePhase(rawValue: notice.detail) ?? .nobodyYet)
         case NoticeKind.catchUp:
             return ConclaveStrings.format("Catch Up Minutes %lld", notice.count)
         case NoticeKind.audioOnly:
@@ -256,6 +263,7 @@ enum NoticeCopy {
         case NoticeAction.endNow: return ConclaveStrings.text("End Now")
         case NoticeAction.vote: return ConclaveStrings.text("Vote")
         case NoticeAction.acknowledge: return ConclaveStrings.text("OK")
+        case NoticeAction.shareInvite: return ConclaveStrings.text("Share Invite")
         case NoticeAction.leave: return ConclaveStrings.text("Leave")
         case NoticeAction.expand: return expanded ? ConclaveStrings.text("Less") : ConclaveStrings.text("More")
         default: return ""

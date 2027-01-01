@@ -118,6 +118,7 @@ final class StagePresenter {
     @ObservationIgnored private var announcedEntrySession = -1
     @ObservationIgnored private var lastGameActive = false
     @ObservationIgnored private var lastLiveNotes = LiveNotesState.off
+    @ObservationIgnored private var hadCompany = false
     @ObservationIgnored private var noticeExpiryTask: Task<Void, Never>? = nil
     @ObservationIgnored private var noticeExpiryDeadline = 0.0
 
@@ -460,6 +461,7 @@ final class StagePresenter {
         visibility = StageVisibilityReport.none
         hasVisibilityReport = false
         remoteOrder = []
+        hadCompany = false
         featuredUserId = ""
         currentSpeakerId = ""
         speakerSinceMillis = 0.0
@@ -614,8 +616,15 @@ final class StagePresenter {
             layout = candidate.withRevision(layout.revision + 1)
         }
         if kind != nextKind { kind = nextKind }
-        let nextAlone = StageAlonePolicy.snapshot(inputs, kind: nextKind)
+        if !remoteOrder.isEmpty { hadCompany = true }
+        let alonePhase = StageAlonePolicy.phase(inputs, kind: nextKind, hadCompany: hadCompany)
+        let nextAlone = StageAlonePolicy.snapshot(inputs, phase: alonePhase)
         if nextAlone != alone { alone = nextAlone }
+        let invitePhase = nextAlone == nil && !inputs.meetingLink.isEmpty ? alonePhase : StageAlonePhase.company
+        if invitePhase != notices.invitePhase {
+            notices.setInvitePhase(invitePhase, nowMillis: now())
+            publishNotices()
+        }
         pip.apply(inputs: inputs, layout: layout)
 
         for participant in present {

@@ -2459,6 +2459,9 @@
     "Everyone Can Control" : {
       "extractionState" : "manual"
     },
+    "Everyone else left" : {
+      "extractionState" : "manual"
+    },
     "Everyone except hosts is muted. People can unmute again unless unmuting is turned off." : {
       "extractionState" : "manual"
     },
@@ -3864,6 +3867,9 @@
       "extractionState" : "manual"
     },
     "No one else can join" : {
+      "extractionState" : "manual"
+    },
+    "No one else is here yet" : {
       "extractionState" : "manual"
     },
     "No one is here yet" : {
@@ -6197,9 +6203,6 @@
       "extractionState" : "manual"
     },
     "Waiting" : {
-      "extractionState" : "manual"
-    },
-    "Waiting for others" : {
       "extractionState" : "manual"
     },
     "Waiting for players" : {

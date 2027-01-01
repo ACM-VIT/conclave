@@ -75,16 +75,6 @@ class S1StageAloneBridgeTests {
         assertEquals(72.0, StageAlonePolicy.avatarDiameter, 0.0)
     }
 
-    @Test fun theSnapshotCarriesNoShareCopyOrLinkField() {
-        val names = StageAloneSnapshot::class.java.declaredFields
-            .filter { !java.lang.reflect.Modifier.isStatic(it.modifiers) }
-            .map { it.name.lowercase() }
-        assertTrue(names.toString(), names.containsAll(listOf("slotid", "roomlabel", "seed")))
-        for (word in listOf("link", "share", "copy", "invite", "action", "url")) {
-            assertFalse(word, names.any { it.contains(word) })
-        }
-    }
-
     @Test fun theToastLaneClearsTileNameTagsAboveTheBar() {
         val grid = presenter(StageFixtureScript.base(count = 4))
         var lowest = 0.0
@@ -153,8 +143,8 @@ class S1StageAloneBridgeTests {
         assertEquals(1, StageAlonePolicy.titleLineLimit(landscape, titleLine = 56.0, statusLine = 40.0))
 
         val bare = stageViewportFrom(width = 891.0, height = 411.0, top = 24.0, bottom = 24.0, leading = 0.0, trailing = 0.0)
-        assertFalse(StageAlonePolicy.usesCompactLayout(bare, titleLine = 28.0, statusLine = 20.0))
-        assertEquals(1, StageAlonePolicy.titleLineLimit(bare, titleLine = 28.0, statusLine = 20.0))
+        assertTrue(StageAlonePolicy.usesCompactLayout(bare, titleLine = 28.0, statusLine = 20.0))
+        assertEquals(2, StageAlonePolicy.titleLineLimit(bare, titleLine = 28.0, statusLine = 20.0))
         val portrait = stageViewportFrom(width = 360.0, height = 800.0, top = 80.0, bottom = 48.0, leading = 0.0, trailing = 0.0)
         assertFalse(StageAlonePolicy.usesCompactLayout(portrait, titleLine = 56.0, statusLine = 40.0))
         assertEquals(2, StageAlonePolicy.titleLineLimit(portrait, titleLine = 56.0, statusLine = 40.0))

@@ -1,5 +1,6 @@
 package conclave.module
 
+import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
@@ -34,31 +36,58 @@ internal fun StageAloneIdentity(alone: StageAloneSnapshot, viewport: StageViewpo
                 end = (viewport.insetTrailing + StageAlonePolicy.edgeInset).dp,
                 bottom = StageAlonePolicy.bottomPadding(viewport).dp,
             )
-            .semantics(mergeDescendants = true) { }
             .testTag("stage.alone")
         if (compact) {
             Row(placement, horizontalArrangement = Arrangement.spacedBy(StageAlonePolicy.avatarSpacing.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 ConclaveAvatar(identity, StageAlonePolicy.compactAvatarDiameter.dp)
-                StageAloneLabels(alone.roomLabel, titleLines)
+                StageAloneLabels(alone, titleLines, Modifier.weight(1f, fill = false))
+                StageAloneActions()
             }
         } else {
             Column(placement, verticalArrangement = Arrangement.spacedBy(StageAlonePolicy.avatarSpacing.dp)) {
                 ConclaveAvatar(identity, StageAlonePolicy.avatarDiameter.dp)
-                StageAloneLabels(alone.roomLabel, titleLines)
+                StageAloneLabels(alone, titleLines)
+                StageAloneActions()
             }
         }
     }
 }
 
 @Composable
-private fun StageAloneLabels(roomLabel: String, titleLines: Int) {
+internal fun stageAloneStatus(phase: StageAlonePhase): String =
+    if (phase == StageAlonePhase.everyoneLeft) conclaveString("stg_alone_everyone_left") else conclaveString("stg_alone_nobody_yet")
+
+@Composable
+private fun StageAloneActions() {
+    val controls = LocalCallControls.current ?: return
+    val more = controls.more
+    if (more.meetingLink.isEmpty()) return
+    val context = LocalContext.current
+    val haptics = rememberConclaveHaptics()
+    val clipLabel = conclaveString("pm_clip_label")
+    val largeText = PanelPresentationPolicy.androidIsAccessibilitySize(fontScale = LocalDensity.current.fontScale.toDouble())
+    Row(horizontalArrangement = Arrangement.spacedBy(DesignTokens.space8.dp)) {
+        if (!largeText) {
+            ConclaveButton(conclaveString("ctl_copy_link"), ConclaveButtonRole.Tonal, "stage.alone.copyLink",
+                enabled = more.item(MoreItemID.copyLink)?.isEnabled == true, maxLines = 1, onClick = {
+                    meetingDetailsCopy(context, more.meetingLink, clipLabel)
+                    val postsToast = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
+                    if (controls.copyLink(postsToast = postsToast) == ControlTapResult.dispatched) haptics.gesture(FeedbackKind.linkCopied)
+                })
+        }
+        ConclaveButton(conclaveString("ctl_invite"), ConclaveButtonRole.Tonal, "stage.alone.invite",
+            maxLines = 1, onClick = { NativeMeetingShare.shareMeetingLink(link = more.meetingLink, roomId = more.roomLabel) })
+    }
+}
+
+@Composable
+private fun StageAloneLabels(alone: StageAloneSnapshot, titleLines: Int, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
-    val status = conclaveString("stg_waiting_for_others")
-    Column(verticalArrangement = Arrangement.spacedBy(StageAlonePolicy.lineSpacing.dp)) {
-        ConclaveText(roomLabel, line = "stage.alone.title", style = MaterialTheme.typography.titleLarge,
+    Column(modifier.semantics(mergeDescendants = true) { }, verticalArrangement = Arrangement.spacedBy(StageAlonePolicy.lineSpacing.dp)) {
+        ConclaveText(alone.roomLabel, line = "stage.alone.title", style = MaterialTheme.typography.titleLarge,
             color = scheme.onSurface, maxLines = titleLines, overflow = TextOverflow.Ellipsis)
-        ConclaveText(status, line = "stage.alone.status", style = MaterialTheme.typography.bodyMedium,
+        ConclaveText(stageAloneStatus(alone.phase), line = "stage.alone.status", style = MaterialTheme.typography.bodyMedium,
             color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

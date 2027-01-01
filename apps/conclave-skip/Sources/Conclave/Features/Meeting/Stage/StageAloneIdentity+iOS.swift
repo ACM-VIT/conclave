@@ -2,6 +2,12 @@
 import SwiftUI
 import UIKit
 
+enum StageAloneText {
+    static func status(_ phase: StageAlonePhase) -> String {
+        phase == .everyoneLeft ? ConclaveStrings.text("Everyone else left") : ConclaveStrings.text("No one else is here yet")
+    }
+}
+
 struct StageAloneIdentity: View {
     let alone: StageAloneSnapshot
     let viewport: StageViewport
@@ -15,7 +21,7 @@ struct StageAloneIdentity: View {
         } else {
             StageAloneComposition(alone: alone, viewport: viewport)
                 .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-                .accessibilityElement(children: .combine)
+                .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("stage.alone")
         }
     }
@@ -24,6 +30,7 @@ struct StageAloneIdentity: View {
 private struct StageAloneComposition: View {
     let alone: StageAloneSnapshot
     let viewport: StageViewport
+    @Environment(CallControlsPresenter.self) private var controls: CallControlsPresenter?
     @ScaledMetric(relativeTo: .title2) private var titleLine = StageAlonePolicy.titleLineHeight
     @ScaledMetric(relativeTo: .subheadline) private var statusLine = StageAlonePolicy.statusLineHeight
 
@@ -36,19 +43,24 @@ private struct StageAloneComposition: View {
         layout {
             ConclaveAvatar(identity: ConclaveAvatarIdentity.fromSeed(alone.seed), size: .lobby,
                            diameter: CGFloat(compact ? StageAlonePolicy.compactAvatarDiameter : StageAlonePolicy.avatarDiameter))
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: CGFloat(StageAlonePolicy.lineSpacing)) {
                 Text(verbatim: alone.roomLabel)
                     .font(.title2.weight(.semibold))
                     .foregroundStyle(HostingTheme.token(DesignTokens.iosInCallText))
                     .lineLimit(titleLines)
                     .truncationMode(.middle)
-                Text(ConclaveStrings.text("Waiting for others"))
+                Text(StageAloneText.status(alone.phase))
                     .font(.subheadline)
                     .foregroundStyle(HostingTheme.inCallTextSecondary)
                     .lineLimit(1)
             }
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
+            .accessibilityElement(children: .combine)
+            if let controls {
+                StageAloneInviteActions(controls: controls)
+            }
         }
         .padding(.top, CGFloat(StageAlonePolicy.topPadding(viewport)))
         .padding(.leading, CGFloat(viewport.insetLeading + StageAlonePolicy.edgeInset))
@@ -74,7 +86,7 @@ private struct StageAloneCenteredComposition: View {
                     .foregroundStyle(HostingTheme.token(DesignTokens.iosInCallText))
                     .lineLimit(2)
                     .truncationMode(.middle)
-                Text(ConclaveStrings.text("Waiting for others"))
+                Text(StageAloneText.status(alone.phase))
                     .font(.body)
                     .foregroundStyle(HostingTheme.inCallTextSecondary)
                     .lineLimit(1)
@@ -107,25 +119,13 @@ private struct StageAloneInviteActions: View {
         let link = more.meetingLink
         let canCopy = more.item(MoreItemID.copyLink)?.isEnabled ?? false
         if !link.isEmpty, let url = URL(string: link) {
-            HStack(spacing: 12) {
-                Button {
-                    copy(link)
-                } label: {
-                    Label(showsCopied ? ConclaveStrings.text("Copied") : ConclaveStrings.text("Copy Link"),
-                          systemImage: showsCopied ? ConclaveSymbols.checkmark : ConclaveSymbols.docOnDoc)
-                        .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+            let invite = MeetingInviteLink(url: url, roomLabel: more.roomLabel)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    copyButton(link, canCopy: canCopy)
+                    inviteButton(invite)
                 }
-                .buttonStyle(StageAloneActionStyle(isEnabled: canCopy))
-                .disabled(!canCopy)
-                .accessibilityIdentifier("stage.alone.copyLink")
-                ShareLink(item: url, subject: Text(ConclaveStrings.text("Join My Conclave Meeting")),
-                          message: Text(ConclaveStrings.text("Join me in this Conclave meeting.")),
-                          preview: SharePreview(Text(more.roomLabel))) {
-                    Label(ConclaveStrings.text("Invite"), systemImage: ConclaveSymbols.squareAndArrowUp)
-                }
-                .buttonStyle(StageAloneActionStyle(isEnabled: true))
-                .accessibilityLabel(ConclaveStrings.text("Share Invite"))
-                .accessibilityIdentifier("stage.alone.invite")
+                inviteButton(invite)
             }
             .conclaveGestureFeedback(.linkCopied, trigger: copies)
             .task(id: copies) {
@@ -135,6 +135,35 @@ private struct StageAloneInviteActions: View {
                 showsCopied = false
             }
         }
+    }
+
+    private func copyButton(_ link: String, canCopy: Bool) -> some View {
+        Button {
+            copy(link)
+        } label: {
+            ZStack {
+                Label(ConclaveStrings.text("Copy Link"), systemImage: ConclaveSymbols.docOnDoc)
+                    .opacity(showsCopied ? 0 : 1)
+                    .accessibilityHidden(showsCopied)
+                Label(ConclaveStrings.text("Copied"), systemImage: ConclaveSymbols.checkmark)
+                    .opacity(showsCopied ? 1 : 0)
+                    .accessibilityHidden(!showsCopied)
+            }
+            .lineLimit(1)
+        }
+        .buttonStyle(StageAloneActionStyle(isEnabled: canCopy))
+        .disabled(!canCopy)
+        .accessibilityIdentifier("stage.alone.copyLink")
+    }
+
+    private func inviteButton(_ invite: MeetingInviteLink) -> some View {
+        MeetingInviteShareLink(invite: invite) {
+            Label(ConclaveStrings.text("Invite"), systemImage: ConclaveSymbols.squareAndArrowUp)
+                .lineLimit(1)
+        }
+        .buttonStyle(StageAloneActionStyle(isEnabled: true))
+        .accessibilityLabel(ConclaveStrings.text("Share Invite"))
+        .accessibilityIdentifier("stage.alone.invite")
     }
 
     private func copy(_ link: String) {

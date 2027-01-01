@@ -376,6 +376,7 @@ enum StageAlonePolicy {
     static let toastClearance = 52.0
     static let titleLineHeight = 28.0
     static let statusLineHeight = 20.0
+    static let actionHeight = 48.0
     static let maxTitleLines = 2
     static let centeredAvatarDiameter = 96.0
     static let centeredMinWidth = 600.0
@@ -402,7 +403,8 @@ enum StageAlonePolicy {
 
     static func compositionHeight(compact: Bool, titleLines: Int, titleLine: Double, statusLine: Double) -> Double {
         let text = titleLine * Double(titleLines) + lineSpacing + statusLine
-        return compact ? max(compactAvatarDiameter, text) : avatarDiameter + avatarSpacing + text
+        let actions = max(actionHeight, titleLine)
+        return compact ? max(actions, text) : avatarDiameter + avatarSpacing + text + avatarSpacing + actions
     }
 
     static func usesCompactLayout(_ viewport: StageViewport, titleLine: Double, statusLine: Double) -> Bool {
@@ -415,12 +417,17 @@ enum StageAlonePolicy {
         return full <= bandHeight(viewport) ? maxTitleLines : 1
     }
 
-    static func snapshot(_ inputs: StageInputs, kind: StageKind) -> StageAloneSnapshot? {
-        if kind != StageKind.solo || !inputs.isAloneConfirmed || inputs.isWebinarAttendee { return nil }
+    static func phase(_ inputs: StageInputs, kind: StageKind, hadCompany: Bool) -> StageAlonePhase {
+        if kind != StageKind.solo || !inputs.isAloneConfirmed || inputs.isWebinarAttendee { return StageAlonePhase.company }
+        return hadCompany ? StageAlonePhase.everyoneLeft : StageAlonePhase.nobodyYet
+    }
+
+    static func snapshot(_ inputs: StageInputs, phase: StageAlonePhase) -> StageAloneSnapshot? {
+        if phase == StageAlonePhase.company { return nil }
         if inputs.roomLabel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return nil }
         guard let local = inputs.participant(inputs.localUserId) else { return nil }
         if !local.isCameraOff { return nil }
         return StageAloneSnapshot(slotId: StageSlot.participantId(inputs.localUserId), roomLabel: inputs.roomLabel,
-                                  seed: inputs.roomLabel)
+                                  seed: inputs.roomLabel, phase: phase)
     }
 }
