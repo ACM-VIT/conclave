@@ -39,6 +39,14 @@ struct StagePoliciesTests {
         stage.layout.slots.filter { $0.id.hasPrefix("p:") }
     }
 
+    @Test func aPanelBesideTheStageLeavesThePersonInTheMiddleOfWhatIsLeft() throws {
+        let beside = StageViewportPolicy.iOS(contentWidth: 850, contentHeight: 788,
+                                             safeArea: StageChromeInsets(top: 24, bottom: 20, leading: 0, trailing: 360),
+                                             regularWidth: true, compactHeight: false, topReserve: 56, barReserve: 64, trailingReserve: 64)
+        let frame = try #require(presenter(StageFixtureScript.base(count: 1), viewport: beside).currentFrames().first)
+        #expect(beside.width == 850 && frame.x + frame.width / 2 == 425)
+    }
+
     @Test func capsMatchTheWorkedSizes() {
         #expect(StageLayoutPolicy.gridCap(viewport: Self.iphoneSE, viewMaxTiles: 16) == 6)
         #expect(StageLayoutPolicy.gridCap(viewport: Self.iphone17e, viewMaxTiles: 16) == 8)
