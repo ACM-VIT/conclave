@@ -13,6 +13,7 @@ let root: Root;
 let eventTypes: SchedulingEventType[];
 let bookings: Array<ReturnType<typeof booking>>;
 let failure: string | null;
+let held: Promise<void> | null;
 let clock: number;
 
 const draft = (id: string, title: string, slug: string): SchedulingEventType => ({
@@ -100,6 +101,21 @@ const button = (name: string): HTMLButtonElement => {
   return found;
 };
 const press = (name: string) => act(async () => button(name).click());
+const escape = () =>
+  act(async () => {
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
+  });
+const hold = () => {
+  let release = () => {};
+  held = new Promise((resolve) => {
+    release = resolve;
+  });
+  return () =>
+    act(async () => {
+      held = null;
+      release();
+    });
+};
 const field = (label: string): HTMLInputElement => {
   const input = [...container.querySelectorAll("label")]
     .find((el) => el.querySelector("span")?.textContent === label)
@@ -137,9 +153,11 @@ beforeEach(async () => {
   window.localStorage.clear();
   clock = 1_000;
   failure = null;
+  held = null;
   eventTypes = [];
   bookings = [];
   vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+    await held;
     const [status, body] = answer(path, init);
     return new Response(JSON.stringify(body), { status });
   });
@@ -279,6 +297,25 @@ describe("cancelling a booking", () => {
     await close();
     await open();
     expect(upcoming()).toEqual(["Omar"]);
+  });
+
+  it("keeps the question open until the answer is in", async () => {
+    bookings = [booking("Mateo", "scheduled", 5_000)];
+    await close();
+    await open();
+    await press("Cancel");
+    failure = "Could not reach the server.";
+    const release = hold();
+    await press("Cancel booking");
+    await escape();
+    await press("Keep");
+    await press("Close");
+    await release();
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(failure);
+
+    await escape();
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+    expect(upcoming()).toEqual(["Mateo"]);
   });
 });
 

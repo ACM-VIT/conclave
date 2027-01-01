@@ -28,14 +28,22 @@ export default function ConfirmDialog({
   onClose,
   onAccept,
 }: ConfirmDialogProps) {
+  const close = () => {
+    if (!working) onClose();
+  };
   return (
     <MeetingDialog
       title={title}
       description={error ? <p role="alert" className="text-[#fca5a5]">{error}</p> : description}
-      onClose={onClose}
+      onClose={close}
       footer={
         <>
-          <button type="button" onClick={onClose} className={dialogSecondaryButtonClass}>
+          <button
+            type="button"
+            onClick={close}
+            disabled={working}
+            className={`${dialogSecondaryButtonClass} disabled:cursor-not-allowed disabled:opacity-50`}
+          >
             {decline}
           </button>
           <button
