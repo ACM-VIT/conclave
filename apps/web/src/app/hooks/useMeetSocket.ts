@@ -1104,6 +1104,7 @@ interface UseMeetSocketOptions {
     options?: RequestMediaPermissionsOptions,
   ) => Promise<MediaStream | null>;
   requestAudioProducerRecovery: () => void;
+  applyMicrophoneChoice: (producer: Producer, publishedPaused: boolean) => void;
   requestCameraProducerRecovery: () => void;
   runCameraTrackOperation?: <T>(operation: () => Promise<T>) => Promise<T>;
   prepareAudioPublishTrack?: (
@@ -1218,6 +1219,7 @@ export function useMeetSocket({
   updateVideoQualityRef,
   requestMediaPermissions,
   requestAudioProducerRecovery,
+  applyMicrophoneChoice,
   requestCameraProducerRecovery,
   runCameraTrackOperation = runDirectly,
   prepareAudioPublishTrack,
@@ -4671,22 +4673,10 @@ export function useMeetSocket({
               },
             });
 
-            const pausedNow = pauseAudioNow();
-            setNoiseCancellationTrackEnabled(audioTrack, !pausedNow);
-            if (pausedNow) {
-              audioProducer.pause();
-            }
-            if (pausedNow !== startPaused) {
-              socketRef.current?.emit(
-                "toggleMute",
-                { producerId: audioProducer.id, paused: pausedNow },
-                () => {},
-              );
-            }
-
             if (generation !== captureGeneration()) {
               discardJoinProducer(audioProducer);
             } else if (installProducer(audioProducerRef, null, audioProducer, discardJoinProducer)) {
+              applyMicrophoneChoice(audioProducer, startPaused);
               const audioProducerId = audioProducer.id;
               audioProducer.on("transportclose", () => {
                 if (audioProducerRef.current?.id === audioProducerId) {
@@ -4939,6 +4929,7 @@ export function useMeetSocket({
       refs.processedVideoTrackRef,
       resolveMediaPublishIntent,
       requestAudioProducerRecovery,
+      applyMicrophoneChoice,
       requestCameraProducerRecovery,
       reportCurrentWebcamCodecFailure,
       runCameraTrackOperation,

@@ -46,7 +46,7 @@ import { createCameraSession, type CameraCaptureHolder, type CameraSession } fro
 import { captureOrDefault } from "../lib/picked-device";
 import { installProducer } from "../lib/producer-slot";
 import type { DeviceIntentStore } from "../lib/device-intent";
-import { deviceClaims } from "../lib/device-claim";
+import { deviceClaims, type DeviceClaim } from "../lib/device-claim";
 import {
   clearMediaDeviceError,
   createMediaDeviceError,
@@ -1220,11 +1220,14 @@ export function useMeetMedia({
     [audioProducerRef, intentionalLocalProducerCloseIdsRef, socketRef],
   );
 
+  const microphoneSendRef = useRef<DeviceClaim | null>(null);
   const sendMicrophoneChoice = useCallback(
     async (producer: Producer) => {
       const claim = claimDevice("audio");
+      microphoneSendRef.current = claim;
       const paused = !microphoneChosen();
       const isCurrent = () =>
+        microphoneSendRef.current === claim &&
         claimIsCurrent(claim) &&
         !producer.closed &&
         audioProducerRef.current?.id === producer.id;
@@ -1253,6 +1256,19 @@ export function useMeetMedia({
       requestAudioProducerRecovery,
       socketRef,
     ],
+  );
+
+  const applyMicrophoneChoice = useCallback(
+    (producer: Producer, publishedPaused: boolean) => {
+      const paused = !microphoneChosen();
+      if (producer.track) setNoiseCancellationTrackEnabled(producer.track, !paused);
+      try {
+        if (paused) producer.pause();
+        else producer.resume();
+      } catch {}
+      if (paused !== publishedPaused) void sendMicrophoneChoice(producer);
+    },
+    [microphoneChosen, sendMicrophoneChoice],
   );
 
   const getPublishNetworkProfile =
@@ -4035,12 +4051,6 @@ export function useMeetMedia({
         }
 
         if (microphoneUnmuteDisabledRef.current) setIsMuted(true);
-        const pausedNow = !microphoneChosen();
-        setNoiseCancellationTrackEnabled(audioTrack, !pausedNow);
-        try {
-          if (pausedNow) audioProducer.pause();
-          else if (shouldStartPaused) audioProducer.resume();
-        } catch {}
 
         if (
           !installProducer(
@@ -4053,7 +4063,7 @@ export function useMeetMedia({
           removeCreatedTrackFromLocalStream();
           return;
         }
-        if (pausedNow !== shouldStartPaused) void sendMicrophoneChoice(audioProducer);
+        applyMicrophoneChoice(audioProducer, shouldStartPaused);
         createdTrack = null;
         setMediaError((current) => clearMediaDeviceError(current, "microphone"));
         audioProducer.on("transportclose", () => {
@@ -4125,7 +4135,7 @@ export function useMeetMedia({
     claimDevice,
     claimIsCurrent,
     settleClaim,
-    sendMicrophoneChoice,
+    applyMicrophoneChoice,
   ]);
 
   useEffect(() => {
@@ -6599,6 +6609,7 @@ export function useMeetMedia({
     runCameraTrackOperation,
     replaceWebcamProducerTopology,
     requestAudioProducerRecovery,
+    applyMicrophoneChoice,
     requestCameraProducerRecovery,
     prepareAudioPublishTrack,
     toggleMute,
