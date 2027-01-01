@@ -265,5 +265,23 @@ struct CallRecoveryTests {
         #expect(rig.tries == CallRecovery.refusalLimit)
         await rig.finish()
     }
+
+    @Test func aMicrophoneThatCouldNotStartBecauseTheLineFellStaysOn() async {
+        let rig = Rig()
+        #expect(await rig.join(micOn: true))
+        rig.call.calls.hold("startProducingAudio")
+        #expect(await rig.lose(.open))
+        #expect(await settle { rig.call.calls.isHolding("startProducingAudio") })
+        rig.viewModel.socketManager.isConnected = false
+        rig.call.calls.fail("startProducingAudio", with: SocketLineAway())
+        #expect(await settle { rig.call.calls.outstandingCount == 0 })
+        #expect(await rig.reaches(.joined))
+        #expect(!rig.viewModel.state.isMuted)
+        await rig.finish()
+    }
+}
+
+private struct SocketLineAway: LocalizedError {
+    var errorDescription: String? { "Socket is not connected" }
 }
 #endif

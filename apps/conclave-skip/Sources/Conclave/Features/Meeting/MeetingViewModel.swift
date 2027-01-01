@@ -7733,12 +7733,18 @@ final class MeetingViewModel {
         } catch {
             guard isCurrentJoinAttempt(joinAttemptId) else { return }
             debugLog("[Meeting] Failed to start audio: \(error)")
-            if !state.isMuted {
+            if !state.isMuted && !isLineAway(error) {
                 state.isMuted = true
                 syncCallPresenceState()
                 reportMediaFailure(error, kind: .microphone)
             }
         }
+    }
+
+    private func isLineAway(_ error: Error) -> Bool {
+        guard !socketManager.isConnected else { return false }
+        let category = MeetingErrorClassifier.classify(error, context: .rejoin).category
+        return category == .offline || category == .serverUnreachable
     }
 
     private func startJoinCamera(joinAttemptId: UUID?) async -> Bool {
@@ -7769,6 +7775,7 @@ final class MeetingViewModel {
                 guard !isCameraHoldBlockingVideo else { return true }
                 if state.connectionState == .joined && localCameraIntentRevision != cameraIntentRevision { return true }
                 debugLog("[Meeting] Failed to start video: \(error)")
+                guard !isLineAway(error) else { return true }
                 setLocalCameraOffState(true)
                 reportMediaFailure(error, kind: .camera)
             }
