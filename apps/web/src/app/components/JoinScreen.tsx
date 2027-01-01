@@ -61,6 +61,7 @@ import { ENDED_MESSAGE, type SetupNotice } from "../lib/setup-notice";
 import {
   CARD_FIELD,
   CARD_GHOST,
+  CARD_JOIN_BAR,
   CARD_JOIN_INLINE,
   CARD_PREVIEW,
   CARD_PRIMARY,
@@ -1713,7 +1714,7 @@ function JoinScreen({
             )}
           </div>
         </div>
-        {isRoutedRoom ? entryButton : null}
+        {isRoutedRoom ? <div className={CARD_JOIN_BAR}>{entryButton}</div> : null}
       </WideCard>
       {shouldRunPreviewVideoEffects && !meetingRunsEffects ? (
         <VideoEffectsBridge
