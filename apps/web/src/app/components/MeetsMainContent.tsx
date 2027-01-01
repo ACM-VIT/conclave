@@ -111,9 +111,7 @@ import type {
 import type { EarlyConnections } from "../lib/early-connection";
 import type { SendChatImage } from "../lib/chat-image-upload";
 import type { ReactionStore } from "../lib/reaction-store";
-import { getMentionTokenForParticipant } from "../lib/private-chat";
 import {
-  formatDisplayName,
   isBrowserVideoUserId,
   isSystemUserId,
 } from "../lib/utils";
@@ -1319,24 +1317,12 @@ export default function MeetsMainContent({
     setParticipantAudioBlocked(false);
     setParticipantAudioPlaybackAttempt(0);
   }, [isJoined]);
-  const mentionableParticipants = useMemo(
+  const peopleInChat = useMemo(
     () =>
-      nonSystemParticipants
-        .filter((participant) => participant.userId !== currentUserId)
-        .map((participant) => {
-          const displayName = formatDisplayName(
-            resolveDisplayName(participant.userId),
-          );
-          return {
-            userId: participant.userId,
-            displayName,
-            mentionToken: getMentionTokenForParticipant(
-              participant.userId,
-              displayName,
-            ),
-          };
-        })
-        .sort((left, right) => left.displayName.localeCompare(right.displayName)),
+      [
+        currentUserId,
+        ...nonSystemParticipants.filter(({ isLeaving }) => !isLeaving).map(({ userId }) => userId),
+      ].map((userId) => ({ userId, displayName: resolveDisplayName(userId) })),
     [nonSystemParticipants, currentUserId, resolveDisplayName],
   );
   const handleToggleParticipants = useCallback(() => {
@@ -2769,7 +2755,7 @@ export default function MeetsMainContent({
             isDmEnabled={isDmEnabled}
             areImageAttachmentsEnabled={areImageAttachmentsEnabled}
             isAdmin={isAdmin}
-            mentionableParticipants={mentionableParticipants}
+            people={peopleInChat}
             replyTarget={replyTarget}
             onReply={onReplyToMessage}
             onToggleReaction={onToggleMessageReaction}

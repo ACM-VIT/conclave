@@ -57,7 +57,8 @@ import {
   isConclaveAssistantModel,
 } from "../lib/conclave-assistant";
 import { extractEmbedUrls } from "../lib/link-embeds";
-import { findPrivateRecipient, type MentionableParticipant } from "../lib/private-chat";
+import { isSamePerson, normalizeLookupToken, type ChatPerson } from "@conclave/meeting-core/chat-destination";
+import { findPrivateRecipient, mentionTokenFor } from "../lib/private-chat";
 import { formatDisplayName } from "../lib/utils";
 import {
   Conversation,
@@ -102,7 +103,7 @@ interface ChatPanelProps {
     answerId: string,
     decision: AssistantCardAnswer,
   ) => void;
-  mentionableParticipants?: MentionableParticipant[];
+  people?: ChatPerson[];
   replyTarget?: ChatReplyPreview | null;
   onReply?: (message: ChatMessage) => void;
   onCancelReply?: () => void;
@@ -116,6 +117,8 @@ interface ChatPanelProps {
   isTtsDisabled?: boolean;
   isCallStruggling?: boolean;
 }
+
+const NOBODY: ChatPerson[] = [];
 
 type LocalRenderChatMessage = ChatMessage & {
   clientRenderKey?: string;
@@ -148,7 +151,7 @@ function ChatPanel({
   onSubmitAssistantApiKey,
   onCancelAssistantApiKey,
   onAssistantToolApproval,
-  mentionableParticipants = [],
+  people = NOBODY,
   replyTarget = null,
   onReply,
   onCancelReply,
@@ -247,8 +250,8 @@ function ChatPanel({
   }, [chatInput]);
 
   const privateRecipient = useMemo(
-    () => (isChatDisabled || !isDmEnabled ? null : findPrivateRecipient(chatInput, mentionableParticipants)),
-    [chatInput, isChatDisabled, isDmEnabled, mentionableParticipants],
+    () => (isChatDisabled || !isDmEnabled ? null : findPrivateRecipient(chatInput, people, currentUserId)),
+    [chatInput, currentUserId, isChatDisabled, isDmEnabled, people],
   );
 
   const mentionContext = useMemo<{ mode: MentionInputMode; query: string } | null>(() => {
@@ -276,31 +279,22 @@ function ChatPanel({
 
   const mentionSuggestions = useMemo(() => {
     if (mentionQuery === null) return [];
-    const normalizedMentionQuery = mentionQuery.replace(/[^a-z0-9._-]/g, "");
-    return mentionableParticipants
-      .filter((participant) => {
-        if (!mentionQuery) return true;
-        const displayNameMatch = participant.displayName
-          .toLowerCase()
-          .includes(mentionQuery);
-        const mentionTokenMatch = participant.mentionToken
-          .toLowerCase()
-          .includes(normalizedMentionQuery);
-        return displayNameMatch || mentionTokenMatch;
-      })
-      .sort((left, right) => {
-        const leftStartsWith = left.mentionToken
-          .toLowerCase()
-          .startsWith(normalizedMentionQuery);
-        const rightStartsWith = right.mentionToken
-          .toLowerCase()
-          .startsWith(normalizedMentionQuery);
-        if (leftStartsWith !== rightStartsWith) {
-          return leftStartsWith ? -1 : 1;
-        }
-        return left.displayName.localeCompare(right.displayName);
-      });
-  }, [mentionQuery, mentionableParticipants]);
+    const normalizedQuery = normalizeLookupToken(mentionQuery);
+    const startsWithQuery = ({ displayName }: ChatPerson) =>
+      normalizeLookupToken(displayName).startsWith(normalizedQuery);
+    return people
+      .filter(
+        ({ userId, displayName }) =>
+          !isSamePerson(userId, currentUserId) &&
+          (displayName.toLowerCase().includes(mentionQuery) ||
+            (normalizedQuery !== "" && normalizeLookupToken(displayName).includes(normalizedQuery))),
+      )
+      .sort(
+        (left, right) =>
+          Number(startsWithQuery(right)) - Number(startsWithQuery(left)) ||
+          left.displayName.localeCompare(right.displayName),
+      );
+  }, [currentUserId, mentionQuery, people]);
 
   const showMentionSuggestions =
     !showCommandSuggestions && mentionQuery !== null && mentionSuggestions.length > 0;
@@ -593,11 +587,8 @@ function ChatPanel({
   const applyMentionSuggestion = (index: number) => {
     const suggestion = mentionSuggestions[index];
     if (!suggestion || !mentionMode) return;
-    const nextValue =
-      mentionMode === "dm"
-        ? `/dm ${suggestion.mentionToken} `
-        : `@${suggestion.mentionToken} `;
-    onInputChange(nextValue);
+    const token = mentionTokenFor(suggestion, people, currentUserId);
+    if (token) onInputChange(mentionMode === "dm" ? `/dm ${token} ` : `@${token} `);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {

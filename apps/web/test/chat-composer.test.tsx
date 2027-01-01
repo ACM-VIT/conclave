@@ -7,14 +7,22 @@ import ChatPanel from "../src/app/components/ChatPanel";
 let root: Root;
 let container: HTMLDivElement;
 
+const PEOPLE = [
+  { userId: "omar#web", displayName: "Omar" },
+  { userId: "omar#phone", displayName: "Omar" },
+  { userId: "tara#web", displayName: "Tara" },
+  { userId: "alex1#web", displayName: "Alex" },
+  { userId: "alex2#web", displayName: "Alex" },
+];
+
 function Chat() {
   const [text, setText] = useState("");
   return (
     <ChatPanel
       messages={[]}
       chatInput={text}
-      currentUserId="omar"
-      mentionableParticipants={[{ userId: "tara", displayName: "Tara", mentionToken: "tara" }]}
+      currentUserId="omar#web"
+      people={PEOPLE}
       onInputChange={setText}
       onSend={() => {}}
       onSendGif={() => {}}
@@ -52,6 +60,15 @@ it("says a message is private before it is sent", async () => {
   await send();
   await write("Can everyone hear me?");
   expect(container.textContent).not.toContain("Private to Tara");
+});
+
+it("promises no privacy when the server would refuse the message", async () => {
+  for (const text of ["@alex hi", "@omar hi"]) {
+    await write(text);
+    expect(container.textContent).not.toContain("Private to");
+  }
+  await write("/dm alex2 hi");
+  expect(container.textContent).toContain("Private to Alex");
 });
 
 it("drops the complaint about a file once the next message is sent", async () => {
