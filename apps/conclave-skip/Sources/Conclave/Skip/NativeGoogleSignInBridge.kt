@@ -82,14 +82,15 @@ object NativeGoogleSignInBridge {
 
             override fun onResponse(call: Call, response: Response) {
                 val status = response.code
-                val token = try {
-                    response.use { GoogleBrowserSignIn.idToken(it.body.string()) }
+                val body = try {
+                    response.use { it.body.string() }
                 } catch (_: IOException) {
-                    null
+                    ""
                 }
+                val token = GoogleBrowserSignIn.idToken(body)
                 mainHandler.post {
                     when {
-                        status !in 200..299 -> fail(current, "status $status")
+                        status !in 200..299 -> fail(current, listOfNotNull("status $status", GoogleBrowserSignIn.refusal(body)).joinToString(" "))
                         token == null -> finish(current, null, ERROR_INVALID_RESPONSE, "Google Sign-In did not return an identity token.")
                         else -> finish(current, token, null, null)
                     }

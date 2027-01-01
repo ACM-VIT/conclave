@@ -68,6 +68,14 @@ internal class GoogleBrowserSignIn(
             null
         }
 
+        fun refusal(body: String): String? = try {
+            JSONObject(body).optString("error").takeIf(ERROR_NAME::matches)
+        } catch (_: JSONException) {
+            null
+        }
+
+        private val ERROR_NAME = Regex("[a-z_]{1,40}")
+
         private fun randomToken(): String = encode(ByteArray(32).also { SecureRandom().nextBytes(it) })
 
         private fun encode(bytes: ByteArray): String = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)

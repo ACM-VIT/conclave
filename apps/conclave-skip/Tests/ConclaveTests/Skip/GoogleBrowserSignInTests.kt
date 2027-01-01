@@ -63,6 +63,13 @@ class GoogleBrowserSignInTests {
         assertNull(GoogleBrowserSignIn.idToken("<html>"))
     }
 
+    @Test fun onlyTheNameOfARefusalIsKept() {
+        assertEquals("invalid_grant", GoogleBrowserSignIn.refusal("""{"error":"invalid_grant","error_description":"Bad Request"}"""))
+        assertNull(GoogleBrowserSignIn.refusal("""{"error":"code 4/abc for a@b.test"}"""))
+        assertNull(GoogleBrowserSignIn.refusal("""{"error":{"message":"x"}}"""))
+        assertNull(GoogleBrowserSignIn.refusal("<html>"))
+    }
+
     @Test fun closingThePageEndsTheSignInQuietlyAndOnce() {
         begin()
         NativeGoogleSignInBridge.handleActivityResumed()
