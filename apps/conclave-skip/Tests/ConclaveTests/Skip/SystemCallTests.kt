@@ -11,8 +11,10 @@ import androidx.core.telecom.CallEndpointCompat
 import java.time.Duration
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -35,10 +37,12 @@ private class FakeSystemCall(val events: SystemCallEvents, val startedOnEarpiece
     var activations = 0
     var hangUps = 0
     var takesMoves = true
+    var answer: CompletableDeferred<Boolean>? = null
     var onMove: (CallEndpointCompat) -> Unit = {}
 
     override suspend fun activate(): Boolean {
         activations += 1
+        answer?.let { late -> return withContext(NonCancellable) { late.await() } }
         return !over.isCompleted
     }
 
@@ -59,6 +63,7 @@ private class FakeSystemCallLine : SystemCallLine {
     var tries = 0
     var refuses = false
     var waits: CompletableDeferred<Unit>? = null
+    var answer: CompletableDeferred<Boolean>? = null
 
     override suspend fun open(
         title: String,
@@ -70,6 +75,7 @@ private class FakeSystemCallLine : SystemCallLine {
         waits?.await()
         if (refuses) throw UnsupportedOperationException("no calls here")
         val call = FakeSystemCall(events, startsOnEarpiece)
+        call.answer = answer
         calls += call
         opened(call)
         call.over.await()
@@ -92,6 +98,8 @@ class SystemCallTests {
     private val line = FakeSystemCallLine()
     private val presence = CallPresence()
     private val commands = mutableListOf<SystemCallCommandKind>()
+    private val waiting = mutableListOf<() -> Unit>()
+    private var isAppBusy = false
     private val owner = AudioRouteOwner()
     private val routeEvents = mutableListOf<String>()
     private lateinit var systemCall: SystemCall
@@ -155,7 +163,13 @@ class SystemCallTests {
             lane = lane,
             makeLine = { line },
             makeOtherCalls = { OtherCalls(context, lane.handler) },
-            command = { kind, session -> presence.handle(kind, source = SystemCallSource.telecom, presenceSession = session) },
+            command = { kind, session, handled ->
+                val work = {
+                    presence.handle(kind, source = SystemCallSource.telecom, presenceSession = session)
+                    handled()
+                }
+                if (isAppBusy) waiting.add(work) else work()
+            },
         )
         presence.adapters = CallPresenceAdapters.single(systemCall.presenceAdapter())
         presence.onCommand = { commands += it.kind }
@@ -467,6 +481,66 @@ class SystemCallTests {
         assertEquals(2, line.calls.size)
         assertEquals(0, call.hangUps)
         assertEquals(1, call.activations)
+    }
+
+    private fun joinAgainBeforeTheSystemAnswers(answer: Boolean) {
+        val late = CompletableDeferred<Boolean>()
+        line.answer = late
+        join()
+        be(MeetingPhaseKind.home)
+        line.answer = CompletableDeferred()
+        join()
+        assertEquals(2, line.calls.size)
+        late.complete(answer)
+        pass()
+        assertEquals(SystemCallState.Registering, systemCall.state)
+        assertEquals(0, call.hangUps)
+        call.answer?.complete(true)
+        pass()
+        assertEquals(SystemCallState.Active, systemCall.state)
+    }
+
+    @Test
+    fun aLateRefusalLeavesTheNextCallAlone() = joinAgainBeforeTheSystemAnswers(answer = false)
+
+    @Test
+    fun aLateYesIsNotTakenForTheNextCall() = joinAgainBeforeTheSystemAnswers(answer = true)
+
+    @Test
+    fun aMuteRightAfterAnUnmuteOnTheWatchIsHeard() {
+        muteFromAWatch()
+        call.isMuted.value = false
+        pass(seconds = 0)
+        call.isMuted.value = true
+        pass(seconds = 0)
+        assertEquals(listOf(SystemCallCommandKind.unmute, SystemCallCommandKind.mute), commands)
+        call.isMuted.value = false
+        pass(seconds = 0)
+        assertEquals(SystemCallCommandKind.unmute, commands.last())
+    }
+
+    @Test
+    fun anOlderAnswerDoesNotUndoANewerMuteOnTheWatch() {
+        muteFromAWatch()
+        isAppBusy = true
+        call.isMuted.value = false
+        pass(seconds = 0)
+        call.isMuted.value = true
+        manager.isMicrophoneMute = true
+        pass(seconds = 0)
+        isAppBusy = false
+        waiting.removeAt(0)()
+        be(MeetingPhaseKind.inCall, isMuted = false)
+        assertTrue(manager.isMicrophoneMute)
+        waiting.removeAt(0)()
+        be(MeetingPhaseKind.inCall, isMuted = true)
+        assertEquals(listOf(SystemCallCommandKind.unmute, SystemCallCommandKind.mute), commands)
+
+        call.isMuted.value = false
+        pass(seconds = 0)
+        assertEquals(SystemCallCommandKind.unmute, commands.last())
+        be(MeetingPhaseKind.inCall, isMuted = false)
+        assertFalse(manager.isMicrophoneMute)
     }
 
     @Test

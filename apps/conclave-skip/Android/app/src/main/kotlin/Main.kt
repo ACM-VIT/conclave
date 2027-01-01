@@ -203,6 +203,7 @@ open class MainActivity: AppCompatActivity {
 
         AudioRouteOwnerBridge.applyVolumeControlStream(this)
         updateFixturePresentation()
+        NativeGoogleSignInBridge.handleActivityResumed()
         AppDelegate.shared.onResume()
     }
 
@@ -267,7 +268,7 @@ open class MainActivity: AppCompatActivity {
 
     private fun handleIncomingDeepLink(intent: Intent?) {
         val urlString = intent?.dataString?.trim() ?: return
-        if (urlString.isEmpty()) return
+        if (urlString.isEmpty() || NativeGoogleSignInBridge.handleRedirect(urlString)) return
         AppDelegate.shared.onOpenURL(urlString)
     }
 

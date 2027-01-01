@@ -9,6 +9,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -974,6 +975,27 @@ class VideoRenderingTests {
 
     private fun runOneMainFrame() {
         shadowOf(Looper.getMainLooper()).idleFor(ShadowChoreographer.getFrameDelay())
+    }
+
+    private class InvalidationCounter(context: android.content.Context) : android.widget.FrameLayout(context) {
+        var count = 0
+        override fun onDescendantInvalidated(child: android.view.View, target: android.view.View) {
+            count += 1
+            super.onDescendantInvalidated(child, target)
+        }
+    }
+
+    @Test fun aSurfaceTileAsksForTheFrameThatCreatesItsSurface() {
+        val activity = Robolectric.buildActivity(android.app.Activity::class.java).setup().get()
+        val parent = InvalidationCounter(activity)
+        activity.setContentView(parent)
+        val host = surfaceHost()
+        parent.addView(host)
+        host.layout(0, 0, 90, 160)
+        parent.count = 0
+        shadowOf(Looper.getMainLooper()).runOneTask()
+        settleMainFrames()
+        assertTrue("nothing asked for another frame", parent.count > 0)
     }
 
     @Test fun aSurfaceTileStaysCoveredUntilItsFirstFrameIsOnScreen() {

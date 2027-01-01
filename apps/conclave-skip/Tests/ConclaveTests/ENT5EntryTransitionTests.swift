@@ -252,7 +252,6 @@ struct ENT5EntryTransitionTests {
         #expect(!EntryTransitionPolicy.isUsableCardFrame(recordedRouteId: 0, lobbyRouteId: 0, width: 320, height: 400))
         #expect(!EntryTransitionPolicy.isUsableCardFrame(recordedRouteId: 3, lobbyRouteId: 3, width: 0, height: 400))
         #expect(EntryTransitionPolicy.revealDurationMillis == 160)
-        #expect(EntryTransitionPolicy.androidPremeetingFadeMillis == 120)
     }
 
     @Test func theEntryFixturesReachTheirStates() {

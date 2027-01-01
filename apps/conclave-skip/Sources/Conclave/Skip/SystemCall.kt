@@ -33,7 +33,7 @@ internal class SystemCall(
     private val lane: CallAudioLane,
     makeLine: () -> SystemCallLine,
     makeOtherCalls: () -> OtherCalls,
-    private val command: (SystemCallCommandKind, Int) -> Unit,
+    private val command: (SystemCallCommandKind, Int, () -> Unit) -> Unit,
 ) {
     private val line by lazy(makeLine)
     private val otherCalls by lazy(makeOtherCalls)
@@ -45,6 +45,8 @@ internal class SystemCall(
     private var isAppMuted = true
     private var isOnHold = false
     private var isMutedBySystem = false
+    private var isUnmuteAsked = false
+    private var mutesOnTheirWay = 0
     private var leg: Leg? = null
     private var audio: SystemCallAudio? = null
 
@@ -103,11 +105,12 @@ internal class SystemCall(
         if (session == 0 && isInProgress && state == SystemCallState.Over) enter(SystemCallState.Absent)
         val isUnmuted = isAppMuted && !now.isMuted
         isAppMuted = now.isMuted
+        if (isUnmuted) isUnmuteAsked = false
         if (session == 0 && now.phase == CallPresencePhase.live) {
             session = now.presenceSession
             title = now.title.ifBlank { APP_NAME }
             if (audio?.isInterrupted != true && !otherCalls.isOn()) register()
-        } else if (isUnmuted && state.audio == CallAudioAuthority.System) {
+        } else if (isUnmuted && mutesOnTheirWay == 0 && state.audio == CallAudioAuthority.System) {
             isMutedBySystem = false
             audio?.clearSystemMute()
         }
@@ -156,8 +159,10 @@ internal class SystemCall(
     private fun tellAppToResume() {
         if (!isOnHold) return
         isOnHold = false
-        command(SystemCallCommandKind.resume, session)
+        tell(SystemCallCommandKind.resume)
     }
+
+    private fun tell(kind: SystemCallCommandKind, handled: () -> Unit = {}) = command(kind, session, handled)
 
     private fun hangUpLeg() {
         val controls = leg?.controls
@@ -170,6 +175,7 @@ internal class SystemCall(
         leg = null
         route = null
         isMutedBySystem = false
+        isUnmuteAsked = false
     }
 
     private fun enter(next: SystemCallState) {
@@ -195,7 +201,9 @@ internal class SystemCall(
             }
             this.controls = controls
             watching = scope.launch {
-                if (!controls.activate()) {
+                val isActive = controls.activate()
+                if (!isCurrent) return@launch
+                if (!isActive) {
                     hangUpLeg()
                     giveAudioBack()
                     return@launch
@@ -233,15 +241,16 @@ internal class SystemCall(
             if (!isCurrent) return
             dropLeg()
             enter(SystemCallState.Over)
-            command(SystemCallCommandKind.leave, session)
+            tell(SystemCallCommandKind.leave)
         }
 
         override fun putOnHold() {
             if (!isCurrent || state == SystemCallState.Held) return
             isOnHold = true
             isMutedBySystem = false
+            isUnmuteAsked = false
             enter(SystemCallState.Held)
-            command(SystemCallCommandKind.hold, session)
+            tell(SystemCallCommandKind.hold)
             lookForOtherCall.run()
         }
 
@@ -264,12 +273,16 @@ internal class SystemCall(
 
         private fun muted(isMuted: Boolean) {
             if (state != SystemCallState.Active) return
-            if (isMuted && !isAppMuted) {
+            if (isMuted && (!isAppMuted || isUnmuteAsked)) {
+                isUnmuteAsked = false
                 isMutedBySystem = true
-                command(SystemCallCommandKind.mute, session)
+                mutesOnTheirWay += 1
+                tell(SystemCallCommandKind.mute) { lane.post { mutesOnTheirWay -= 1 } }
             } else if (!isMuted && isMutedBySystem) {
                 isMutedBySystem = false
-                if (!otherCalls.isOn()) command(SystemCallCommandKind.unmute, session)
+                if (otherCalls.isOn()) return
+                isUnmuteAsked = true
+                tell(SystemCallCommandKind.unmute)
             }
         }
     }
@@ -284,7 +297,7 @@ internal class SystemCall(
                 lane = lane,
                 makeLine = { CoreTelecomLine(ProcessInfo.processInfo.androidContext) },
                 makeOtherCalls = { OtherCalls(ProcessInfo.processInfo.androidContext, lane.handler) },
-                command = { kind, session -> CallActionDispatcher.handle(kind, SystemCallSource.telecom, session) },
+                command = { kind, session, handled -> CallActionDispatcher.handle(kind, SystemCallSource.telecom, session, handled) },
             )
         }
     }

@@ -49,8 +49,8 @@
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher">
         <meta-data
-            android:name="GOOGLE_SIGN_IN_WEB_CLIENT_ID"
-            android:value="${GOOGLE_SIGN_IN_WEB_CLIENT_ID}" />
+            android:name="GOOGLE_ANDROID_CLIENT_ID"
+            android:value="${GOOGLE_ANDROID_CLIENT_ID}" />
         <meta-data
             android:name="CONCLAVE_AUTH_BASE_URL"
             android:value="${CONCLAVE_AUTH_BASE_URL}" />
@@ -91,6 +91,12 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="conclave" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="com.acmvit.conclave" />
             </intent-filter>
         </activity>
 

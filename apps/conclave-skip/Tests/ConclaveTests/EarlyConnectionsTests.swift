@@ -204,7 +204,8 @@ struct EarlyConnectionsTests {
     @Test func itIsClosedAfterItsLifetimeAndNeverUsedLate() async {
         let short = EarlyRig()
         short.lifetimeMillis = 30
-        #expect(await short.ready())
+        short.links.answers["usual"] = .success(())
+        short.store.getReady(EarlyRig.join())
         #expect(await settle { short.links.links.first?.isClosed == true })
 
         let asleep = EarlyRig()

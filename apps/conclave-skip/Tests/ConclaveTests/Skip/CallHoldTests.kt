@@ -141,6 +141,58 @@ class CallHoldTests {
         assertTrue(call.state.isMuted)
     }
 
+    private fun watchMutesAndUnmutesAtOnce() {
+        call.state.isMuted = false
+        system(SystemCallCommandKind.mute)
+        assertTrue(call.state.isMuted)
+        muteIsOnItsWay(skip.foundation.UUID())
+        system(SystemCallCommandKind.unmute)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(call.state.isMuted)
+    }
+
+    @Test
+    fun aWatchsUnmuteWaitsForItsMute() {
+        watchMutesAndUnmutesAtOnce()
+        muteIsOnItsWay(null)
+        assertTrue(microphoneOpens())
+    }
+
+    @Test
+    fun aSecondMuteOnTheWatchTakesTheUnmuteBack() {
+        watchMutesAndUnmutesAtOnce()
+        system(SystemCallCommandKind.mute)
+        muteIsOnItsWay(null)
+        assertFalse(microphoneOpens())
+    }
+
+    @Test
+    fun aHostsMuteTakesTheWatchsUnmuteBack() {
+        watchMutesAndUnmutesAtOnce()
+        hostMutes()
+        shadowOf(Looper.getMainLooper()).idle()
+        muteIsOnItsWay(null)
+        assertFalse(microphoneOpens())
+    }
+
+    @Test
+    fun aSharedScreenSendsNoPictureOnHold() {
+        val client = call.webRTCClient
+        val shared = WebRTCClient::class.java.getDeclaredField("screenVideoTrack").apply { isAccessible = true }
+        var isSending = true
+        shared.set(client, object : VideoTrack(1L) {
+            override fun setEnabled(enable: Boolean): Boolean { isSending = enable; return true }
+        })
+        try {
+            system(SystemCallCommandKind.hold)
+            assertFalse(isSending)
+            system(SystemCallCommandKind.resume)
+            assertTrue(isSending)
+        } finally {
+            shared.set(client, null)
+        }
+    }
+
     @Test
     fun theOwnTileHasNoPictureOnHold() {
         val client = call.webRTCClient

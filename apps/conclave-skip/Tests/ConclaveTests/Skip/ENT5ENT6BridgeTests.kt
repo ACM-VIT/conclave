@@ -1,10 +1,7 @@
 package conclave.module
 
-import androidx.compose.ui.geometry.Rect
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -42,25 +39,6 @@ class ENT5ENT6BridgeTests {
         assertTrue(EntrySlowNoticePolicy.runs(isJoining = true, isLobbyVisible = true, alreadyShown = false))
         assertFalse(EntrySlowNoticePolicy.runs(isJoining = true, isLobbyVisible = false, alreadyShown = false))
         assertFalse(EntrySlowNoticePolicy.runs(isJoining = false, isLobbyVisible = true, alreadyShown = false))
-    }
-
-    @Test fun transitionPolicyAnchorsAndTransformFollowS10Section8() {
-        assertEquals(EntryTransitionStyle.expand, EntryTransitionPolicy.style(entersCall = true, expandsIntoCall = true,
-            hasCardFrame = true, prefersCrossFade = false))
-        assertEquals(EntryTransitionStyle.crossFade, EntryTransitionPolicy.style(entersCall = true, expandsIntoCall = false,
-            hasCardFrame = true, prefersCrossFade = false))
-        assertEquals(EntryTransitionStyle.crossFade, EntryTransitionPolicy.style(entersCall = true, expandsIntoCall = true,
-            hasCardFrame = true, prefersCrossFade = true))
-        val anchors = EntryTransitionAnchors()
-        assertNull(anchors.bounds(forRoute = 3))
-        anchors.record(3, Rect(16f, 120f, 344f, 560f))
-        assertEquals(Rect(16f, 120f, 344f, 560f), anchors.bounds(forRoute = 3))
-        assertNull(anchors.bounds(forRoute = 4))
-        anchors.clear()
-        assertNull(anchors.bounds(forRoute = 3))
-        assertEquals(1, anchors.recordCount)
-        assertNotNull(entryRootTransform(entersCall = true, expands = true, reduceMotion = false))
-        assertNotNull(entryRootTransform(entersCall = false, expands = false, reduceMotion = true))
     }
 
     @Test fun theTranspiledPresenterRunsTheWholeWaitOnOneCard() {

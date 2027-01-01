@@ -495,7 +495,6 @@
     <string name="pm_providers_failed">Couldn’t load sign-in options.</string>
     <string name="pm_no_providers">Sign-in isn’t available right now. You can still join as a guest.</string>
     <string name="pm_continue_google">Continue with Google</string>
-    <string name="pm_apple_unavailable">Apple sign-in isn’t available on Android yet. Use the web or an iPhone to sign in with Apple.</string>
     <string name="pm_signin_failed">Sign-in didn’t finish. Try again, or keep going as a guest.</string>
     <string name="pm_guest_footer">Shown to others when you join as a guest.</string>
     <string name="pm_signed_in_with_apple">Signed in with Apple</string>

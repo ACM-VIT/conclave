@@ -36,7 +36,9 @@ Everything runs on the call audio thread, so `CallAudioRouter` reads the state w
 
 **A phone call makes the app step out.** When the call is put on hold and a phone call is on, the app hangs up its system call and keeps the Conclave call on hold. It asks for audio focus and accepts a late answer. The answer comes when the last other call is over. Then the app registers again and takes the call off hold. A hold without another call, for example from a car, stays registered until the car or the Resume button ends it.
 
-**On hold, nothing is sent and nothing is heard.** The microphone goes through the mute the app already has, so others see it, and the capture is shut as well. Received audio and the page of a shared activity are silent. Afterwards an open microphone opens again and a muted one stays muted. A host who mutes the person wins, during the hold or right after it.
+**On hold, nothing is sent and nothing is heard.** The microphone goes through the mute the app already has, so others see it, and the capture is shut as well. A shared screen stops sending its picture, also when the share starts or is renewed during the hold. Received audio and the page of a shared activity are silent. Afterwards an open microphone opens again and a muted one stays muted. A host who mutes the person wins, during the hold or right after it.
+
+**The last press on a watch wins.** The system tells the app once, so an unmute that comes while the mute is still on its way waits for it and then opens the microphone. Another mute on the watch takes the waiting unmute back. The app answers on another thread, so an unmute it reports before it has handled the watch's newer mute is an older answer and changes nothing.
 
 **Hanging up is the Leave command.** A watch sends the same command as the notification's button. A system call that ends is forgotten in the same step, so nothing can end it twice.
 
@@ -64,5 +66,5 @@ Everything runs on the call audio thread, so `CallAudioRouter` reads the state w
 - `apps/conclave-skip/Sources/Conclave/Skip/OtherCalls.kt`: `OtherCalls`
 - `apps/conclave-skip/Sources/Conclave/Skip/CallAudioRouter.kt`: `authorityChanged`, `askSystem`
 - `apps/conclave-skip/Sources/Conclave/Core/Call/AudioRouteOwner.swift`: `followSystemRoute`
-- `apps/conclave-skip/Sources/Conclave/Features/Meeting/MeetingViewModel.swift`: `unmuteAfterHold`
+- `apps/conclave-skip/Sources/Conclave/Features/Meeting/MeetingViewModel.swift`: `unmuteOnceSettled`
 - `apps/conclave-skip/Tests/ConclaveTests/Skip/SystemCallTests.kt`, `CallHoldTests.kt`

@@ -44,6 +44,10 @@ const vercelProvider =
       }
     : {};
 
+const googleAndroidClientId =
+  process.env.GOOGLE_ANDROID_CLIENT_ID ||
+  "354185850500-ivrl68hu3fdeeiflj9fnr2vrk2gs4dq4.apps.googleusercontent.com";
+
 const googleJwks = createRemoteJWKSet(
   new URL("https://www.googleapis.com/oauth2/v3/certs")
 );
@@ -109,7 +113,7 @@ export const auth = betterAuth({
         try {
           const audiences = [
             process.env.GOOGLE_CLIENT_ID,
-            process.env.GOOGLE_ANDROID_CLIENT_ID,
+            googleAndroidClientId,
             process.env.GOOGLE_IOS_CLIENT_ID,
             process.env.GOOGLE_EXPO_CLIENT_ID,
             process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID,

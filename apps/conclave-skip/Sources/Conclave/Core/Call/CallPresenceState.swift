@@ -243,7 +243,7 @@ enum SystemCallCommandPolicy {
         switch command.kind {
         case .mute:
 
-            if snapshot.isMuted { return .alreadyInEffect }
+            if snapshot.isMuted && command.source != .telecom { return .alreadyInEffect }
             return CallPresencePhasePolicy.isCallInProgress(phase) ? .dispatched : .unavailable
         case .unmute:
             if !snapshot.isMuted { return .alreadyInEffect }
@@ -253,7 +253,7 @@ enum SystemCallCommandPolicy {
 
             if phase == .waiting || phase == .connecting { return .unavailable }
 
-            if isMicrophonePending { return .duplicate }
+            if isMicrophonePending && command.source != .telecom { return .duplicate }
             return .dispatched
         case .cameraOn:
             if snapshot.isCameraOn { return .alreadyInEffect }

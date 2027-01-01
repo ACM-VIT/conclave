@@ -1,214 +1,123 @@
 package conclave.module
 
-import android.content.MutableContextWrapper
-import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
-import androidx.credentials.ClearCredentialStateRequest
-import androidx.credentials.CredentialManager
-import androidx.credentials.CredentialManagerCallback
-import androidx.credentials.CustomCredential
-import androidx.credentials.GetCredentialRequest
-import androidx.credentials.GetCredentialResponse
-import androidx.credentials.exceptions.ClearCredentialException
-import androidx.credentials.exceptions.GetCredentialCancellationException
-import androidx.credentials.exceptions.GetCredentialException
-import androidx.credentials.exceptions.NoCredentialException
-import com.google.android.gms.common.ConnectionResult
-import com.google.android.gms.common.GoogleApiAvailability
-import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
-import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
-import java.util.concurrent.Executor
-import skip.foundation.Bundle
+import android.util.Log
+import java.io.IOException
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.Response
 import skip.foundation.ProcessInfo
-import skip.ui.UIApplication
 
 object NativeGoogleSignInBridge {
-    private const val SIGN_IN_TIMEOUT_MS = 120_000L
-
     const val ERROR_CANCELLED = "cancelled"
     const val ERROR_NOT_CONFIGURED = "not_configured"
     const val ERROR_UNAVAILABLE = "unavailable"
     const val ERROR_IN_PROGRESS = "in_progress"
-    const val ERROR_TIMED_OUT = "timed_out"
-    const val ERROR_NO_CREDENTIAL = "no_credential"
     const val ERROR_INVALID_RESPONSE = "invalid_response"
     const val ERROR_FAILED = "failed"
 
-    private val mainHandler = Handler(Looper.getMainLooper())
-    private val mainExecutor = Executor { mainHandler.post(it) }
-    private var pendingCallback: ((String?, String?, String?, String?, String?) -> Unit)? = null
-    private var pendingTimeout: Runnable? = null
-    private var pendingCancellation: CancellationSignal? = null
-
-    fun isAvailable(): Boolean {
-        if (webClientId().isBlank()) return false
-        val context = ProcessInfo.processInfo.androidContext
-        return GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context) ==
-            ConnectionResult.SUCCESS
+    private class Attempt(
+        val signIn: GoogleBrowserSignIn,
+        val callback: (String?, String?, String?, String?, String?) -> Unit,
+    ) {
+        var exchange: Call? = null
     }
 
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var attempt: Attempt? = null
+
+    fun isAvailable(): Boolean = clientId().isNotEmpty()
+
     fun requestIdToken(callback: (String?, String?, String?, String?, String?) -> Unit) {
-        if (Looper.myLooper() != Looper.getMainLooper()) {
-            mainHandler.post { requestIdToken(callback) }
-            return
-        }
-        val clientId = webClientId()
-        if (clientId.isBlank()) {
+        onMain { begin(clientId(), callback, NativeExternalHandoff::openWebLink) }
+    }
+
+    internal fun begin(
+        clientId: String,
+        callback: (String?, String?, String?, String?, String?) -> Unit,
+        openPage: (String) -> Boolean,
+    ) {
+        if (clientId.isEmpty()) {
             callback(null, null, null, ERROR_NOT_CONFIGURED, "Google Sign-In is not configured for this native build.")
             return
         }
-
-        val activity = UIApplication.shared.androidActivity
-        if (activity == null) {
-            callback(null, null, null, ERROR_UNAVAILABLE, "Google Sign-In needs an active app window.")
-            return
-        }
-
-        if (pendingCallback != null) {
+        if (attempt != null) {
             callback(null, null, null, ERROR_IN_PROGRESS, "Google Sign-In is already in progress.")
             return
         }
+        val next = Attempt(GoogleBrowserSignIn(clientId), callback)
+        attempt = next
+        if (!openPage(next.signIn.pageUrl)) finish(next, null, ERROR_UNAVAILABLE, "No browser could open Google Sign-In.")
+    }
 
-        pendingCallback = callback
-        val cancellation = CancellationSignal()
-        pendingCancellation = cancellation
-        scheduleTimeout()
-        try {
-            val request = GetCredentialRequest.Builder()
-                .addCredentialOption(GetSignInWithGoogleOption.Builder(clientId).build())
-                .build()
-            CredentialManager.create(activity).getCredentialAsync(
-                context = MutableContextWrapper(activity),
-                request = request,
-                cancellationSignal = cancellation,
-                executor = mainExecutor,
-                callback = object : CredentialManagerCallback<GetCredentialResponse, GetCredentialException> {
-                    override fun onResult(result: GetCredentialResponse) {
-
-                        if (pendingCancellation !== cancellation) return
-                        try {
-                            val credential = result.credential
-                            if (credential !is CustomCredential ||
-                                credential.type != GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
-                            ) {
-                                finish(null, null, null, ERROR_INVALID_RESPONSE, "Google Sign-In returned an unsupported credential.")
-                                return
-                            }
-                            val identity = GoogleIdTokenCredential.createFrom(credential.data)
-                            val token = identity.idToken.trim()
-                            if (token.isEmpty()) {
-                                finish(null, null, null, ERROR_INVALID_RESPONSE, "Google Sign-In did not return an identity token.")
-                                return
-                            }
-                            finish(token, identity.displayName, identity.id, null, null)
-                        } catch (exception: Exception) {
-                            finish(null, null, null, ERROR_INVALID_RESPONSE, exception.localizedMessage ?: "Google Sign-In failed.")
-                        }
-                    }
-
-                    override fun onError(error: GetCredentialException) {
-                        if (pendingCancellation !== cancellation) return
-                        val message = if (error is GetCredentialCancellationException) {
-                            "Google Sign-In was cancelled."
-                        } else {
-                            error.localizedMessage ?: "Google Sign-In failed."
-                        }
-                        finish(null, null, null, errorCode(error), message)
-                    }
-                },
-            )
-        } catch (throwable: Throwable) {
-            finish(null, null, null, ERROR_FAILED, throwable.localizedMessage ?: "Unable to start Google Sign-In.")
+    fun handleRedirect(url: String): Boolean {
+        if (!GoogleBrowserSignIn.isRedirect(url)) return false
+        val current = attempt ?: return true
+        if (current.exchange != null) return true
+        when (val redirect = current.signIn.read(url)) {
+            is GoogleRedirect.Code -> exchange(current, redirect.value)
+            is GoogleRedirect.Cancelled -> cancel()
+            is GoogleRedirect.Refused -> fail(current, redirect.reason)
+            is GoogleRedirect.Unrelated -> Unit
         }
+        return true
     }
 
-    internal fun errorCode(error: GetCredentialException): String = when (error) {
-        is GetCredentialCancellationException -> ERROR_CANCELLED
-        is NoCredentialException -> ERROR_NO_CREDENTIAL
-        else -> ERROR_FAILED
+    fun handleActivityResumed() {
+        if (attempt?.exchange == null) cancel()
     }
 
-    fun cancel(message: String = "Google Sign-In was cancelled.") {
-        if (Looper.myLooper() != Looper.getMainLooper()) {
-            mainHandler.post { cancel(message) }
-            return
-        }
-        finish(null, null, null, ERROR_CANCELLED, message)
+    fun cancel() {
+        onMain { attempt?.let { finish(it, null, ERROR_CANCELLED, "Google Sign-In was cancelled.") } }
     }
 
-    fun clearCredentialState() {
-        if (Looper.myLooper() != Looper.getMainLooper()) {
-            mainHandler.post { clearCredentialState() }
-            return
-        }
-        cancel()
-        try {
-            CredentialManager.create(ProcessInfo.processInfo.androidContext).clearCredentialStateAsync(
-                request = ClearCredentialStateRequest(),
-                cancellationSignal = null,
-                executor = mainExecutor,
-                callback = object : CredentialManagerCallback<Void?, ClearCredentialException> {
-                    override fun onResult(result: Void?) {}
-                    override fun onError(error: ClearCredentialException) {
-                        android.util.Log.w("ConclaveAuth", "Could not clear credential provider state: ${error.type}")
-                    }
-                },
-            )
-        } catch (exception: Exception) {
-
-            android.util.Log.w("ConclaveAuth", "Could not clear credential provider state.")
-        }
-    }
-
-    private fun finish(token: String?, name: String?, email: String?, errorCode: String?, error: String?) {
-        clearTimeout()
-        val callback = pendingCallback
-        pendingCallback = null
-        val cancellation = pendingCancellation
-        pendingCancellation = null
-        cancellation?.cancel()
-        callback?.invoke(token, name, email, errorCode, error)
-    }
-
-    private fun scheduleTimeout() {
-        clearTimeout()
-        val timeout = Runnable {
-            finish(null, null, null, ERROR_TIMED_OUT, "Google Sign-In timed out.")
-        }
-        pendingTimeout = timeout
-        mainHandler.postDelayed(timeout, SIGN_IN_TIMEOUT_MS)
-    }
-
-    private fun clearTimeout() {
-        pendingTimeout?.let { mainHandler.removeCallbacks(it) }
-        pendingTimeout = null
-    }
-
-    private fun webClientId(): String {
-        val keys = listOf(
-            "GOOGLE_SIGN_IN_WEB_CLIENT_ID",
-            "GOOGLE_WEB_CLIENT_ID",
-            "GOOGLE_CLIENT_ID",
-            "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID"
-        )
-        for (key in keys) {
-            val envValue = ProcessInfo.processInfo.environment[key]?.trim()
-            if (!envValue.isNullOrEmpty() && !isUnresolvedBuildSetting(envValue)) return envValue
-
-            val metadataValue = AndroidRuntimeConfig.metadataValue(key)?.trim()
-            if (!metadataValue.isNullOrEmpty() && !isUnresolvedBuildSetting(metadataValue)) {
-                return metadataValue
+    private fun exchange(current: Attempt, code: String) {
+        val call = AndroidNativeHttpClient.authClient.newCall(current.signIn.tokenRequest(code))
+        current.exchange = call
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                mainHandler.post { fail(current, e.javaClass.simpleName) }
             }
 
-            val bundledValue = (Bundle.main.object_(forInfoDictionaryKey = key) as? String)?.trim()
-            if (!bundledValue.isNullOrEmpty() && !isUnresolvedBuildSetting(bundledValue)) {
-                return bundledValue
+            override fun onResponse(call: Call, response: Response) {
+                val status = response.code
+                val body = try {
+                    response.use { it.body.string() }
+                } catch (_: IOException) {
+                    ""
+                }
+                val token = GoogleBrowserSignIn.idToken(body)
+                mainHandler.post {
+                    when {
+                        status !in 200..299 -> fail(current, listOfNotNull("status $status", GoogleBrowserSignIn.refusal(body)).joinToString(" "))
+                        token == null -> finish(current, null, ERROR_INVALID_RESPONSE, "Google Sign-In did not return an identity token.")
+                        else -> finish(current, token, null, null)
+                    }
+                }
             }
-        }
-        return ""
+        })
     }
 
-    private fun isUnresolvedBuildSetting(value: String): Boolean =
-        value.contains("\$(") || value.contains("\${")
+    private fun fail(current: Attempt, reason: String) {
+        Log.w("ConclaveAuth", "Google Sign-In failed: $reason")
+        finish(current, null, ERROR_FAILED, "Google Sign-In failed.")
+    }
+
+    private fun finish(current: Attempt, token: String?, errorCode: String?, error: String?) {
+        if (attempt !== current) return
+        attempt = null
+        current.exchange?.cancel()
+        current.callback(token, null, null, errorCode, error)
+    }
+
+    private fun onMain(work: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) work() else mainHandler.post(work)
+    }
+
+    private fun clientId(): String {
+        val key = "GOOGLE_ANDROID_CLIENT_ID"
+        val configured = ProcessInfo.processInfo.environment[key] ?: AndroidRuntimeConfig.metadataValue(key)
+        return configured.orEmpty().trim()
+    }
 }

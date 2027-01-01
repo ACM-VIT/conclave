@@ -31,7 +31,7 @@ struct ENT7AccountTests {
         let ios = ent7Presenter(recorder: recorder)
         ent7LoadProviders(ios, recorder, apple: false, google: true)
         #expect(ios.snapshot.providersState == .none)
-        #expect(!ios.snapshot.offersGoogle && !ios.snapshot.offersApple && !ios.snapshot.showsAppleFootnote)
+        #expect(!ios.snapshot.offersGoogle && !ios.snapshot.offersApple)
 
         let android = ent7Presenter(platform: .android, recorder: ENT7Recorder())
         let androidRecorder = ENT7Recorder()
@@ -39,7 +39,6 @@ struct ENT7AccountTests {
         ent7LoadProviders(android, androidRecorder, apple: true, google: true)
         #expect(android.snapshot.providersState == .ready)
         #expect(android.snapshot.offersGoogle && !android.snapshot.offersApple)
-        #expect(android.snapshot.showsAppleFootnote)
     }
 
     @Test func providersLoadOncePerPresentationAndAFailureRetries() throws {
@@ -338,7 +337,6 @@ struct ENT7AccountTests {
         #expect(NativeAuthService.errorKind(CancellationError()) == .unknown)
         let table: [(String, NativeAuthErrorKind)] = [("cancelled", .cancelled), ("not_configured", .notConfigured),
                                                       ("unavailable", .unavailable), ("in_progress", .inProgress),
-                                                      ("timed_out", .timedOut), ("no_credential", .noCredential),
                                                       ("invalid_response", .invalidResponse), ("failed", .providerFailed),
                                                       ("", .providerFailed)]
         for (code, kind) in table {
