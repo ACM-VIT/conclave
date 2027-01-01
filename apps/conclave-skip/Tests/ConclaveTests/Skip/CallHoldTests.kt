@@ -142,6 +142,24 @@ class CallHoldTests {
     }
 
     @Test
+    fun aSharedScreenSendsNoPictureOnHold() {
+        val client = call.webRTCClient
+        val shared = WebRTCClient::class.java.getDeclaredField("screenVideoTrack").apply { isAccessible = true }
+        var isSending = true
+        shared.set(client, object : VideoTrack(1L) {
+            override fun setEnabled(enable: Boolean): Boolean { isSending = enable; return true }
+        })
+        try {
+            system(SystemCallCommandKind.hold)
+            assertFalse(isSending)
+            system(SystemCallCommandKind.resume)
+            assertTrue(isSending)
+        } finally {
+            shared.set(client, null)
+        }
+    }
+
+    @Test
     fun theOwnTileHasNoPictureOnHold() {
         val client = call.webRTCClient
         val camera = WebRTCClient::class.java.getDeclaredField("localVideoTrackWrapper").apply { isAccessible = true }

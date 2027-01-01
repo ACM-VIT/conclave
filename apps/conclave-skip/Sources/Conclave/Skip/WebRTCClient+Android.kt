@@ -2246,6 +2246,9 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
 
     private fun resumeSendProducer(producer: Producer?) = changeSendProducer(producer) { it.resume() }
 
+    private fun sendScreen(producer: Producer?) =
+        if (isCallOnHold) pauseSendProducer(producer) else resumeSendProducer(producer)
+
     private fun changeSendProducer(producer: Producer?, change: (Producer) -> Unit) {
         val target = producer ?: return
         val lane = sendProducerLanes[target] ?: return
@@ -2709,7 +2712,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
 
             val track = peerConnectionFactory?.createVideoTrack(nextScreenVideoTrackId(), source)
                 ?: throw ErrorException("Screen track unavailable")
-            track.setEnabled(true)
+            track.setEnabled(!isCallOnHold)
             screenVideoTrack = track
 
             val appData = encodeJSONString(ProducerAppData(type = ProducerType.screen.rawValue, paused = false))
@@ -2722,7 +2725,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
             if (!holdsCapture(claim)) {
                 throw ErrorException("Screen sharing stopped before the SFU acknowledged it")
             }
-            resumeSendProducer(producer)
+            sendScreen(producer)
             screenProducer = producer
             capture.published = true
             screenProducerBandwidthQuality = producedQuality
@@ -4489,7 +4492,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
                 closeSendProducer(nextProducer)
                 return
             }
-            resumeSendProducer(nextProducer)
+            sendScreen(nextProducer)
             screenProducer = nextProducer
             screenProducerBandwidthQuality = connectionQuality
             screenProducerBandwidthSignature = producedSignature
@@ -5741,6 +5744,8 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         isCallOnHold = onHold
         ActivityWebViewRegistry.setSilenced(onHold)
         audioDeviceModule?.setSpeakerMute(onHold)
+        screenVideoTrack?.setEnabled(!onHold)
+        sendScreen(screenProducer)
         reassertCallAudioCaptureIfActive()
     }
 
