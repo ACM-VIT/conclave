@@ -144,7 +144,7 @@ export const cancelMeeting =
     const guest = before.source === "booking_link" && isActiveMeeting(before) ? before.attendeeEmail : null;
     if (guest && guest.toLowerCase() !== before.hostEmail.toLowerCase()) {
       tx.put("deletionTask", {
-        id: tx.entropy.uuid(),
+        id: `cancellation:${id}`,
         action: {
           kind: "cancellation",
           meetingId: id,

@@ -15,7 +15,7 @@ A guest books without an account. Nothing they hold proves who they are: the boo
 
 Cancelling puts the same `cancellation` task in the same commit as the status change. The task is written only when this SFU can send booking mail, so a server without mail does not retry for a day and give up. The booking page tells the host which of the two will happen, also when the booking has no guest address.
 
-Another tab can start the meeting again before the mail leaves. The queue therefore reads the meeting when it sends: if it exists and is not cancelled, the task is dropped. A meeting that no longer exists still gets its mail, because deleting an account removes the meeting in the same commit.
+Another tab can start the meeting again before the mail leaves. The queue therefore reads the meeting when it sends: if it exists and is not cancelled, the task is dropped. A meeting that no longer exists still gets its mail, because deleting an account removes the meeting in the same commit. The task is named after the meeting, so cancelling, starting and cancelling again before the mail leaves still sends one mail.
 
 Only the host, or an admin, may cancel.
 

@@ -237,6 +237,17 @@ describe("public booking confirmation", () => {
     expect(email?.sent.slice(2).map(({ type }) => type)).toEqual(["booking-cancellation"]);
   });
 
+  it("mails the guest once when the host cancels, starts and cancels before the mail leaves", async () => {
+    const { call, username, state } = await sfuWithClock();
+    const booked = await bookIntro(call, username);
+    const { id } = booked.body.booking as { id: string };
+    for (const step of ["cancel", "start", "cancel"]) {
+      expect((await call("POST", `/scheduled-meetings/${id}/${step}`)).status).toBe(200);
+    }
+    await drainAccountCleanup(state);
+    expect(email?.sent.slice(2).map(({ type }) => type)).toEqual(["booking-cancellation"]);
+  });
+
   it.each([0, 1])("rejects a cancellation while email is in flight with %i result write conflicts", async (conflicts) => {
     const { call, username, seams, state } = await sfuWithClock();
     gates.parking.add("email");
