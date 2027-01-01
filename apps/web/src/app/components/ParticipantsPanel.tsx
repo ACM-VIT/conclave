@@ -21,6 +21,7 @@ import type { Socket } from "socket.io-client";
 import { Avatar } from "@conclave/ui-tokens/web";
 import { useConnectionRequest } from "../hooks/useConnectionRequest";
 import { useMeetVolume } from "../hooks/useMeetVolume";
+import { useRemovedPeople } from "../hooks/useRemovedPeople";
 import type {
   Participant,
   WebinarHandQueueEntry,
@@ -33,6 +34,7 @@ import {
   admitAllPendingUsers,
   admitPendingUser,
   denyPendingUser,
+  letBackIn,
 } from "../lib/admissions";
 import PanelNoticeSlot from "./PanelNoticeSlot";
 import { usePersonSafety } from "./PersonSafety";
@@ -318,7 +320,7 @@ function ParticipantsPanel({
     setRemovingUserId(targetUserId);
     socket.emit(
       "kickUser",
-      { userId: targetUserId },
+      { userId: targetUserId, keepOut: true },
       (res: { success?: boolean; error?: string }) => {
         setRemovingUserId(null);
         setPendingKickUserId(null);
@@ -327,6 +329,21 @@ function ParticipantsPanel({
         }
       },
     );
+  };
+
+  const removedPeople = useRemovedPeople(socket, Boolean(isAdmin));
+  const [lettingBackIn, setLettingBackIn] = useState<string | null>(null);
+  const handleLetBackIn = async (userKey: string) => {
+    if (!socket || lettingBackIn) return;
+    setHostActionError(null);
+    setLettingBackIn(userKey);
+    try {
+      await letBackIn(socket, userKey);
+    } catch {
+      setHostActionError("Couldn’t let them back in.");
+    } finally {
+      setLettingBackIn(null);
+    }
   };
 
   useEffect(() => {
@@ -1055,6 +1072,31 @@ function ParticipantsPanel({
             </div>
           );
         })}
+        {removedPeople.length > 0 && (
+          <section className="pt-2">
+            <h3 className="px-2 py-2 text-[12.5px] font-semibold text-[#fafafa]">Removed</h3>
+            {removedPeople.map(({ userKey, name }) => {
+              const removedName = formatDisplayName(name);
+              return (
+                <div key={userKey} className="flex items-center gap-3 rounded-lg px-2 py-2">
+                  <Avatar name={removedName} id={userKey} size={32} />
+                  <span className="min-w-0 flex-1 truncate text-[14px] font-medium text-[#fafafa]">
+                    {removedName}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void handleLetBackIn(userKey)}
+                    disabled={lettingBackIn === userKey}
+                    className={`${neutralActionClass} shrink-0`}
+                    aria-label={`Let ${removedName} back in`}
+                  >
+                    Let back in
+                  </button>
+                </div>
+              );
+            })}
+          </section>
+        )}
       </div>
     </div>
   );

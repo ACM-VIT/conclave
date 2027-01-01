@@ -1,4 +1,4 @@
-import { ASKED_TOO_OFTEN_ERROR } from "@conclave/meeting-core/waiting-room";
+import { ASKED_TOO_OFTEN_ERROR, KEPT_OUT_ERROR } from "@conclave/meeting-core/waiting-room";
 import { describe, expect, it } from "vitest";
 import {
   READY_TO_JOIN,
@@ -90,6 +90,14 @@ describe("what the join card is doing", () => {
     expect(at({ action: "join", connectionState: "error", error })).toEqual({
       kind: "declined",
       reason: ASKED_TOO_OFTEN_ERROR,
+    });
+  });
+
+  it("tells a removed person who can change that", () => {
+    const error = createMeetError(new Error(KEPT_OUT_ERROR));
+    expect(at({ action: "join", connectionState: "error", error })).toMatchObject({
+      kind: "failed",
+      reason: "A host has to let you back in.",
     });
   });
 

@@ -1562,6 +1562,7 @@ export const createSfuApp = ({
     for (const userKey of userKeys) {
       lookup.room.unblockUser(userKey);
     }
+    emitPendingUsersSnapshot(lookup.room);
 
     res.json({
       success: true,

@@ -97,6 +97,11 @@ const emitAdmissionChange = (socket: Socket, event: string, userKey: string) =>
       );
   });
 
+export const letBackIn = (socket: Socket, userKey: string) =>
+  emitAdmissionChange(socket, "admin:allowUsers", userKey).catch(() =>
+    emitAdmissionChange(socket, "admin:unblockUsers", userKey),
+  );
+
 const CreatedAdmission = z.object({ admissionCode: z.string().min(1) });
 
 export const createAdmission = (socket: Socket) =>

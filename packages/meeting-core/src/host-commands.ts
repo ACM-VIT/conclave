@@ -19,7 +19,7 @@ const closing = z.looseObject({
 
 /** What a host command carries before its ack, one schema per command. */
 export const HOST_COMMAND_PAYLOADS = {
-  kickUser: target.extend({ stayId: z.string().optional() }),
+  kickUser: target.extend({ stayId: z.string().optional(), keepOut: z.boolean().optional() }),
   closeRemoteProducer: z.looseObject({ producerId: z.string() }),
   "admin:closeUserMedia": z.looseObject({
     userId: z.string(),

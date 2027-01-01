@@ -27,7 +27,17 @@ const person = (userId: string): [string, Participant] => [
   { userId, isMuted: true, isCameraOff: true, isHandRaised: false } as Participant,
 ];
 
-const openPanel = async (emit: Socket["emit"]) => {
+const openPanel = async (emit: Socket["emit"], listeners = new Map<string, () => void>()) => {
+  const timed = {
+    emit: (event: string, payload: object, done: (error: null, response: unknown) => void) =>
+      emit(event, payload, (response: unknown) => done(null, response)),
+  };
+  const socket = {
+    emit,
+    timeout: () => timed,
+    on: (event: string, listener: () => void) => listeners.set(event, listener),
+    off: () => {},
+  } as unknown as Socket;
   await act(async () =>
     root.render(
       <ParticipantsPanel
@@ -35,7 +45,7 @@ const openPanel = async (emit: Socket["emit"]) => {
         currentUserId="priya#1"
         onClose={() => {}}
         getDisplayName={(userId) => userId.split("#")[0]}
-        socket={{ emit } as Socket}
+        socket={socket}
         isAdmin
         hostUserIds={["amara#1", "omar#1", "priya#1"]}
         ownerUserIds={["amara#1"]}
@@ -66,7 +76,43 @@ it("offers to take host away from another host, and nothing against the owner", 
 
   await open("omar");
   await act(async () => button("Take host away")!.click());
-  expect(emit).not.toHaveBeenCalled();
+  expect(emit).not.toHaveBeenCalledWith("demoteHost", expect.anything(), expect.anything());
   await act(async () => button("Confirm")!.click());
   expect(emit).toHaveBeenCalledWith("demoteHost", { userId: "omar#1" }, expect.any(Function));
+});
+
+it("keeps a removed person out, and lists them for every host until one lets them back in", async () => {
+  const blocked = new Map<string, string>();
+  const listeners = new Map<string, () => void>();
+  const sent = vi.fn();
+  await openPanel(((event: string, ...args: unknown[]) => {
+    const answer = args.pop() as (response: unknown) => void;
+    if (event === "admin:getAccessLists") {
+      answer({ access: { blockedUserKeys: [...blocked.keys()], names: Object.fromEntries(blocked) } });
+      return;
+    }
+    sent(event, args[0]);
+    if (event === "admin:allowUsers") answer({ success: false, error: "Nobody was let in." });
+    else {
+      blocked.clear();
+      answer({ success: true });
+    }
+  }) as never, listeners);
+  const hostsAreTold = () => act(async () => listeners.get("pendingUsersSnapshot")!());
+
+  await open("lena");
+  await act(async () => button("Remove")!.click());
+  await act(async () => button("Confirm remove")!.click());
+  expect(sent).toHaveBeenLastCalledWith("kickUser", { userId: "lena#1", keepOut: true });
+  expect(container.textContent).not.toContain("Removed");
+
+  blocked.set("person_lena", "Lena");
+  await hostsAreTold();
+  await act(async () => container.querySelector<HTMLElement>('[aria-label="Let Lena back in"]')!.click());
+  expect(sent.mock.calls.slice(1)).toEqual([
+    ["admin:allowUsers", { userKeys: ["person_lena"] }],
+    ["admin:unblockUsers", { userKeys: ["person_lena"] }],
+  ]);
+  await hostsAreTold();
+  expect(container.textContent).not.toContain("Removed");
 });

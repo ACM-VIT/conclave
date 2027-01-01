@@ -1,7 +1,7 @@
 import { readAiEnvironment } from "@conclave/ai/models";
 import { parseGuestJoinClaims } from "@conclave/meeting-core/guest-join-claims";
 import { joinTransportsRequestSchema } from "@conclave/meeting-core/join-transports";
-import { ASKED_TOO_OFTEN_ERROR } from "@conclave/meeting-core/waiting-room";
+import { ASKED_TOO_OFTEN_ERROR, KEPT_OUT_ERROR } from "@conclave/meeting-core/waiting-room";
 import { Admin } from "../../../config/classes/Admin.js";
 import { Client } from "../../../config/classes/Client.js";
 import type { Room, WaitingRequest } from "../../../config/classes/Room.js";
@@ -1079,7 +1079,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
           room.isBlocked(userKey, guestProof, guestLink)
         ) {
           Logger.info(`Blocked identity ${userId} denied access to room ${roomId}`);
-          respond(callback, { error: "You are not allowed to join this meeting." });
+          respond(callback, { error: KEPT_OUT_ERROR });
           return;
         }
 

@@ -393,7 +393,7 @@ export const bindAdminListenersOncePerSocket = (
     return socket.on(command, leased);
   }) as (command: HostCommand, handler: (...args: never[]) => unknown) => unknown;
 
-  onHostAction("kickUser", ({ userId: targetId, stayId }: { userId: string; stayId?: string }, cb?: AdminAck) => {
+  onHostAction("kickUser", ({ userId: targetId, stayId, keepOut }: { userId: string; stayId?: string; keepOut?: boolean }, cb?: AdminAck) => {
     const guard = ensureAdminRoom(context);
     if ("error" in guard) {
       respond(cb, guard);
@@ -431,14 +431,17 @@ export const bindAdminListenersOncePerSocket = (
       return;
     }
 
-    const kicked = kickClient(guard.room, normalizedTargetId, "Removed by host", {
-      io,
-      state,
-    });
+    const reason = "Removed by host";
+    const isHere = guard.room.getClient(normalizedTargetId) !== undefined;
+    const kicked =
+      keepOut && isHere && targetKey !== undefined
+        ? blockUserKey(guard.room, targetKey, { reason, kickPresent: true, io, state }).kickedUserIds
+        : kickClient(guard.room, normalizedTargetId, reason, { io, state });
     if (kicked.length === 0) {
       respond(cb, { error: "User not found" });
       return;
     }
+    if (keepOut) emitPendingUsersSnapshot(guard.room);
 
     Logger.warn(`Admin ${guard.adminId} kicked ${normalizedTargetId} in room ${guard.room.id}`);
     respond(cb, { success: true });
@@ -1098,6 +1101,7 @@ export const bindAdminListenersOncePerSocket = (
       for (const userKey of userKeys) {
         guard.room.unblockUser(userKey);
       }
+      emitPendingUsersSnapshot(guard.room);
 
       respond(cb, {
         success: true,

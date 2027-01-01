@@ -116,6 +116,27 @@ describe("what a host decides about a person by their ID", () => {
     expect((await back.join()).status).toBe("waiting");
   });
 
+  it("keeps a removed person out, whatever the host opens, until a host lets them back in", async () => {
+    const sfu = await startSfu();
+    const { host, member, memberId } = await callOfTwo(sfu);
+    const joinAgain = async (tab: string) =>
+      (await ben(sfu, tab)).tell("joinRoom", { roomId: ROOM, sessionId: tab });
+
+    await host.ask("kickUser", { userId: memberId, keepOut: true });
+    await member.heard("kicked");
+    await host.heard("pendingUsersSnapshot", (sent) => sent.users.length === 0);
+    expect((await joinAgain("second")).error).toMatch(/not allowed/);
+    await host.ask("lockRoom", { locked: false });
+    await host.ask("setNoGuests", { noGuests: true });
+    await host.ask("setNoGuests", { noGuests: false });
+    expect((await joinAgain("third")).error).toMatch(/not allowed/);
+    expect(host.events.filter((each) => each.event === "userRequestedJoin")).toHaveLength(1);
+
+    await host.ask("lockRoom", { locked: true });
+    await host.ask("admin:allowUsers", { userKeys: [personOf(memberId)] });
+    expect((await (await ben(sfu, "fourth")).join()).status).toBe("joined");
+  });
+
   it("lets in an address the host typed before that person came, until the host takes it back", async () => {
     const sfu = await startSfu();
     const host = await ada(sfu);
