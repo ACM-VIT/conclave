@@ -5432,7 +5432,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
 
         clearLocalAudioCapture()
         audioDeviceModule?.setMicrophoneMute(true)
-        audioDeviceModule?.setSpeakerMute(false)
+        audioDeviceModule?.setSpeakerMute(isCallOnHold)
         callAudioRouter.clearInput(audioDeviceModule)
         audioStartOrEnableOwner = 0L
         localAudioTargetEnabled = false
