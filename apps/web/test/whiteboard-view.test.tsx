@@ -78,3 +78,17 @@ it("moves the board with the hand while a panel is open", async () => {
   expect(shownAt(500, 300).x - before.x).toBeCloseTo(40);
   expect(shownAt(500, 300).y - before.y).toBeCloseTo(-25);
 });
+
+it("leaves the board still under the pen until the stroke ends", async () => {
+  const pen = (type: string) =>
+    act(async () => {
+      container.firstElementChild!.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1 }));
+      await vi.advanceTimersByTimeAsync(100);
+    });
+  const before = shownAt(500, 300);
+  await pen("pointerdown");
+  await resizeTo(WITH_A_PANEL);
+  expect(shownAt(500, 300)).toEqual(before);
+  await pen("pointerup");
+  expect(board.viewport.scale).toBeCloseTo(WITH_A_PANEL / WIDE);
+});

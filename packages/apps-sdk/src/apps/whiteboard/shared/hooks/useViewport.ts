@@ -43,17 +43,30 @@ export function useViewport(boardRef?: RefObject<HTMLElement | null>): ViewportC
     const board = boardRef?.current;
     if (!board) return;
     let settling: ReturnType<typeof setTimeout> | undefined;
-    const observer = new ResizeObserver(() => {
+    const pointersDown = new Set<number>();
+    const followWidth = () => {
       clearTimeout(settling);
       settling = setTimeout(() => {
         const width = board.clientWidth;
-        if (width > 0) setView((prev) => ({ ...prev, width, fullWidth: Math.max(prev.fullWidth, width) }));
+        if (width === 0 || pointersDown.size > 0) return;
+        setView((prev) => ({ ...prev, width, fullWidth: Math.max(prev.fullWidth, width) }));
       }, LAYOUT_SETTLES_MS);
-    });
+    };
+    const hold = ({ pointerId }: PointerEvent) => pointersDown.add(pointerId);
+    const release = ({ pointerId }: PointerEvent) => {
+      if (pointersDown.delete(pointerId)) followWidth();
+    };
+    const observer = new ResizeObserver(followWidth);
     observer.observe(board);
+    board.addEventListener("pointerdown", hold);
+    window.addEventListener("pointerup", release);
+    window.addEventListener("pointercancel", release);
     return () => {
       clearTimeout(settling);
       observer.disconnect();
+      board.removeEventListener("pointerdown", hold);
+      window.removeEventListener("pointerup", release);
+      window.removeEventListener("pointercancel", release);
     };
   }, [boardRef]);
 
