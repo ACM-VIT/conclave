@@ -200,6 +200,23 @@ describe("somebody whose connection drops", () => {
     amara.leave();
     expect(await noor.heard("hostChanged", undefined, before)).toMatchObject({ hostUserId: seatId("noor", "tab-5") });
   });
+
+  it("is shown away to a webinar's viewers, who learn nothing about each other", async () => {
+    const { sfu, host, slug } = await webinar({ publicAccess: true });
+    const speaker = await speak(sfu, host, account("Omar"));
+    const { seat: viewer } = await watchAs(sfu, slug, account("Vera"));
+    const { seat: neighbour } = await watchAs(sfu, slug, account("Nils"));
+    dies(speaker.seat);
+    dies(neighbour);
+    await pass(5_000);
+    const { seat: late } = await watchAs(sfu, slug, account("Lena"));
+    await late.heard("participantConnectionState");
+    for (const seat of [viewer, late]) {
+      expect(told(seat, "participantConnectionState")).toEqual([
+        ["participantConnectionState", speaker.userId, "reconnecting"],
+      ]);
+    }
+  });
 });
 
 describe("coming back in a new tab", () => {

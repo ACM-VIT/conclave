@@ -57,12 +57,11 @@ const connectionState = (
 const tellRoom = (room: Room, client: Client, notice: ReturnType<typeof connectionState>): void => {
   if (client.isWebinarAttendee) return;
   for (const other of room.clients.values()) {
-    if (other.id !== client.id && !other.isWebinarAttendee) other.socket.emit("participantConnectionState", notice);
+    if (other.id !== client.id) other.socket.emit("participantConnectionState", notice);
   }
 };
 
 export const tellWhoIsAway = (room: Room, newcomer: Client): void => {
-  if (newcomer.isWebinarAttendee) return;
   for (const [userId, line] of room.lostLines) {
     const client = room.getClient(userId);
     if (!line.isAway || !client || client.isWebinarAttendee || userId === newcomer.id) continue;
