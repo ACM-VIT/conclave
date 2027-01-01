@@ -1331,7 +1331,7 @@ function JoinScreen({
             handlers: joinIntent.handlersFor("new"),
           };
         }
-        if (isRejoining) return { label: busyLabel, isBusy: true, onPress: joinMeeting };
+        if (isRejoining) return { label: busyLabel, isBusy: true };
         return asksInviteCode
           ? { label: "Join", onPress: sendInviteCode }
           : { label: phase.kind === "ended" ? "Try again" : "Join", isDisabled: !canSubmit, onPress: joinMeeting, handlers: joinHandlers };
@@ -1658,7 +1658,7 @@ function JoinScreen({
                     pasteIntoCode(e, e.currentTarget, e.clipboardData.getData("text"));
                   }}
                   onKeyDown={(e) => {
-                    if (e.key !== "Enter" || e.nativeEvent.isComposing || !canSubmit) return;
+                    if (e.key !== "Enter" || e.nativeEvent.isComposing || !canSubmit || isRejoining) return;
                     const input = e.currentTarget;
                     if (codeField.onThisPage && input.value !== joinCode) {
                       applyFieldEdit(input, { start: 0, end: input.value.length, text: joinCode });

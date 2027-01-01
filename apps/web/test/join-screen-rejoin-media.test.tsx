@@ -281,6 +281,20 @@ describe("Rejoin on the end screen", () => {
     expect(getUserMedia).not.toHaveBeenCalled();
   });
 
+  it("does not let a press on Joining… or Enter drop the devices", async () => {
+    const pending = holdCapture();
+    const { join } = await rejoin();
+    await click("Joining…");
+    const code = container.querySelector('input[placeholder="Enter a code or link"]')!;
+    await act(async () => code.dispatchEvent(
+      new browser.KeyboardEvent("keydown", { key: "Enter", bubbles: true }) as unknown as Event,
+    ));
+    expect(join).not.toHaveBeenCalled();
+    await act(async () => pending.resolve(capture("audio")));
+    expect(join).toHaveBeenCalledOnce();
+    expect(commitMedia).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ isMicOn: true, isCameraOn: true }));
+  });
+
   it("stays on the join card if a device does not open", async () => {
     refuseCapture();
     const { join } = await rejoin();
