@@ -67,4 +67,5 @@ internal fun useUnansweredTransports(media: WebRTCClient) {
     set("receiveTransportCreation", Mutex())
     set("transportConnects", ConcurrentHashMap<String, Any>())
     set("produceAnswers", ConcurrentHashMap<String, Any>())
+    set("produceFailures", ConcurrentHashMap<String, Throwable>())
 }

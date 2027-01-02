@@ -1,5 +1,6 @@
 import { EventEmitter } from "node:events";
 import { describe, expect, it, vi } from "vitest";
+import { TURNED_OFF_BY_HOST } from "@conclave/meeting-core/host-commands";
 import type { Producer, WebRtcTransport } from "mediasoup/types";
 import type { Server as SocketIOServer, Socket } from "socket.io";
 import { Admin } from "../config/classes/Admin.js";
@@ -16,10 +17,12 @@ const makeHarness = ({
   admin = false,
   unmuteAllowed = true,
   videoAllowed = true,
+  screenShareAllowed = true,
 }: {
   admin?: boolean;
   unmuteAllowed?: boolean;
   videoAllowed?: boolean;
+  screenShareAllowed?: boolean;
 } = {}) => {
   const handlers = new Map<string, SocketHandler>();
   const roomBroadcast = { emit: vi.fn() };
@@ -44,6 +47,7 @@ const makeHarness = ({
     channelId: "instance:room",
     isParticipantUnmuteAllowed: unmuteAllowed,
     isParticipantVideoAllowed: videoAllowed,
+    isParticipantScreenShareAllowed: screenShareAllowed,
     refreshWebcamReceiverCapacityProof,
   };
   const room = roomState as unknown as Room;
@@ -75,12 +79,16 @@ const makeHarness = ({
     setParticipantMediaPermissions: (permissions: {
       unmuteAllowed?: boolean;
       videoAllowed?: boolean;
+      screenShareAllowed?: boolean;
     }) => {
       if (permissions.unmuteAllowed !== undefined) {
         roomState.isParticipantUnmuteAllowed = permissions.unmuteAllowed;
       }
       if (permissions.videoAllowed !== undefined) {
         roomState.isParticipantVideoAllowed = permissions.videoAllowed;
+      }
+      if (permissions.screenShareAllowed !== undefined) {
+        roomState.isParticipantScreenShareAllowed = permissions.screenShareAllowed;
       }
     },
     transportProduce,
@@ -91,6 +99,7 @@ const addProducer = (
   client: Client,
   kind: "audio" | "video",
   initialPaused = true,
+  type: "webcam" | "screen" = "webcam",
 ): {
   producer: Producer;
   close: ReturnType<typeof vi.fn>;
@@ -101,9 +110,9 @@ const addProducer = (
   const events = new EventEmitter();
   const observer = new EventEmitter();
   const producerState = {
-    id: `${kind}-producer`,
+    id: type === "webcam" ? `${kind}-producer` : `${type}-${kind}-producer`,
     kind,
-    appData: { type: "webcam" },
+    appData: { type },
     paused: initialPaused,
     on: events.on.bind(events),
     observer,
@@ -162,6 +171,8 @@ describe("participant media permissions", () => {
     const pausedAudio = addProducer(pausedParticipant, "audio", true);
     const hostAudio = addProducer(host, "audio", false);
     const hostVideo = addProducer(host, "video", false);
+    const participantScreen = addProducer(participant, "video", false, "screen");
+    const hostScreen = addProducer(host, "video", false, "screen");
     const clients = new Map<string, Client>([
       [participant.id, participant],
       [pausedParticipant.id, pausedParticipant],
@@ -173,11 +184,15 @@ describe("participant media permissions", () => {
       clients,
       isParticipantUnmuteAllowed: true,
       isParticipantVideoAllowed: true,
+      isParticipantScreenShareAllowed: true,
       setParticipantUnmuteAllowed: (allowed: boolean) => {
         roomState.isParticipantUnmuteAllowed = allowed;
       },
       setParticipantVideoAllowed: (allowed: boolean) => {
         roomState.isParticipantVideoAllowed = allowed;
+      },
+      setParticipantScreenShareAllowed: (allowed: boolean) => {
+        roomState.isParticipantScreenShareAllowed = allowed;
       },
       getClient: (userId: string) => clients.get(userId),
       removeProducerIndexById: vi.fn(),
@@ -242,10 +257,24 @@ describe("participant media permissions", () => {
       {
         unmuteAllowed: false,
         videoAllowed: false,
+        screenShareAllowed: true,
         roomId: room.id,
       },
     );
     expect(state.transcriptRelays.syncRoom).toHaveBeenCalledWith(room);
+    expect(participantScreen.close).not.toHaveBeenCalled();
+
+    applyRoomPolicyUpdate(io, state, room, { participantScreenShareAllowed: false });
+
+    expect(participantScreen.close).toHaveBeenCalledOnce();
+    expect(hostScreen.close).not.toHaveBeenCalled();
+    expect(participantEmit).toHaveBeenLastCalledWith("admin:mediaEnforced", {
+      roomId: room.id,
+      userId: participant.id,
+      action: "closed",
+      reason: "Screen sharing disabled by host",
+      producers: [{ producerId: "screen-video-producer", kind: "video", type: "screen" }],
+    });
   });
 
   it("blocks a participant from resuming microphone and camera", async () => {
@@ -342,9 +371,11 @@ describe("participant media permissions", () => {
 
     expect(audioCallback).toHaveBeenCalledWith({
       error: "The host has blocked participants from unmuting",
+      code: TURNED_OFF_BY_HOST,
     });
     expect(videoCallback).toHaveBeenCalledWith({
       error: "The host has blocked participants from turning on video",
+      code: TURNED_OFF_BY_HOST,
     });
     expect(transportProduce).not.toHaveBeenCalled();
   });
@@ -394,7 +425,56 @@ describe("participant media permissions", () => {
     expect(close).toHaveBeenCalledOnce();
     expect(callback).toHaveBeenCalledWith({
       error: "The host has blocked participants from unmuting",
+      code: TURNED_OFF_BY_HOST,
     });
+  });
+
+  it("refuses a participant's screen once the host turns sharing off, also in flight", async () => {
+    const participant = makeHarness();
+    const host = makeHarness({ admin: true, screenShareAllowed: false });
+    type Produce = (
+      data: object,
+      callback: (response: { producerId?: string; error?: string }) => void,
+    ) => Promise<void>;
+    const share = (harness: typeof participant) => {
+      const callback = vi.fn();
+      const published = (harness.handlers.get("produce") as unknown as Produce)(
+        {
+          transportId: "producer-transport",
+          kind: "video",
+          rtpParameters: {},
+          appData: { type: "screen", paused: false },
+        },
+        callback,
+      );
+      return { callback, published };
+    };
+    let finishProduce!: (producer: Producer) => void;
+    participant.transportProduce.mockReturnValue(
+      new Promise<Producer>((resolve) => {
+        finishProduce = resolve;
+      }),
+    );
+    const close = vi.fn();
+
+    const started = share(participant);
+    await vi.waitFor(() => expect(participant.transportProduce).toHaveBeenCalledOnce());
+    participant.setParticipantMediaPermissions({ screenShareAllowed: false });
+    finishProduce({ id: "late-screen", kind: "video", rtpParameters: {}, close } as unknown as Producer);
+    await started.published;
+    const again = share(participant);
+    await again.published;
+    void share(host);
+
+    const refusal = {
+      error: "The host has blocked participants from sharing their screen",
+      code: TURNED_OFF_BY_HOST,
+    };
+    expect(close).toHaveBeenCalledOnce();
+    expect(started.callback).toHaveBeenCalledWith(refusal);
+    expect(again.callback).toHaveBeenCalledWith(refusal);
+    expect(participant.transportProduce).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(host.transportProduce).toHaveBeenCalledOnce());
   });
 
   it("re-pauses media when the host disables it during resume", async () => {

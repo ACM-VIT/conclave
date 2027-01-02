@@ -2157,6 +2157,7 @@ final class WebRTCClient: NSObject, ObservableObject {
 
     private var sendProducerOperationQueues: [ObjectIdentifier: DispatchQueue] = [:]
     private var lastWebcamProducerSignalingError: Error?
+    private var webcamProduceFailures: [String: Error] = [:]
     private var lastScreenProducerSignalingError: Error?
     private var audioProducerBandwidthQuality: ConnectionQuality = .unknown
     private var screenProducerBandwidthQuality: ConnectionQuality = .unknown
@@ -2458,10 +2459,11 @@ final class WebRTCClient: NSObject, ObservableObject {
             }
             return producerId
         } catch {
-            if generation == configurationGeneration, transport === sendTransport, kind == "video" {
-                if type == .webcam {
+            if generation == configurationGeneration, transport === sendTransport {
+                if type == .webcam { webcamProduceFailures[kind] = error }
+                if kind == "video", type == .webcam {
                     lastWebcamProducerSignalingError = error
-                } else if type == .screen {
+                } else if kind == "video", type == .screen {
                     lastScreenProducerSignalingError = error
                 }
             }
@@ -3361,25 +3363,31 @@ final class WebRTCClient: NSObject, ObservableObject {
             for: .webcam,
             setting: configuredCameraDegradationPreference
         )
-        let result: MediaProducerCreationResult
-            = try await performTransportOperation(on: queue) {
-                let producer = try request.transport.createProducer(
-                    for: request.track,
-                    encodings: request.encodings,
-                    codecOptions: request.codecOptions,
-                    codec: request.codec,
-                    appData: request.appData
-                )
-                if producer.kind != .audio {
-                    producer.updateSenderParameters { parameters in
-                        var next = parameters
-                        next.degradationPreference = Self.degradationPreference(for: cameraDegradation)
-                        return next
+        let kind = track.kind
+        webcamProduceFailures[kind] = nil
+        do {
+            let result: MediaProducerCreationResult
+                = try await performTransportOperation(on: queue) {
+                    let producer = try request.transport.createProducer(
+                        for: request.track,
+                        encodings: request.encodings,
+                        codecOptions: request.codecOptions,
+                        codec: request.codec,
+                        appData: request.appData
+                    )
+                    if producer.kind != .audio {
+                        producer.updateSenderParameters { parameters in
+                            var next = parameters
+                            next.degradationPreference = Self.degradationPreference(for: cameraDegradation)
+                            return next
+                        }
                     }
+                    return MediaProducerCreationResult(producer: producer)
                 }
-                return MediaProducerCreationResult(producer: producer)
-            }
-        return try await confirmProducer(result.producer, label: label, queue: queue)
+            return try await confirmProducer(result.producer, label: label, queue: queue)
+        } catch {
+            throw webcamProduceFailures.removeValue(forKey: kind) ?? error
+        }
     }
 
     private static func makeSendTransportOperationQueue() -> DispatchQueue {

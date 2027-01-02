@@ -1933,10 +1933,12 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
     private var joinTransports: JoinTransports? = null
     private val transportConnects = ConcurrentHashMap<String, CompletableDeferred<Boolean>>()
     private val produceAnswers = ConcurrentHashMap<String, CompletableDeferred<Throwable?>>()
+    private val produceFailures = ConcurrentHashMap<String, Throwable>()
 
     private fun forgetTransportSignals() {
         transportConnects.clear()
         produceAnswers.clear()
+        produceFailures.clear()
     }
 
     internal fun configure(
@@ -4145,9 +4147,10 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
     }
 
     private fun requireRegisteredProducer(producer: Producer, label: String): Producer {
+        val failure = produceFailures.remove(label)
         if (producer.id.isBlank() || producer.isClosed) {
             closeSendProducer(producer)
-            throw ErrorException("SFU did not acknowledge $label producer")
+            throw failure ?: ErrorException("SFU did not acknowledge $label producer")
         }
         return producer
     }
@@ -7387,7 +7390,10 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         val rtpParameters: String,
         val type: ProducerType,
         val details: ProducerAppData?,
-    )
+    ) {
+        val label: String
+            get() = if (kind == "audio") "microphone" else type.rawValue
+    }
 
     private suspend fun sendProduceSignal(
         signal: ProduceSignal,
@@ -7407,6 +7413,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
             )
         }
     } catch (error: Throwable) {
+        if (reservedId == null) produceFailures[signal.label] = error
         if (signal.kind == "video" && signal.type == ProducerType.webcam) {
             lastWebcamProducerSignalingError = error
         } else if (signal.kind == "video" && signal.type == ProducerType.screen) {

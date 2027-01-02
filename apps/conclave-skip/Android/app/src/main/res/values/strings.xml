@@ -318,6 +318,7 @@
     <string name="ctl_reason_audio_only">Off in audio-only mode</string>
     <string name="ctl_reason_host_mic">Disabled by the host</string>
     <string name="ctl_reason_host_camera">Disabled by the host</string>
+    <string name="ctl_reason_host_share">Disabled by the host</string>
     <string name="ctl_reason_permission">Access is off in Settings</string>
     <string name="ctl_toast_reconnecting">Available after the call reconnects.</string>
     <string name="ctl_toast_offline">You’re offline. This will be available when you reconnect.</string>
@@ -325,6 +326,7 @@
     <string name="ctl_toast_audio_only">Your camera is off in audio-only mode.</string>
     <string name="ctl_toast_host_mic">The host turned off microphones for participants.</string>
     <string name="ctl_toast_host_camera">The host turned off cameras for participants.</string>
+    <string name="ctl_toast_host_share">The host turned off screen sharing for participants.</string>
     <string name="ctl_camera_denied_title">Camera access is off</string>
     <string name="ctl_camera_denied_body">Allow camera access in Settings to use video in meetings.</string>
     <string name="ctl_mic_denied_title">Microphone access is off</string>
@@ -628,7 +630,6 @@
     <string name="stg_banner_offline">You’re offline. We’ll reconnect when your connection is back.</string>
     <string name="stg_banner_captive_portal">This Wi-Fi network needs you to sign in.</string>
     <string name="stg_banner_reconnecting">Reconnecting to the meeting…</string>
-    <string name="stg_banner_attempt">Attempt %1$d of %2$d</string>
     <string name="stg_banner_server_restart">The meeting server is restarting. You’ll be reconnected automatically.</string>
     <string name="stg_banner_on_hold">Your call is on hold.</string>
     <string name="stg_banner_audio_paused">Your audio is paused while another call or app uses it.</string>

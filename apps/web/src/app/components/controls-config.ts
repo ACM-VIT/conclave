@@ -38,6 +38,7 @@ import type {
   WebinarLinkResponse,
   WebinarUpdateRequest,
 } from "../lib/types";
+import type { MutedTalkNote } from "../hooks/useMutedTalkNote";
 import { HOTKEYS } from "../lib/hotkeys";
 
 export interface ControlsBarProps {
@@ -50,8 +51,10 @@ export interface ControlsBarProps {
   isMuted: boolean;
   isMicrophoneUnmuteDisabled?: boolean;
   isMicrophoneStarting?: boolean;
+  mutedTalkNote?: MutedTalkNote;
   isCameraOff: boolean;
   isCameraEnableDisabled?: boolean;
+  isScreenShareDisabledByHost?: boolean;
   isAudioOnly?: boolean;
   isScreenSharing: boolean;
   activeScreenShareId: string | null;
@@ -214,7 +217,8 @@ function canManageDevPlayground(p: ControlsBarProps): boolean {
 export function buildControlsConfig(p: ControlsBarProps): ControlsConfig {
   const canStartScreenShare = !p.activeScreenShareId || p.isScreenSharing;
   const screenShareDisabled =
-    !canStartScreenShare || Boolean(p.isAudioOnly && !p.isScreenSharing);
+    !canStartScreenShare ||
+    Boolean((p.isAudioOnly || p.isScreenShareDisabledByHost) && !p.isScreenSharing);
   const appsPanelOwnsApps = Boolean(p.onToggleApps);
 
   const sideControls: ControlDescriptor[] = [];
@@ -319,7 +323,9 @@ export function buildControlsConfig(p: ControlsBarProps): ControlsConfig {
   const screenShareDescriptor: ControlDescriptor | null = p.onToggleScreenShare ? {
     id: "screen-share",
     icon: Monitor,
-    label: p.isAudioOnly && !p.isScreenSharing
+    label: p.isScreenShareDisabledByHost && !p.isScreenSharing
+      ? "Screen sharing disabled by host"
+      : p.isAudioOnly && !p.isScreenSharing
       ? "Screen sharing disabled in audio-only mode"
       : !canStartScreenShare
       ? "Someone else is presenting"

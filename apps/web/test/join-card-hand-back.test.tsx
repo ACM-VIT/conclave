@@ -47,16 +47,15 @@ const liveDevices = () =>
 
 const pressJoin = async () => {
   const stream = new FakeStream(card) as unknown as MediaStream;
-  const { refs, state } = rig.rig();
+  const { refs, media } = rig.rig();
   await act(async () => {
-    refs.localStreamRef.current = stream;
+    media.adoptLocalStream(stream);
     refs.deviceIntents.dispatch({
       type: "set",
       audio: card.some(({ kind }) => kind === "audio"),
       video: card.some(({ kind }) => kind === "video"),
     });
     refs.skipMutedMicWarmupRef.current = true;
-    state.setLocalStream(stream);
   });
   card = [];
   await act(async () => {

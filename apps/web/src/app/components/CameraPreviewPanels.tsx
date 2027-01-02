@@ -37,7 +37,7 @@ export default function CameraPreviewPanels({
           onClose={settings.onClose}
           onFailed={settings.onStopCameraPreview}
         >
-          <DeviceSettingsPanel {...settings} />
+          <DeviceSettingsPanel key={settings.initialTab} {...settings} />
         </MeetingPanelBoundary>
       ) : null}
     </>

@@ -1499,10 +1499,10 @@ export function useVoiceAgentParticipant({
 
   useEffect(() => {
     if (status === "idle") return;
-    if (!isJoined) {
+    if (!isJoined || !isAdmin) {
       stop();
     }
-  }, [isJoined, status, stop]);
+  }, [isAdmin, isJoined, status, stop]);
 
   useEffect(() => {
     if (status !== "starting" && status !== "running") return;
