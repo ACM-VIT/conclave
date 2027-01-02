@@ -4,6 +4,7 @@ import {
   askLineAfterWaking,
   hearLine,
   isCutOff,
+  isWake,
   LINE_ANSWER_MS,
   LINE_PATIENCE_MS,
   LINE_QUIET_MS,
@@ -173,5 +174,16 @@ describe("what is known of the whole call", () => {
   it("does not push the deadline of an open question back when it is asked again", () => {
     const once = askLine(quietLine, 7_000);
     expect(askLine(once, 9_000)).toBe(once);
+  });
+});
+
+describe("telling a wake from a tab the browser slowed down", () => {
+  it.each([
+    ["a visible page that ticks every second", 1_000, false, false],
+    ["a visible page that stood still for some seconds", 6_000, false, true],
+    ["a hidden tab whose timers run once a minute", 60_000, true, false],
+    ["a hidden tab on a laptop that slept", 600_000, true, true],
+  ])("%s", (_name, gapMs, isHidden, expected) => {
+    expect(isWake(gapMs, isHidden)).toBe(expected);
   });
 });

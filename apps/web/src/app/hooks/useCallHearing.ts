@@ -8,11 +8,11 @@ import {
   HEARING_TICK_MS,
   hearLine,
   isCutOff,
+  isWake,
   listenToPath,
   readTransport,
   shouldAskLine,
   shouldGiveUpLine,
-  WAKE_GAP_MS,
   type CallHearing,
   type LineHearing,
   type PathHearing,
@@ -138,7 +138,7 @@ export function useCallHearing(options: CallHearingOptions) {
       const now = Date.now();
       const gap = now - tickedAt;
       tickedAt = now;
-      if (gap >= WAKE_GAP_MS) wakeUp(now);
+      if (isWake(gap, document.hidden)) wakeUp(now);
       if (optionsRef.current.isInCall()) {
         directions.forEach(listen);
         return;

@@ -10188,7 +10188,6 @@ export function useMeetSocket({
         isPausing: Boolean(cancelBackoff),
         isDialling: !socketRef.current?.connected,
       });
-      if (options?.networkIsBack) reconnectAttemptsRef.current = 0;
       if (decision.redial) {
         redialRef.current = true;
         connectionRequestRef.current?.abort();

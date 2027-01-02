@@ -7,6 +7,7 @@ let rig: CallRig | null = null;
 afterEach(async () => {
   await stopRig(rig);
   rig = null;
+  Reflect.deleteProperty(document, "hidden");
 });
 
 const inCall = async (options: RigOptions = { publish: true }) => {
@@ -39,6 +40,12 @@ const tellBrowser = (event: string, target: EventTarget = window) =>
   act(async () => {
     target.dispatchEvent(new Event(event));
   });
+const hideTab = () => Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+const letClockJump = async (call: CallRig, ms: number) => {
+  vi.setSystemTime(Date.now() + ms - 1_000);
+  await call.advance(1_000);
+};
+const dials = (call: CallRig) => call.sockets.length;
 
 describe("a person whose internet dies while the laptop stays connected", () => {
   it("is told within five seconds, until the call is heard again", async () => {
@@ -288,5 +295,48 @@ describe("somebody who knocks", () => {
     }
     expect(line.connected).toBe(true);
     expect(dials(rig)).toBe(1);
+  });
+});
+
+describe("the end of the attempts", () => {
+  it("comes although the browser keeps saying it is online", async () => {
+    const call = await inCall();
+    call.cut();
+    await secondsUntil(call, () => dials(call) > 1, 60_000);
+    for (let hint = 0; hint < 130 && call.api.reconnectPhase !== "failed"; hint += 1) {
+      await tellBrowser("online");
+      await call.advance(1_000);
+    }
+    expect(call.api.reconnectPhase).toBe("failed");
+  });
+});
+
+describe("a hidden tab whose timers the browser runs once a minute", () => {
+  it("does not take that for a wake and hang up the dial that waits", async () => {
+    const call = await inCall();
+    hideTab();
+    call.cut();
+    await secondsUntil(call, () => dials(call) > 1, 60_000);
+    await call.advance(1_000);
+    const before = dials(call);
+    for (let minute = 0; minute < 2; minute += 1) {
+      await letClockJump(call, 60_000);
+      await call.advance(4_000);
+    }
+    expect(dials(call)).toBe(before);
+  });
+
+  it("still knows a night with a closed lid when it sees one", async () => {
+    const call = await inCall();
+    hideTab();
+    call.cut();
+    await secondsUntil(call, () => dials(call) > 1, 60_000);
+    await call.advance(1_000);
+    const before = dials(call);
+    call.restoreNetwork();
+    await letClockJump(call, 3_600_000);
+    await call.advance(1_000);
+    expect(dials(call)).toBeGreaterThan(before);
+    expect(call.socket?.connected).toBe(true);
   });
 });

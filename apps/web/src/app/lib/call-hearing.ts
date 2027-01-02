@@ -9,6 +9,10 @@ export const LINE_QUIET_MS = 6_500;
 export const LINE_ANSWER_MS = 3_000;
 export const LINE_PATIENCE_MS = 10_000;
 export const WAKE_GAP_MS = 5_000;
+export const HIDDEN_WAKE_GAP_MS = 90_000;
+
+export const isWake = (gapMs: number, isHidden: boolean): boolean =>
+  gapMs >= (isHidden ? HIDDEN_WAKE_GAP_MS : WAKE_GAP_MS);
 
 type ConnectivityStat = {
   type?: string;
