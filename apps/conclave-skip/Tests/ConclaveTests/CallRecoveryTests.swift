@@ -334,6 +334,16 @@ struct CallRecoveryTests {
         await rig.finish()
     }
 
+    @Test(arguments: [(0, 20.0), (30, 30.0)])
+    func aWrongOfflineReportDoesNotShortenTheWaitTheServerAskedFor(retryAfterSeconds: Int, expected: Double) {
+        var recovery = CallRecovery()
+        recovery.lineLost(now: 0.0)
+        recovery.tryStarted(now: 0.0)
+        recovery.tryFailed(now: 0.0, retryAfterSeconds: retryAfterSeconds)
+        #expect(recovery.step(now: 0.0, isOffline: true) == .pause(seconds: expected))
+        #expect(recovery.step(now: expected, isOffline: true) == .tryNow)
+    }
+
     @Test func aChangeOfNetworkInTheWaitingRoomKnocksAgain() async {
         let rig = Rig()
         rig.line = .waitingRoom

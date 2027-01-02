@@ -98,7 +98,7 @@ struct CallRecovery: Equatable {
             return remaining > 0.0 ? .pause(seconds: remaining) : .dropTry
         case .waiting:
             if refusals >= Self.refusalLimit { return .giveUp }
-            let dueAt = isOffline ? lastMoveAt + Self.offlineTrySeconds : nextTryAt
+            let dueAt = isOffline ? max(lastMoveAt + Self.offlineTrySeconds, nextTryAt) : nextTryAt
             if isDueNow || now >= dueAt { return .tryNow }
             let endsAt = lostAt + Self.limitSeconds
             if now >= endsAt { return .giveUp }
