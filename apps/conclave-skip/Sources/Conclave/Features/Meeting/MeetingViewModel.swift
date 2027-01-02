@@ -2239,7 +2239,7 @@ final class MeetingViewModel {
             let eventContext = self.currentSocketEventContext()
             Task { @MainActor in
                 guard self.isCurrentSocketEvent(eventContext, roomId: notification.roomId) else { return }
-                if self.shouldBufferRoomSnapshotDuringJoin {
+                if self.shouldBufferRoomSnapshotDuringJoin, !self.state.isLocalIdentityUserId(notification.userId) {
                     self.appendPendingPreAckRosterEvent(.participantMuted(notification))
                     return
                 }
@@ -2252,7 +2252,7 @@ final class MeetingViewModel {
             let eventContext = self.currentSocketEventContext()
             Task { @MainActor in
                 guard self.isCurrentSocketEvent(eventContext, roomId: notification.roomId) else { return }
-                if self.shouldBufferRoomSnapshotDuringJoin {
+                if self.shouldBufferRoomSnapshotDuringJoin, !self.state.isLocalIdentityUserId(notification.userId) {
                     self.appendPendingPreAckRosterEvent(.participantCameraOff(notification))
                     return
                 }
@@ -2812,7 +2812,14 @@ final class MeetingViewModel {
 
         guard muted else { return }
 
+        turnOffPendingEntryMedia(mic: true)
         applyLocalMuteNow(context: context ?? currentSocketEventContext())
+    }
+
+    private func turnOffPendingEntryMedia(mic: Bool = false, camera: Bool = false) {
+        guard let pending = state.pendingEntryMediaIntent else { return }
+        state.pendingEntryMediaIntent = EntryMediaIntent(mic: pending.mic && !mic, camera: pending.camera && !camera,
+                                                         generation: pending.generation)
     }
 
     private func applyLocalMuteNow(context: SocketEventContext) {
@@ -2853,6 +2860,7 @@ final class MeetingViewModel {
     private func applyLocalCameraOffStateFromServer(_ cameraOff: Bool, context: SocketEventContext? = nil) {
 
         guard cameraOff else { return }
+        turnOffPendingEntryMedia(camera: true)
         let eventContext = context ?? currentSocketEventContext()
 
         localCameraIntentRevision += 1
