@@ -350,7 +350,7 @@ class FakeEmitter {
 
 export class FakeProducer {
   closed = false;
-  paused = false;
+  paused: boolean;
   readonly rtpParameters: { codecs: Array<{ mimeType: string }>; encodings: Array<Record<string, unknown>> };
   readonly rtpSender: { getParameters: () => { encodings: Array<Record<string, unknown>> }; setParameters: () => Promise<void> };
   readonly observer = new FakeEmitter();
@@ -364,6 +364,7 @@ export class FakeProducer {
     readonly appData: Record<string, unknown>,
     encodings: Array<Record<string, unknown>> | undefined,
   ) {
+    this.paused = track !== null && !track.enabled;
     const parameters = (encodings ?? [{}]).map((encoding) => ({ ...encoding }));
     this.rtpParameters = {
       codecs: [{ mimeType: kind === "video" ? "video/VP8" : "audio/opus" }],
@@ -381,10 +382,12 @@ export class FakeProducer {
 
   pause() {
     this.paused = true;
+    if (this.track) this.track.enabled = false;
   }
 
   resume() {
     this.paused = false;
+    if (this.track) this.track.enabled = true;
   }
 
   close() {
@@ -398,6 +401,7 @@ export class FakeProducer {
     if (this.closed) throw new Error("closed");
     if (this.world.refuse("replaceTrack")) throw new Error("the rig refused replaceTrack");
     this.track = track;
+    if (track) track.enabled = !this.paused;
     this.world.sent.push({ producer: this.id, source: track?.source ?? null });
   }
 
@@ -983,6 +987,7 @@ export const createInCallRig = async (
         updateVideoQualityRef: media.updateVideoQualityRef,
         requestMediaPermissions: media.requestMediaPermissions,
         requestAudioProducerRecovery: media.requestAudioProducerRecovery,
+        applyMicrophoneChoice: media.applyMicrophoneChoice,
         requestCameraProducerRecovery: media.requestCameraProducerRecovery,
         runCameraTrackOperation: media.runCameraTrackOperation,
         prepareAudioPublishTrack: media.prepareAudioPublishTrack,

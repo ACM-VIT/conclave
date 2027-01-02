@@ -246,7 +246,7 @@
   },
   "packages/sfu/server/admin/controlPlane.ts": {
     "conclave/no-comments": {
-      "count": 40
+      "count": 39
     }
   },
   "packages/sfu/server/admin/moderation.ts": {
@@ -467,11 +467,6 @@
   "packages/sfu/server/socket/handlers/authorityHandlers.ts": {
     "conclave/no-comments": {
       "count": 2
-    }
-  },
-  "packages/sfu/server/socket/handlers/disconnectHandlers.ts": {
-    "conclave/no-comments": {
-      "count": 9
     }
   },
   "packages/sfu/server/socket/handlers/gameHandlers.ts": {

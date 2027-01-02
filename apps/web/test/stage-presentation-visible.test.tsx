@@ -86,12 +86,16 @@ function stageHarness(
   remoteIds: string[],
   selfViewMode: MeetSelfViewMode,
   selfViewCorner: MeetSelfViewCorner = DEFAULT_MEET_VIEW_SETTINGS.selfViewCorner,
+  awayId?: string,
 ) {
   gridSize = DESKTOP;
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  const participants = new Map(remoteIds.map((id) => [id, cameraParticipant(id)]));
+  const participants = new Map(remoteIds.map((id) => [id, {
+    ...cameraParticipant(id),
+    ...(id === awayId ? { connectionStatus: { state: "reconnecting" as const } } : {}),
+  }]));
   let settings: MeetViewSettings = { ...DEFAULT_MEET_VIEW_SETTINGS, selfViewMode, selfViewCorner };
   let draw = () => {};
   const setSettings = (update: SetStateAction<MeetViewSettings>) => {
@@ -447,4 +451,12 @@ it("names no hidden camera as a focus", () => {
   const narrow = render("auto", STAGE_SIZES[1], true);
   expect(narrow.getAttribute("data-meet-room-tiling-visible-ids")).toBe("");
   expect(published().focusIds).toEqual([]);
+});
+
+it.each([
+  [undefined, "carol is presenting"],
+  ["carol", "carol is reconnecting"],
+])("says on the shared screen what its presenter is doing when %s is away", (awayId, words) => {
+  const grid = stageHarness(["carol"], "auto", undefined, awayId)("auto", DESKTOP, true);
+  expect(grid.querySelector("[data-meet-presentation-tile]")?.textContent).toBe(words);
 });

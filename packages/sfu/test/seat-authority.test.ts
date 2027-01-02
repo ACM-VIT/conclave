@@ -106,6 +106,7 @@ const sfu = () => {
       data: { user },
       connected: true,
       handshake: { address: "127.0.0.1", headers: {}, auth: {} },
+      conn: { on: () => {}, close: () => {} },
       on(event: string, listener: Listener) {
         handlers.set(event, listener);
         return socket;

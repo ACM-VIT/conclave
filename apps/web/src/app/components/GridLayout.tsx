@@ -380,8 +380,10 @@ const trackAspect = (stream: MediaStream | null) => {
   return width > 0 && height > 0 ? width / height : null;
 };
 
-const formatPresentingLabel = (presenterName: string) =>
-  presenterName === "You" ? "You're presenting" : `${presenterName} is presenting`;
+const presentingLabel = (presenterName: string, isPresenterAway: boolean) => {
+  if (isPresenterAway) return `${presenterName} is reconnecting`;
+  return presenterName === "You" ? "You're presenting" : `${presenterName} is presenting`;
+};
 
 const participantHasLiveVideo = (participant: Participant) =>
   hasLiveVideo(getRenderableParticipantVideoStream(participant));
@@ -839,6 +841,9 @@ function GridLayout({
   soloInvite = null,
   shareFullscreen,
 }: GridLayoutProps) {
+  const isPresenterAway =
+    participants.get(presentationPresenterId ?? "")?.connectionStatus?.state ===
+    "reconnecting";
   const stageBoxRef = useRef<HTMLDivElement>(null);
   const localVideoRef = useRef<HTMLVideoElement>(null);
   const localGridTileRef = useRef<HTMLDivElement>(null);
@@ -2133,6 +2138,7 @@ function GridLayout({
             stream={presentationStream}
             presenterName={presenterName}
             presenterId={presentationPresenterId}
+            isPresenterAway={isPresenterAway}
             size={slot === "main" ? "stage" : "rail"}
             selfView={slot === "main" ? presentationSelfView : undefined}
             captureControl={presentationCaptureControl}
@@ -2405,6 +2411,7 @@ function GridLayout({
               stream={presentationStream}
               presenterName={presenterName}
               presenterId={presentationPresenterId}
+              isPresenterAway={isPresenterAway}
               size="grid"
               selfView={presentationSelfView}
               captureControl={presentationCaptureControl}
@@ -2802,6 +2809,7 @@ const PresentationVideoTile = memo(function PresentationVideoTile({
   stream,
   presenterName,
   presenterId,
+  isPresenterAway,
   size,
   selfView,
   captureControl,
@@ -2813,6 +2821,7 @@ const PresentationVideoTile = memo(function PresentationVideoTile({
   stream: MediaStream;
   presenterName: string;
   presenterId?: string | null;
+  isPresenterAway: boolean;
   size: "stage" | "grid" | "rail";
   selfView?: {
     mode: SelfPresentationView;
@@ -3068,7 +3077,7 @@ const PresentationVideoTile = memo(function PresentationVideoTile({
                 className="shrink-0 text-[#F95F4A]"
                 aria-hidden="true"
               />
-              <span className="min-w-0 truncate">{formatPresentingLabel(presenterName)}</span>
+              <span className="min-w-0 truncate">{presentingLabel(presenterName, isPresenterAway)}</span>
               {selfView ? (
                 <button
                   type="button"
@@ -3134,7 +3143,11 @@ const PresentationVideoTile = memo(function PresentationVideoTile({
           />
         )}
         {compact && !showChooser ? (
-          <StageSourcePill icon={MonitorUp} label="Presenting" compact />
+          <StageSourcePill
+            icon={MonitorUp}
+            label={isPresenterAway ? "Reconnecting" : "Presenting"}
+            compact
+          />
         ) : null}
         {showCaptureControls && (
           <div
