@@ -305,6 +305,21 @@ describe("a camera that gives pictures", () => {
     expect(call().media.stoppedCamera.isStopped).toBe(false);
   });
 
+  it("is sent anew with its background when the browser mutes what the background hands over", async () => {
+    rig.unmount();
+    rig = await createInCallRig(world, { hidesRoom: true });
+    await act(async () => call().refs.deviceIntents.dispatch({ type: "set", audio: false, video: true }));
+    await act(async () => call().socket.joinRoom());
+    await act(async () => call().setBackgroundReady(true));
+    await pass(2_000);
+    const before = world.sent.length;
+    sentCameras().at(-1)!.track!.muted = true;
+    world.isSentTrackStuck = true;
+    await sendNothingFor(10_000);
+    const sentAnew = world.sent.slice(before).filter(({ kind }) => kind === "video");
+    expect(new Set(sentAnew.map(({ source }) => source))).toEqual(new Set(["effects"]));
+  });
+
   it("is sent anew when what the background effect hands over got stuck, although the encoder blames the upload", async () => {
     world.senderLimit = "bandwidth";
     const before = world.sent.length;

@@ -5051,6 +5051,8 @@ export function useMeetMedia({
       }
     };
 
+    const isCameraMuted = () =>
+      getFirstLiveTrack(localStreamRef.current?.getVideoTracks() ?? [])?.muted === true;
     const pollOutboundProgress = () => {
       if (disposed) return;
       if (isMediaRecoveryBlocked()) {
@@ -5073,7 +5075,7 @@ export function useMeetMedia({
       if (
         producerTrack.readyState !== "live" ||
         !producerTrack.enabled ||
-        producerTrack.muted
+        isCameraMuted()
       ) {
         resetStallState(producer.id, producerTrack.id);
         return;
@@ -5090,7 +5092,7 @@ export function useMeetMedia({
             producer.track?.id !== producerTrack.id ||
             producerTrack.readyState !== "live" ||
             !producerTrack.enabled ||
-            producerTrack.muted
+            isCameraMuted()
           ) {
             resetStallState(
               videoProducerRef.current?.id ?? null,
