@@ -1062,7 +1062,6 @@ final class PeoplePresenter {
             roomLabel: inputs.roomLabel,
             webinarEnabled: inputs.isWebinarEnabled,
             webinarLink: inputs.webinarLink,
-            webinarPublic: inputs.isWebinarPublic,
             accessSummary: PeopleRowPolicy.accessSummary(isRoomLocked: inputs.isRoomLocked, isNoGuests: inputs.isNoGuests).rawValue,
             qaVisible: PeopleRowPolicy.qaVisible(viewerRole: viewer, isWebinarEnabled: inputs.isWebinarEnabled,
                                                  isWebinarQaEnabled: inputs.isWebinarQaEnabled),

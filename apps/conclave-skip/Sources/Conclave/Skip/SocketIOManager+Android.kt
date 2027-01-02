@@ -1053,10 +1053,6 @@ internal class SocketIOManager {
         return updateWebinarConfig(JSONObject().put("enabled", enabled))
     }
 
-    internal suspend fun updateWebinarPublicAccess(publicAccess: Boolean): WebinarConfigSnapshot {
-        return updateWebinarConfig(JSONObject().put("publicAccess", publicAccess))
-    }
-
     internal suspend fun updateWebinarLocked(locked: Boolean): WebinarConfigSnapshot {
         return updateWebinarConfig(JSONObject().put("locked", locked))
     }

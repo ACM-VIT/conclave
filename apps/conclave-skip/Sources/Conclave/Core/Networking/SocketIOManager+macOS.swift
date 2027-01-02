@@ -319,35 +319,32 @@ final class SocketIOManager {
     func getMeetingConfig() async throws -> MeetingConfigSnapshot { MeetingConfigSnapshot(roomId: nil, requiresInviteCode: nil) }
     func updateMeetingConfig(inviteCode: String?) async throws -> MeetingConfigSnapshot { MeetingConfigSnapshot(roomId: nil, requiresInviteCode: inviteCode != nil) }
     func getWebinarConfig() async throws -> WebinarConfigSnapshot {
-        WebinarConfigSnapshot(roomId: nil, enabled: nil, publicAccess: nil, locked: nil, maxAttendees: nil, attendeeCount: nil, requiresInviteCode: nil, linkSlug: nil, feedMode: nil)
+        WebinarConfigSnapshot(roomId: nil, enabled: nil, locked: nil, maxAttendees: nil, attendeeCount: nil, requiresInviteCode: nil, linkSlug: nil, feedMode: nil)
     }
     func updateWebinarEnabled(_ enabled: Bool) async throws -> WebinarConfigSnapshot {
-        WebinarConfigSnapshot(roomId: nil, enabled: enabled, publicAccess: nil, locked: nil, maxAttendees: nil, attendeeCount: nil, requiresInviteCode: nil, linkSlug: nil, feedMode: nil)
-    }
-    func updateWebinarPublicAccess(_ publicAccess: Bool) async throws -> WebinarConfigSnapshot {
-        WebinarConfigSnapshot(roomId: nil, enabled: nil, publicAccess: publicAccess, locked: nil, maxAttendees: nil, attendeeCount: nil, requiresInviteCode: nil, linkSlug: nil, feedMode: nil)
+        WebinarConfigSnapshot(roomId: nil, enabled: enabled, locked: nil, maxAttendees: nil, attendeeCount: nil, requiresInviteCode: nil, linkSlug: nil, feedMode: nil)
     }
     func updateWebinarLocked(_ locked: Bool) async throws -> WebinarConfigSnapshot {
-        WebinarConfigSnapshot(roomId: nil, enabled: nil, publicAccess: nil, locked: locked, maxAttendees: nil, attendeeCount: nil, requiresInviteCode: nil, linkSlug: nil, feedMode: nil)
+        WebinarConfigSnapshot(roomId: nil, enabled: nil, locked: locked, maxAttendees: nil, attendeeCount: nil, requiresInviteCode: nil, linkSlug: nil, feedMode: nil)
     }
     func updateWebinarMaxAttendees(_ maxAttendees: Int) async throws -> WebinarConfigSnapshot {
-        WebinarConfigSnapshot(roomId: nil, enabled: nil, publicAccess: nil, locked: nil, maxAttendees: maxAttendees, attendeeCount: nil, requiresInviteCode: nil, linkSlug: nil, feedMode: nil)
+        WebinarConfigSnapshot(roomId: nil, enabled: nil, locked: nil, maxAttendees: maxAttendees, attendeeCount: nil, requiresInviteCode: nil, linkSlug: nil, feedMode: nil)
     }
     func updateWebinarInviteCode(_ inviteCode: String?) async throws -> WebinarConfigSnapshot {
-        WebinarConfigSnapshot(roomId: nil, enabled: nil, publicAccess: nil, locked: nil, maxAttendees: nil, attendeeCount: nil, requiresInviteCode: inviteCode != nil, linkSlug: nil, feedMode: nil)
+        WebinarConfigSnapshot(roomId: nil, enabled: nil, locked: nil, maxAttendees: nil, attendeeCount: nil, requiresInviteCode: inviteCode != nil, linkSlug: nil, feedMode: nil)
     }
     func updateWebinarLinkSlug(_ linkSlug: String?) async throws -> WebinarConfigSnapshot {
-        WebinarConfigSnapshot(roomId: nil, enabled: nil, publicAccess: nil, locked: nil, maxAttendees: nil, attendeeCount: nil, requiresInviteCode: nil, linkSlug: linkSlug, feedMode: nil, hasLinkSlug: true)
+        WebinarConfigSnapshot(roomId: nil, enabled: nil, locked: nil, maxAttendees: nil, attendeeCount: nil, requiresInviteCode: nil, linkSlug: linkSlug, feedMode: nil, hasLinkSlug: true)
     }
     func generateWebinarLink() async throws -> WebinarLinkResponse {
-        WebinarLinkResponse(slug: "", link: "", publicAccess: false, linkVersion: 0)
+        WebinarLinkResponse(slug: "", link: "", linkVersion: 0)
     }
     func rotateWebinarLink() async throws -> WebinarLinkResponse {
-        WebinarLinkResponse(slug: "", link: "", publicAccess: false, linkVersion: 0)
+        WebinarLinkResponse(slug: "", link: "", linkVersion: 0)
     }
 
     func updateWebinarQaEnabled(_ enabled: Bool) async throws -> WebinarConfigSnapshot {
-        WebinarConfigSnapshot(roomId: nil, enabled: nil, publicAccess: nil, locked: nil, maxAttendees: nil, attendeeCount: nil, requiresInviteCode: nil, linkSlug: nil, feedMode: nil, qaEnabled: enabled)
+        WebinarConfigSnapshot(roomId: nil, enabled: nil, locked: nil, maxAttendees: nil, attendeeCount: nil, requiresInviteCode: nil, linkSlug: nil, feedMode: nil, qaEnabled: enabled)
     }
 
     func promoteWebinarAttendee(userId: String) async throws { }

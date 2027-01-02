@@ -697,7 +697,6 @@ struct StageViewModelWiringTests {
         refreshesOnce("isRoomLocked") { state.isRoomLocked = true }
         refreshesOnce("meetingRequiresInviteCode") { state.meetingRequiresInviteCode = true }
         refreshesOnce("isWebinarEnabled") { state.isWebinarEnabled = true }
-        refreshesOnce("isWebinarPublicAccess") { state.isWebinarPublicAccess = true }
         refreshesOnce("webinarAttendeeCount") { state.webinarAttendeeCount = 3 }
         refreshesOnce("webinarLinkURL") { state.webinarLinkURL = "https://example.com/w" }
         refreshesOnce("webinarFeedMode") { state.webinarFeedMode = "manual" }

@@ -32,7 +32,6 @@ struct WebinarSettingsPage<Route: Hashable>: View {
             Section {
                 HostPolicyToggleRow(people: people, policy: HostPolicyID.webinarMode)
                 if webinar.enabled {
-                    HostPolicyToggleRow(people: people, policy: HostPolicyID.webinarPublic)
                     HostPolicyToggleRow(people: people, policy: HostPolicyID.webinarLocked)
                     HostPolicyToggleRow(people: people, policy: HostPolicyID.webinarQa)
                     maxAttendeesRow(pending: snapshot.isFieldPending(HostFieldID.capacity), blocked: blocked)

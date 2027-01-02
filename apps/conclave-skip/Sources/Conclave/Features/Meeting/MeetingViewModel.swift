@@ -3427,7 +3427,6 @@ final class MeetingViewModel {
             state.isAdminAccessListRefreshing = false
             state.webinarRole = nil
             state.isWebinarEnabled = false
-            state.isWebinarPublicAccess = false
             state.isWebinarLocked = false
             state.webinarRequiresInviteCode = false
             state.webinarAttendeeCount = 0
@@ -5298,9 +5297,6 @@ final class MeetingViewModel {
         if let enabled = snapshot.enabled {
             state.isWebinarEnabled = enabled
         }
-        if let publicAccess = snapshot.publicAccess {
-            state.isWebinarPublicAccess = publicAccess
-        }
         if let locked = snapshot.locked {
             state.isWebinarLocked = locked
         }
@@ -5346,7 +5342,6 @@ final class MeetingViewModel {
         }
         state.webinarLinkSlug = slug
         state.webinarLinkURL = link
-        state.isWebinarPublicAccess = response.publicAccess
         return link
     }
 
@@ -8485,7 +8480,6 @@ final class MeetingViewModel {
             roomCode: state.roomId,
             requiresInviteCode: state.meetingRequiresInviteCode,
             isWebinarEnabled: state.isWebinarEnabled,
-            isWebinarPublicAccess: state.isWebinarPublicAccess,
             webinarLinkURL: state.webinarLinkURL ?? "",
             webinarTitle: state.webinarTitle,
             webinarAttendeeCount: state.webinarAttendeeCount,
@@ -8769,7 +8763,6 @@ final class MeetingViewModel {
             isRoomLocked: state.isRoomLocked,
             isNoGuests: state.isNoGuests,
             isWebinarEnabled: state.isWebinarEnabled,
-            isWebinarPublic: state.isWebinarPublicAccess,
             webinarLink: state.webinarLinkURL ?? "",
             isWebinarQaEnabled: state.isWebinarQaEnabled,
             webinarAttendeeCount: state.webinarAttendeeCount,
@@ -8821,7 +8814,6 @@ final class MeetingViewModel {
             accessNames: state.adminAccessNames,
             isAccessListRefreshing: state.isAdminAccessListRefreshing,
             isWebinarEnabled: state.isWebinarEnabled,
-            isWebinarPublic: state.isWebinarPublicAccess,
             isWebinarLocked: state.isWebinarLocked,
             webinarRequiresCode: state.webinarRequiresInviteCode,
             webinarInviteCodeVersion: state.webinarInviteCodeVersion,
@@ -9020,8 +9012,6 @@ final class MeetingViewModel {
             toggleReactionsDisabled(onResult: finish)
         case .webinarMode:
             toggleWebinarEnabled(onResult: finish)
-        case .webinarPublic:
-            toggleWebinarPublicAccess(onResult: finish)
         case .webinarLocked:
             toggleWebinarLocked(onResult: finish)
         case .webinarQa:
@@ -10751,7 +10741,6 @@ final class MeetingViewModel {
         state.isAdminAccessListRefreshing = false
         state.webinarRole = nil
         state.isWebinarEnabled = false
-        state.isWebinarPublicAccess = false
         state.isWebinarLocked = false
         state.webinarRequiresInviteCode = false
         state.webinarAttendeeCount = 0
@@ -14660,13 +14649,6 @@ final class MeetingViewModel {
         let next = !state.isWebinarEnabled
         updateWebinarConfig(actionKey: "webinarEnabled", onResult: onResult, operation: {
             try await self.socketManager.updateWebinarEnabled(next)
-        })
-    }
-
-    func toggleWebinarPublicAccess(onResult: ((HostActionResult) -> Void)? = nil) {
-        let next = !state.isWebinarPublicAccess
-        updateWebinarConfig(actionKey: "webinarPublicAccess", onResult: onResult, operation: {
-            try await self.socketManager.updateWebinarPublicAccess(next)
         })
     }
 

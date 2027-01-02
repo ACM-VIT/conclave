@@ -201,7 +201,6 @@ final class SocketIOManager {
     func updateMeetingConfig(inviteCode: String?) async throws -> MeetingConfigSnapshot { fatalError() }
     func getWebinarConfig() async throws -> WebinarConfigSnapshot { fatalError() }
     func updateWebinarEnabled(_ enabled: Bool) async throws -> WebinarConfigSnapshot { fatalError() }
-    func updateWebinarPublicAccess(_ publicAccess: Bool) async throws -> WebinarConfigSnapshot { fatalError() }
     func updateWebinarLocked(_ locked: Bool) async throws -> WebinarConfigSnapshot { fatalError() }
     func updateWebinarMaxAttendees(_ maxAttendees: Int) async throws -> WebinarConfigSnapshot { fatalError() }
     func updateWebinarInviteCode(_ inviteCode: String?) async throws -> WebinarConfigSnapshot { fatalError() }

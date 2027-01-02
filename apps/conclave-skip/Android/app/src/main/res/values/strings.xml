@@ -2001,7 +2001,6 @@
     <string name="hst_send_notice">Send a notice</string>
     <string name="hst_webinar">Webinar</string>
     <string name="hst_webinar_mode">Webinar mode</string>
-    <string name="hst_public">Public access</string>
     <string name="hst_attendee_qa">Attendee Q&amp;A</string>
     <string name="hst_fail_policy">Couldn’t update %1$s.</string>
     <string name="hst_fail_mute_all">Couldn’t mute everyone.</string>

@@ -1323,7 +1323,6 @@ struct StageDetailsInputs: Equatable {
     let requiresInviteCode: Bool
 
     let isWebinarEnabled: Bool
-    let isWebinarPublicAccess: Bool
 
     let webinarLinkURL: String
 
@@ -1345,7 +1344,6 @@ struct StageDetailsInputs: Equatable {
         roomCode: String = "",
         requiresInviteCode: Bool = false,
         isWebinarEnabled: Bool = false,
-        isWebinarPublicAccess: Bool = false,
         webinarLinkURL: String = "",
         webinarTitle: String = "",
         webinarAttendeeCount: Int = 0,
@@ -1357,7 +1355,7 @@ struct StageDetailsInputs: Equatable {
         connectionStatsFailed: Bool = false
     ) -> StageDetailsInputs {
         StageDetailsInputs(callSession: callSession, roomCode: roomCode, requiresInviteCode: requiresInviteCode,
-                           isWebinarEnabled: isWebinarEnabled, isWebinarPublicAccess: isWebinarPublicAccess,
+                           isWebinarEnabled: isWebinarEnabled,
                            webinarLinkURL: webinarLinkURL, webinarTitle: webinarTitle,
                            webinarAttendeeCount: webinarAttendeeCount, isWebinarQaEnabled: isWebinarQaEnabled,
                            webinarQaUnseen: webinarQaUnseen, attendeeCanRaiseHand: attendeeCanRaiseHand,
@@ -1380,7 +1378,6 @@ struct MeetingInfoSnapshot: Equatable {
     let requiresInviteCode: Bool
     let isWebinarEnabled: Bool
     let webinarLink: String
-    let isWebinarPublic: Bool
     let isAttendee: Bool
     let webinarTitle: String
     let isRecovering: Bool
@@ -1428,7 +1425,6 @@ enum MeetingInfoPolicy {
             requiresInviteCode: details.requiresInviteCode,
             isWebinarEnabled: details.isWebinarEnabled,
             webinarLink: details.webinarLinkURL,
-            isWebinarPublic: details.isWebinarPublicAccess,
             isAttendee: inputs.isWebinarAttendee,
             webinarTitle: details.webinarTitle,
             isRecovering: inputs.isRecovering
@@ -1471,7 +1467,7 @@ enum MeetingInfoPolicy {
             if !snapshot.hostNames.isEmpty {
                 result.append(MeetingInfoRow(row: MeetingInfoRowID.hosts, section: MeetingInfoSection.attendee))
             }
-            if snapshot.isWebinarPublic && !snapshot.webinarLink.isEmpty {
+            if !snapshot.webinarLink.isEmpty {
                 result.append(MeetingInfoRow(row: MeetingInfoRowID.shareWebinarLink, section: MeetingInfoSection.attendee))
             }
             result.append(MeetingInfoRow(row: MeetingInfoRowID.settings, section: MeetingInfoSection.settings))

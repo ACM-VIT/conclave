@@ -1027,10 +1027,6 @@ final class SocketIOManager {
         try await updateWebinarConfigPayload(["enabled": enabled])
     }
 
-    func updateWebinarPublicAccess(_ publicAccess: Bool) async throws -> WebinarConfigSnapshot {
-        try await updateWebinarConfigPayload(["publicAccess": publicAccess])
-    }
-
     func updateWebinarLocked(_ locked: Bool) async throws -> WebinarConfigSnapshot {
         try await updateWebinarConfigPayload(["locked": locked])
     }

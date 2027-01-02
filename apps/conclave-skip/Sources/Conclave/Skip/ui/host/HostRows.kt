@@ -17,7 +17,6 @@ internal fun hostPolicyTitleOf(context: Context, raw: String): String = when (ra
     HostPolicyID.readAloud.rawValue -> conclaveStringOf(context, "hst_allow_voice_messages")
     HostPolicyID.reactions.rawValue -> conclaveStringOf(context, "hst_allow_reactions")
     HostPolicyID.webinarMode.rawValue -> conclaveStringOf(context, "hst_webinar_mode")
-    HostPolicyID.webinarPublic.rawValue -> conclaveStringOf(context, "hst_public")
     HostPolicyID.webinarLocked.rawValue -> conclaveStringOf(context, "hst_stop_attendees")
     HostPolicyID.webinarQa.rawValue -> conclaveStringOf(context, "hst_attendee_qa")
     else -> conclaveStringOf(context, "ppl_host_controls")
@@ -47,7 +46,6 @@ internal fun hostPolicyIcon(policy: HostPolicyID, on: Boolean): ImageVector = wh
     HostPolicyID.readAloud -> ConclaveIcons.VolumeUpFill1
     HostPolicyID.reactions -> ConclaveIcons.AddReactionFill1
     HostPolicyID.webinarMode -> ConclaveIcons.PodcastsFill0
-    HostPolicyID.webinarPublic -> ConclaveIcons.PublicFill1
     HostPolicyID.webinarQa -> ConclaveIcons.QuizFill1
 }
 

@@ -217,9 +217,6 @@ final class MeetingState {
     var isWebinarEnabled: Bool = false {
         didSet { onStageInputChanged?(); onControlsInputChanged?(); onPeopleInputChanged?(); onHostInputChanged?(); onQaInputChanged?() }
     }
-    var isWebinarPublicAccess: Bool = false {
-        didSet { onStageInputChanged?(); onPeopleInputChanged?(); onHostInputChanged?() }
-    }
     var isWebinarLocked: Bool = false {
         didSet { onHostInputChanged?() }
     }

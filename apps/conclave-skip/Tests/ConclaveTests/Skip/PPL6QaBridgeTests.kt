@@ -155,9 +155,9 @@ class PPL6QaBridgeTests {
                 linkPhase = WebinarLinkPhase.idle),
             canEndForEveryone = true, endPhase = base.endPhase, rotatedLinkSerial = 0, pendingFields = base.pendingFields,
             savedField = "", savedSerial = 0)
-        assertEquals(listOf("p:webinarMode", "p:webinarPublic", "p:webinarLocked", "p:webinarQa", "capacity", "h:link", "getLink",
+        assertEquals(listOf("p:webinarMode", "p:webinarLocked", "p:webinarQa", "capacity", "h:link", "getLink",
             "d:code", "attendeeCode"), webinarListItems(on("")).map { it.key })
-        assertEquals(listOf("p:webinarMode", "p:webinarPublic", "p:webinarLocked", "p:webinarQa", "capacity", "h:link", "share",
+        assertEquals(listOf("p:webinarMode", "p:webinarLocked", "p:webinarQa", "capacity", "h:link", "share",
             "copy", "customLink", "replace", "d:code", "attendeeCode"), webinarListItems(on("lxgrs")).map { it.key })
         assertEquals("hst_attendee_code_title", hostPageTitleName(PeopleRoute.attendeeCode.rawValue))
     }

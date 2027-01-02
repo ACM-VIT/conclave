@@ -30,7 +30,6 @@ enum HostControlsPolicy {
         case .readAloud: return !inputs.isTtsDisabled
         case .reactions: return !inputs.isReactionsDisabled
         case .webinarMode: return inputs.isWebinarEnabled
-        case .webinarPublic: return inputs.isWebinarPublic
         case .webinarLocked: return inputs.isWebinarLocked
         case .webinarQa: return inputs.isWebinarQaEnabled
         }

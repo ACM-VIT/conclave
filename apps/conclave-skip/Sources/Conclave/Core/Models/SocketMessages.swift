@@ -1923,7 +1923,6 @@ struct MeetingConfigUpdateResponse: Codable {
 struct WebinarConfigSnapshot: Codable {
     let roomId: String?
     let enabled: Bool?
-    let publicAccess: Bool?
     let locked: Bool?
     let maxAttendees: Int?
     let attendeeCount: Int?
@@ -1938,7 +1937,6 @@ struct WebinarConfigSnapshot: Codable {
     init(
         roomId: String?,
         enabled: Bool?,
-        publicAccess: Bool?,
         locked: Bool?,
         maxAttendees: Int?,
         attendeeCount: Int?,
@@ -1951,7 +1949,6 @@ struct WebinarConfigSnapshot: Codable {
     ) {
         self.roomId = roomId
         self.enabled = enabled
-        self.publicAccess = publicAccess
         self.locked = locked
         self.maxAttendees = maxAttendees
         self.attendeeCount = attendeeCount
@@ -1966,7 +1963,6 @@ struct WebinarConfigSnapshot: Codable {
     enum CodingKeys: String, CodingKey {
         case roomId
         case enabled
-        case publicAccess
         case locked
         case maxAttendees
         case attendeeCount
@@ -1981,7 +1977,6 @@ struct WebinarConfigSnapshot: Codable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         roomId = try container.decodeIfPresent(String.self, forKey: .roomId)
         enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled)
-        publicAccess = try container.decodeIfPresent(Bool.self, forKey: .publicAccess)
         locked = try container.decodeIfPresent(Bool.self, forKey: .locked)
         maxAttendees = try container.decodeIfPresent(Int.self, forKey: .maxAttendees)
         attendeeCount = try container.decodeIfPresent(Int.self, forKey: .attendeeCount)
@@ -1997,7 +1992,6 @@ struct WebinarConfigSnapshot: Codable {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encodeIfPresent(roomId, forKey: .roomId)
         try container.encodeIfPresent(enabled, forKey: .enabled)
-        try container.encodeIfPresent(publicAccess, forKey: .publicAccess)
         try container.encodeIfPresent(locked, forKey: .locked)
         try container.encodeIfPresent(maxAttendees, forKey: .maxAttendees)
         try container.encodeIfPresent(attendeeCount, forKey: .attendeeCount)
@@ -2023,7 +2017,6 @@ struct WebinarConfigUpdateResponse: Codable {
 struct WebinarLinkResponse: Codable {
     let slug: String?
     let link: String
-    let publicAccess: Bool
     let linkVersion: Int
 }
 

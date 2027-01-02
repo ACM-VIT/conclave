@@ -142,12 +142,12 @@ struct STG6MeetingDetailsTests {
         #expect(!MeetingInfoPolicy.rowIds(info).contains("roomCode") && !MeetingInfoPolicy.rowIds(info).contains("connection"))
         #expect(info.webinarTitle == StageFixtureScript.webinarTitle)
 
-        let privateWebinar = MeetingInfoSnapshot(roomCode: "", link: "", roomLabel: "", isLocked: false, liveNotes: .off,
+        let withoutLink = MeetingInfoSnapshot(roomCode: "", link: "", roomLabel: "", isLocked: false, liveNotes: .off,
                                                  captionsOn: false, hostNames: [], joinedAtMillis: 0, connection: .good,
                                                  isHost: false, requiresInviteCode: false, isWebinarEnabled: true,
-                                                 webinarLink: StageFixtureScript.webinarLink, isWebinarPublic: false,
+                                                 webinarLink: "",
                                                  isAttendee: true, webinarTitle: "", isRecovering: false)
-        #expect(MeetingInfoPolicy.rowIds(privateWebinar) == ["webinarTitle", "settings"])
+        #expect(MeetingInfoPolicy.rowIds(withoutLink) == ["webinarTitle", "settings"])
     }
 
     @Test func moreBuildsTheSnapshotAndClosingClearsIt() {

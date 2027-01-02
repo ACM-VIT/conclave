@@ -16,7 +16,6 @@ enum HostText {
         case .readAloud: return ConclaveStrings.text("Allow Voice Messages")
         case .reactions: return ConclaveStrings.text("Allow Reactions")
         case .webinarMode: return ConclaveStrings.text("Webinar Mode")
-        case .webinarPublic: return ConclaveStrings.text("Public Access")
         case .webinarLocked: return ConclaveStrings.text("Stop New Attendees")
         case .webinarQa: return ConclaveStrings.text("Attendee Q&A")
         }
@@ -48,7 +47,7 @@ enum HostText {
         case .photos: return ConclaveSymbols.photo
         case .readAloud: return ConclaveSymbols.speakerWave2
         case .reactions: return ConclaveSymbols.faceSmiling
-        case .webinarMode, .webinarPublic, .webinarLocked, .webinarQa: return nil
+        case .webinarMode, .webinarLocked, .webinarQa: return nil
         }
     }
 

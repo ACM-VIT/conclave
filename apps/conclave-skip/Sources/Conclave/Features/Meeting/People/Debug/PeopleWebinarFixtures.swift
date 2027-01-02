@@ -102,7 +102,7 @@ enum PeopleWebinarFixtureScript {
             localUserId: base.localUserId, participants: base.participants, isRosterLoaded: true,
             isAdmin: attendee ? false : base.isAdmin, hostUserId: base.hostUserId, hostUserIds: base.hostUserIds,
             isWebinarAttendee: attendee, waiting: [], meetingLink: base.meetingLink, roomLabel: base.roomLabel,
-            isWebinarEnabled: true, isWebinarPublic: true, isWebinarQaEnabled: true, webinarAttendeeCount: 128,
+            isWebinarEnabled: true, isWebinarQaEnabled: true, webinarAttendeeCount: 128,
             supportsMoveToAudience: true, webinarHandQueue: handQueue(state), webinarQueueKnown: true,
             stageInvites: invites(state))
     }
@@ -114,7 +114,7 @@ enum PeopleWebinarFixtureScript {
             localUserId: base.localUserId, participants: base.participants, isRosterLoaded: true,
             isAdmin: false, hostUserId: base.hostUserId, hostUserIds: base.hostUserIds,
             isWebinarAttendee: false, waiting: [], meetingLink: base.meetingLink, roomLabel: base.roomLabel,
-            isWebinarEnabled: true, isWebinarPublic: true, isWebinarQaEnabled: true, webinarAttendeeCount: 127,
+            isWebinarEnabled: true, isWebinarQaEnabled: true, webinarAttendeeCount: 127,
             supportsMoveToAudience: true)
     }
 
@@ -215,7 +215,7 @@ enum PeopleWebinarFixtureScript {
             isRosterLoaded: inputs.isRosterLoaded, isAdmin: inputs.isAdmin, hostUserId: inputs.hostUserId,
             hostUserIds: inputs.hostUserIds, isWebinarAttendee: inputs.isWebinarAttendee, waiting: inputs.waiting,
             meetingLink: inputs.meetingLink, roomLabel: inputs.roomLabel, isRoomLocked: inputs.isRoomLocked,
-            isNoGuests: inputs.isNoGuests, isWebinarEnabled: inputs.isWebinarEnabled, isWebinarPublic: inputs.isWebinarPublic,
+            isNoGuests: inputs.isNoGuests, isWebinarEnabled: inputs.isWebinarEnabled,
             webinarLink: inputs.webinarLink, isWebinarQaEnabled: inputs.isWebinarQaEnabled,
             webinarAttendeeCount: attendeeCount, isDmEnabled: inputs.isDmEnabled, pinnedUserId: inputs.pinnedUserId,
             isRenameDisabled: inputs.isRenameDisabled, supportsMoveToAudience: inputs.supportsMoveToAudience,

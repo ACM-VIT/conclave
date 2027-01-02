@@ -2,7 +2,7 @@ import Foundation
 
 enum HostPolicyID: String, CaseIterable, Equatable {
     case lockMeeting, blockGuests, allowUnmute, allowVideo, allowScreenShare, allowChat, directMessages, photos, readAloud, reactions
-    case webinarMode, webinarPublic, webinarLocked, webinarQa
+    case webinarMode, webinarLocked, webinarQa
 
     static let accessRows: [HostPolicyID] = [HostPolicyID.lockMeeting, HostPolicyID.blockGuests]
     static let mediaRows: [HostPolicyID] = [HostPolicyID.allowUnmute, HostPolicyID.allowVideo, HostPolicyID.allowScreenShare]
@@ -213,7 +213,6 @@ struct HostControlsInputs: Equatable {
     let accessNames: [String: String]
     let isAccessListRefreshing: Bool
     let isWebinarEnabled: Bool
-    let isWebinarPublic: Bool
     let isWebinarLocked: Bool
     let webinarRequiresCode: Bool
     let webinarInviteCodeVersion: String
@@ -249,7 +248,6 @@ struct HostControlsInputs: Equatable {
         accessNames: [String: String] = [:],
         isAccessListRefreshing: Bool = false,
         isWebinarEnabled: Bool = false,
-        isWebinarPublic: Bool = false,
         isWebinarLocked: Bool = false,
         webinarRequiresCode: Bool = false,
         webinarInviteCodeVersion: String = "",
@@ -272,7 +270,7 @@ struct HostControlsInputs: Equatable {
                            meetingInviteCodeVersion: meetingInviteCodeVersion, allowedKeys: allowedKeys,
                            lockedAllowedKeys: lockedAllowedKeys, blockedKeys: blockedKeys, accessNames: accessNames,
                            isAccessListRefreshing: isAccessListRefreshing, isWebinarEnabled: isWebinarEnabled,
-                           isWebinarPublic: isWebinarPublic, isWebinarLocked: isWebinarLocked,
+                           isWebinarLocked: isWebinarLocked,
                            webinarRequiresCode: webinarRequiresCode, webinarInviteCodeVersion: webinarInviteCodeVersion,
                            webinarMaxAttendees: webinarMaxAttendees,
                            webinarLinkSlug: webinarLinkSlug, webinarLinkURL: webinarLinkURL,
