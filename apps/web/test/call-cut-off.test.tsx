@@ -361,4 +361,22 @@ describe("a path that stays dead", () => {
     expect(asked).toBeGreaterThanOrEqual(3);
     expect(asked).toBeLessThanOrEqual(24);
   });
+
+  it("does not keep the transport that replaces it from being watched while its own question is open", async () => {
+    const call = await inCall();
+    const first = call.recv!;
+    call.holdsIceRestartAnswers = true;
+    call.cut({ line: false });
+    await call.advance(40_000);
+    expect(call.iceRestartRequests).toBe(2);
+
+    call.holdsIceRestartAnswers = false;
+    await restoreNetwork(call);
+    await call.retry();
+    await secondsUntil(call, () => call.recv !== first, 20_000);
+    const second = call.recv!;
+    await call.advance(10_000);
+    call.mediaFlows = false;
+    await secondsUntil(call, () => second.restartIceCalls > 0, 60_000);
+  });
 });

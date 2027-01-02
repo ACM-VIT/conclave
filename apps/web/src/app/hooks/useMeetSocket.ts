@@ -4077,14 +4077,22 @@ export function useMeetSocket({
 
       const askForIceRestart = () =>
         new Promise<RestartIceResponse | null>((resolve, reject) => {
-          const lineClosed = () => resolve(null);
-          socket.once("disconnect", lineClosed);
+          const stopWaiting = () => {
+            socket.off("disconnect", noAnswer);
+            transport.observer.off("close", noAnswer);
+          };
+          const noAnswer = () => {
+            stopWaiting();
+            resolve(null);
+          };
+          socket.once("disconnect", noAnswer);
+          transport.observer.once("close", noAnswer);
           noteLineQuestion();
           socket.emit(
             "restartIce",
             { transport: transportKind, transportId: transport.id },
             (answer: RestartIceResponse | { error: string }) => {
-              socket.off("disconnect", lineClosed);
+              stopWaiting();
               if ("error" in answer) reject(new ServerError(answer.error));
               else resolve(answer);
             },
@@ -4094,8 +4102,8 @@ export function useMeetSocket({
       const restartPromise: Promise<IceRestartOutcome> = (async () => {
         try {
           const answer = await askForIceRestart();
-          if (!answer) return "line-silent";
           if (!isCurrent()) return "not-reconnected";
+          if (!answer) return "line-silent";
           await withDeadline(
             transport.restartIce({ iceParameters: answer.iceParameters }),
             MEDIA_PATH_VERIFY_MS,
