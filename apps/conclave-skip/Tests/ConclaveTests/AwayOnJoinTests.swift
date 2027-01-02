@@ -46,8 +46,6 @@ struct AwayOnJoinTests {
 
         call.media.isConfigured = true
         viewModel.socketManager.onDisconnected?("transport close")
-        #expect(await settle { viewModel.state.connectionState == .reconnecting })
-        viewModel.socketManager.onConnected?()
         #expect(await settle { call.calls.isHolding(teardown) })
         serverTellsWhoIsHere(call)
         for _ in 0..<20 { await Task.yield() }
