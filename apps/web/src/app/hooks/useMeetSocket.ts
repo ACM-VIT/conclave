@@ -1258,7 +1258,7 @@ export function useMeetSocket({
   const webinarJoinedParticipantIdsRef = useRef<Set<string>>(new Set());
   const webinarVisibleParticipantIdsRef = useRef<Set<string>>(new Set());
   const serverRoomIdRef = useRef<string | null>(null);
-  const socketRoomIdRef = useRef<string | null>(null);
+  const socketIssuedForRef = useRef<{ roomId: string; sessionId: string } | null>(null);
   const identityRestartRoomIdRef = useRef<string | null>(null);
   const identityRestartMediaRef = useRef<{
     roomId: string;
@@ -8427,13 +8427,15 @@ export function useMeetSocket({
             );
             const roomIdForJoin =
               targetRoomId || currentRoomIdRef.current || "";
-            // A live socket is reused only for the room its token was issued
-            // for. Another room needs another token, and with it the identity
-            // that token names.
+            // A live socket is reused only for the room and the session its
+            // token was issued for. Another one needs another token, and with
+            // it the identity that token names.
+            const issuedFor = socketIssuedForRef.current;
             if (
               socketRef.current?.connected &&
               !sfuUrlOverride &&
-              (!roomIdForJoin || socketRoomIdRef.current === roomIdForJoin)
+              issuedFor?.sessionId === sessionIdRef.current &&
+              (!roomIdForJoin || issuedFor.roomId === roomIdForJoin)
             ) {
               resolve(socketRef.current);
               return;
@@ -8546,7 +8548,7 @@ export function useMeetSocket({
               throw new JoinIdentityChangedError();
             }
 
-            socketRoomIdRef.current = roomIdForJoin;
+            socketIssuedForRef.current = { roomId: roomIdForJoin, sessionId: sessionIdRef.current };
             const earlySocket = early?.takeSocket() ?? null;
             isOpeningSocket = earlySocket === null;
             earlyUseRef.current = earlySocket ? "socket" : answerInHand?.cameEarly ? "answer" : null;

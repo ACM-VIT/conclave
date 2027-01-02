@@ -2,6 +2,7 @@
 import { ALREADY_IN_CALL_ERROR } from "@conclave/meeting-core/own-seats";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { startNewSession } from "../src/app/lib/utils";
 import { startRig, stopRig, type CallRig } from "./call-rig";
 
 let rig: CallRig;
@@ -25,6 +26,29 @@ describe("what a join says about the person's other seats", () => {
     await rig.dropSocket();
     await rig.advance(10_000);
     expect(asked()).toEqual(["switch", undefined]);
+  });
+
+  it("joins as another device after a refusal, on a connection of its own", async () => {
+    rig.joinRefusal = { error: ALREADY_IN_CALL_ERROR };
+    await rig.join();
+    const refused = rig.socket;
+    rig.joinRefusal = null;
+    rig.refs.sessionIdRef.current = startNewSession();
+    await rig.join("beside");
+    expect(rig.meetErrors.at(-1)).toBeNull();
+    expect(asked()).toEqual(["ask", "beside"]);
+    expect(rig.socket).not.toBe(refused);
+    expect(refused?.connected).toBe(false);
+  });
+
+  it("moves the call here after a refusal on the connection it has", async () => {
+    rig.joinRefusal = { error: ALREADY_IN_CALL_ERROR };
+    await rig.join();
+    rig.joinRefusal = null;
+    await rig.join("switch");
+    expect(rig.meetErrors.at(-1)).toBeNull();
+    expect(asked()).toEqual(["ask", "switch"]);
+    expect(rig.sockets).toHaveLength(1);
   });
 
   it("keeps the choice while the person waits to be let in", async () => {
