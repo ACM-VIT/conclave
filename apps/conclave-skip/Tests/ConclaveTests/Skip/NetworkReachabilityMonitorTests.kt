@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Looper
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -17,6 +18,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowNetwork
 import org.robolectric.shadows.ShadowNetworkCapabilities
+import org.robolectric.util.ReflectionHelpers
 
 @RunWith(RobolectricTestRunner::class)
 @Config(manifest = Config.NONE, sdk = [28, 33])
@@ -132,5 +134,21 @@ class NetworkReachabilityMonitorTests {
         replay(wifi)
 
         assertEquals(0, recoveries)
+    }
+
+    @Test
+    @Config(sdk = [33])
+    fun theCallWatchesTheNetworkAfreshEachTimeTheAppComesToTheFront() {
+        monitor.stop()
+        val call = MeetingViewModel.shared
+        val watching = ReflectionHelpers.getField<NetworkReachabilityMonitor>(call, "networkMonitor")
+        val asked = shadowOf(ReflectionHelpers.getField<ConnectivityManager>(watching, "connectivityManager"))
+        val before = asked.networkCallbacks.toSet()
+
+        call.handleAppBecameActive()
+
+        val after = asked.networkCallbacks.toSet()
+        assertTrue(after.isNotEmpty())
+        assertTrue("the old watch is still the only answer", after.none(before::contains))
     }
 }
