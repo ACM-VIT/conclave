@@ -1029,16 +1029,6 @@ export default function MeetsClient({
     [activeVideoEffectsCount, mediaQualitySettings.camera],
   );
 
-  const cameraPreview = useLocalCameraPreview({
-    deviceId: selectedVideoInputDeviceId,
-    publishSettings: cameraPublishSettings,
-  });
-  const stopCameraPreview = cameraPreview.stop;
-  const localStreamHasLiveVideo = hasLiveVideoTrack(localStream);
-  useEffect(() => {
-    if (localStreamHasLiveVideo) stopCameraPreview();
-  }, [localStreamHasLiveVideo, stopCameraPreview]);
-
   const isAdminFlag = Boolean(currentIsAdmin);
   const isWebinarAttendee =
     joinMode === "webinar_attendee" || webinarRole === "attendee";
@@ -1393,6 +1383,17 @@ export default function MeetsClient({
     isPublishingJoinMedia,
   });
   const isCameraUnseen = isCameraHeldBack || stoppedCamera.isStopped;
+
+  const cameraPreview = useLocalCameraPreview({
+    deviceId: selectedVideoInputDeviceId,
+    publishSettings: cameraPublishSettings,
+    stoppedCamera,
+  });
+  const stopCameraPreview = cameraPreview.stop;
+  const localStreamHasLiveVideo = hasLiveVideoTrack(localStream);
+  useEffect(() => {
+    if (localStreamHasLiveVideo) stopCameraPreview();
+  }, [localStreamHasLiveVideo, stopCameraPreview]);
 
   const handleVideoInputDeviceSelect = useCallback(
     (deviceId: string) => {

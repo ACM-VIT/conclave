@@ -10,8 +10,11 @@ import {
 } from "../lib/camera-watch";
 import { isLikelyMobileOrTabletNavigator } from "../lib/network-information";
 
+export const NO_PICTURE_FROM_CAMERA = "No picture from your camera";
+
 export type StoppedCamera = {
   isStopped: boolean;
+  isTold: boolean;
   isShown: boolean;
   hasOtherCamera: boolean;
   tryAgain: () => void;
@@ -77,6 +80,6 @@ export function useStoppedCamera({
 
   const tryAgain = useCallback(() => watchRef.current?.retry(), [watchRef]);
   const dismiss = useCallback(() => setIsDismissed(true), []);
-  const isShown = sight === "told" && !isDismissed;
-  return { isStopped: sight !== "fine", isShown, hasOtherCamera, tryAgain, dismiss };
+  const isTold = sight === "told";
+  return { isStopped: sight !== "fine", isTold, isShown: isTold && !isDismissed, hasOtherCamera, tryAgain, dismiss };
 }

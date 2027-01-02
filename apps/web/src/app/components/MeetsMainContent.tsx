@@ -143,7 +143,7 @@ import { useIsCallStruggling } from "../hooks/useFrozenVideo";
 import { useStableSpeakerId } from "../hooks/useStableSpeakerId";
 import type { MutedTalkNote } from "../hooks/useMutedTalkNote";
 import type { SilentMicrophone } from "../hooks/useSilentMicrophone";
-import type { StoppedCamera } from "../hooks/useStoppedCamera";
+import { NO_PICTURE_FROM_CAMERA, type StoppedCamera } from "../hooks/useStoppedCamera";
 import {
   type VideoEffectsState,
 } from "../lib/video-effects";
@@ -2221,7 +2221,7 @@ export default function MeetsMainContent({
             <InCallNoticeCard
               tone="warning"
               icon={Video}
-              title="No picture from your camera"
+              title={NO_PICTURE_FROM_CAMERA}
               actionLabel={stoppedCamera.hasOtherCamera ? "Change" : "Try again"}
               onAction={stoppedCamera.hasOtherCamera ? () => openDeviceSettings("video") : stoppedCamera.tryAgain}
               onDismiss={stoppedCamera.dismiss}

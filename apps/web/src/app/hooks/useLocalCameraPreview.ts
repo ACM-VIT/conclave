@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { captureUserMedia, onCapturesReleased } from "../lib/media-captures";
 import type { ResolvedCameraPublishSettings } from "../lib/media-quality-settings";
+import { NO_PICTURE_FROM_CAMERA, type StoppedCamera } from "./useStoppedCamera";
 
 export interface LocalCameraPreviewController {
   stream: MediaStream | null;
@@ -35,9 +36,11 @@ const describeCameraPreviewError = (err: unknown): string => {
 export function useLocalCameraPreview({
   deviceId,
   publishSettings,
+  stoppedCamera,
 }: {
   deviceId?: string;
   publishSettings?: ResolvedCameraPublishSettings;
+  stoppedCamera?: Pick<StoppedCamera, "isStopped" | "isTold" | "tryAgain">;
 }): LocalCameraPreviewController {
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [isStarting, setIsStarting] = useState(false);
@@ -158,6 +161,11 @@ export function useLocalCameraPreview({
 
   useEffect(() => onCapturesReleased(stop), [stop]);
 
+  const isCallCameraStopped = stoppedCamera?.isStopped ?? false;
+  useEffect(() => {
+    if (isCallCameraStopped) stop();
+  }, [isCallCameraStopped, stop]);
+
   useEffect(
     () => () => {
       requestIdRef.current += 1;
@@ -166,5 +174,14 @@ export function useLocalCameraPreview({
     [releaseStream],
   );
 
+  if (stoppedCamera?.isStopped) {
+    return {
+      stream: null,
+      isStarting: !stoppedCamera.isTold,
+      error: stoppedCamera.isTold ? NO_PICTURE_FROM_CAMERA : null,
+      start: stoppedCamera.tryAgain,
+      stop,
+    };
+  }
   return { stream, isStarting, error, start, stop };
 }
