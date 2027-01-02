@@ -59,7 +59,7 @@ private struct StageAloneComposition: View {
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityElement(children: .combine)
             if let controls {
-                StageAloneInviteActions(controls: controls)
+                StageAloneInviteActions(controls: controls, link: alone.inviteLink)
             }
         }
         .padding(.top, CGFloat(StageAlonePolicy.topPadding(viewport)))
@@ -95,7 +95,7 @@ private struct StageAloneCenteredComposition: View {
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityElement(children: .combine)
             if let controls {
-                StageAloneInviteActions(controls: controls)
+                StageAloneInviteActions(controls: controls, link: alone.inviteLink)
                     .padding(.top, 4)
             }
         }
@@ -110,13 +110,13 @@ private struct StageAloneCenteredComposition: View {
 
 private struct StageAloneInviteActions: View {
     let controls: CallControlsPresenter
+    let link: String
     @State private var copies = 0
     @State private var showsCopied = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let more = controls.more
-        let link = more.meetingLink
         let canCopy = more.item(MoreItemID.copyLink)?.isEnabled ?? false
         if !link.isEmpty, let url = URL(string: link) {
             let invite = MeetingInviteLink(url: url, roomLabel: more.roomLabel)

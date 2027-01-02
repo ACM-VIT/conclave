@@ -116,7 +116,7 @@ struct NoticeBannerView: View {
     }
 
     private var inviteLink: MeetingInviteLink? {
-        URL(string: stage.layout.meetingLink).map { MeetingInviteLink(url: $0, roomLabel: stage.capsule.title) }
+        URL(string: stage.layout.inviteLink).map { MeetingInviteLink(url: $0, roomLabel: stage.capsule.title) }
     }
 
     private func perform(_ actionId: String, notice: MeetingNotice) {

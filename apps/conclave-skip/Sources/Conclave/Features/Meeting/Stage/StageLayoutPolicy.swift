@@ -418,7 +418,7 @@ enum StageAlonePolicy {
     }
 
     static func phase(_ inputs: StageInputs, kind: StageKind, hadCompany: Bool) -> StageAlonePhase {
-        if kind != StageKind.solo || !inputs.isAloneConfirmed || inputs.isWebinarAttendee { return StageAlonePhase.company }
+        if kind != StageKind.solo || !inputs.isAloneConfirmed || inputs.isWebinarAttendee || inputs.hasViewers { return StageAlonePhase.company }
         return hadCompany ? StageAlonePhase.everyoneLeft : StageAlonePhase.nobodyYet
     }
 
@@ -428,6 +428,6 @@ enum StageAlonePolicy {
         guard let local = inputs.participant(inputs.localUserId) else { return nil }
         if !local.isCameraOff { return nil }
         return StageAloneSnapshot(slotId: StageSlot.participantId(inputs.localUserId), roomLabel: inputs.roomLabel,
-                                  seed: inputs.roomLabel, phase: phase)
+                                  seed: inputs.roomLabel, phase: phase, inviteLink: inputs.inviteLink)
     }
 }

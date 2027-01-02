@@ -610,17 +610,18 @@ final class StagePresenter {
             hiddenActivityKind: activityResolution.hiddenActivityKind,
             showsVideoOverActivity: activityResolution.showsVideoOverActivity,
             isAloneConfirmed: inputs.isAloneConfirmed,
-            meetingLink: inputs.meetingLink
+            meetingLink: inputs.meetingLink,
+            inviteLink: inputs.inviteLink
         )
         if candidate != layout {
             layout = candidate.withRevision(layout.revision + 1)
         }
         if kind != nextKind { kind = nextKind }
-        if !remoteOrder.isEmpty { hadCompany = true }
+        if !remoteOrder.isEmpty || inputs.hasViewers { hadCompany = true }
         let alonePhase = StageAlonePolicy.phase(inputs, kind: nextKind, hadCompany: hadCompany)
         let nextAlone = StageAlonePolicy.snapshot(inputs, phase: alonePhase)
         if nextAlone != alone { alone = nextAlone }
-        let invitePhase = nextAlone == nil && !inputs.meetingLink.isEmpty ? alonePhase : StageAlonePhase.company
+        let invitePhase = nextAlone == nil && !inputs.inviteLink.isEmpty ? alonePhase : StageAlonePhase.company
         if invitePhase != notices.invitePhase {
             notices.setInvitePhase(invitePhase, nowMillis: now())
             publishNotices()

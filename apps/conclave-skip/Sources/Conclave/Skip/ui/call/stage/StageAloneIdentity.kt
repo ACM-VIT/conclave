@@ -42,13 +42,13 @@ internal fun StageAloneIdentity(alone: StageAloneSnapshot, viewport: StageViewpo
                 verticalAlignment = Alignment.CenterVertically) {
                 ConclaveAvatar(identity, StageAlonePolicy.compactAvatarDiameter.dp)
                 StageAloneLabels(alone, titleLines, Modifier.weight(1f, fill = false))
-                StageAloneActions()
+                StageAloneActions(alone.inviteLink)
             }
         } else {
             Column(placement, verticalArrangement = Arrangement.spacedBy(StageAlonePolicy.avatarSpacing.dp)) {
                 ConclaveAvatar(identity, StageAlonePolicy.avatarDiameter.dp)
                 StageAloneLabels(alone, titleLines)
-                StageAloneActions()
+                StageAloneActions(alone.inviteLink)
             }
         }
     }
@@ -59,10 +59,10 @@ internal fun stageAloneStatus(phase: StageAlonePhase): String =
     if (phase == StageAlonePhase.everyoneLeft) conclaveString("stg_alone_everyone_left") else conclaveString("stg_alone_nobody_yet")
 
 @Composable
-private fun StageAloneActions() {
+private fun StageAloneActions(link: String) {
     val controls = LocalCallControls.current ?: return
     val more = controls.more
-    if (more.meetingLink.isEmpty()) return
+    if (link.isEmpty()) return
     val context = LocalContext.current
     val haptics = rememberConclaveHaptics()
     val clipLabel = conclaveString("pm_clip_label")
@@ -71,13 +71,13 @@ private fun StageAloneActions() {
         if (!largeText) {
             ConclaveButton(conclaveString("ctl_copy_link"), ConclaveButtonRole.Tonal, "stage.alone.copyLink",
                 enabled = more.item(MoreItemID.copyLink)?.isEnabled == true, maxLines = 1, onClick = {
-                    meetingDetailsCopy(context, more.meetingLink, clipLabel)
+                    meetingDetailsCopy(context, link, clipLabel)
                     val postsToast = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
                     if (controls.copyLink(postsToast = postsToast) == ControlTapResult.dispatched) haptics.gesture(FeedbackKind.linkCopied)
                 })
         }
         ConclaveButton(conclaveString("ctl_invite"), ConclaveButtonRole.Tonal, "stage.alone.invite",
-            maxLines = 1, onClick = { NativeMeetingShare.shareMeetingLink(link = more.meetingLink, roomId = more.roomLabel) })
+            maxLines = 1, onClick = { NativeMeetingShare.shareMeetingLink(link = link, roomId = more.roomLabel) })
     }
 }
 

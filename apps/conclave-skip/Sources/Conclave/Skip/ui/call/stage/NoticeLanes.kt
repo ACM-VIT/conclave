@@ -150,7 +150,7 @@ private fun NoticeBanner(stage: StagePresenter, notice: MeetingNotice) {
             when (action.id) {
                 NoticeAction.expand -> expanded = !expanded
                 NoticeAction.openSettings -> openNoticeSettings(context, notice)
-                NoticeAction.shareInvite -> NativeMeetingShare.shareMeetingLink(link = stage.layout.meetingLink, roomId = stage.capsule.title)
+                NoticeAction.shareInvite -> NativeMeetingShare.shareMeetingLink(link = stage.layout.inviteLink, roomId = stage.capsule.title)
                 else -> stage.performNoticeAction(noticeId = notice.id, actionId = action.id)
             }
         })

@@ -216,6 +216,42 @@ struct S1StageAloneTests {
         #expect(stage.alone?.phase == .nobodyYet)
     }
 
+    private func webinarHost(cameraOn: Bool, viewers: Int, viewerLink: String = "https://conclave.acmvit.in/w/launch") -> StageInputs {
+        StageFixtureScript.copy(solo(cameraOn: cameraOn), isWebinarEnabled: true, viewerLink: viewerLink, viewerCount: viewers)
+    }
+
+    @Test func aWebinarHostWithViewersIsNotToldThatNobodyIsHere() {
+        for cameraOn in [true, false] {
+            let stage = presenter(webinarHost(cameraOn: cameraOn, viewers: 3))
+            #expect(stage.alone == nil && stage.notices.banner == nil)
+        }
+        let stage = presenter(webinarHost(cameraOn: false, viewers: 3))
+        stage.apply(webinarHost(cameraOn: false, viewers: 0))
+        #expect(stage.alone?.phase == .everyoneLeft)
+    }
+
+    @Test func aWebinarHostWithoutViewersIsOfferedOnlyTheViewerLink() throws {
+        let link = "https://conclave.acmvit.in/w/launch"
+        let cameraOn = presenter(webinarHost(cameraOn: true, viewers: 0))
+        #expect(cameraOn.notices.banner?.kind == NoticeKind.invite && cameraOn.layout.inviteLink == link)
+        #expect(presenter(webinarHost(cameraOn: false, viewers: 0)).alone?.inviteLink == link)
+        #expect(presenter(webinarHost(cameraOn: true, viewers: 0, viewerLink: "")).notices.banner == nil)
+        #expect(presenter(webinarHost(cameraOn: false, viewers: 0, viewerLink: "")).alone?.inviteLink == "")
+        #expect(presenter(solo()).alone?.inviteLink == StageFixtureScript.meetingLink)
+    }
+
+    @Test func theCallTellsTheStageAboutItsViewersAndTheirLink() {
+        let viewModel = isolatedViewModel()
+        viewModel.state.roomId = "room-a"
+        viewModel.state.isWebinarEnabled = true
+        #expect(viewModel.makeStageInputs().inviteLink == "")
+        viewModel.state.webinarLinkURL = "https://conclave.acmvit.in/w/launch"
+        #expect(viewModel.makeStageInputs().inviteLink == "https://conclave.acmvit.in/w/launch")
+        #expect(!viewModel.makeStageInputs().hasViewers)
+        viewModel.state.webinarAttendeeCount = 2
+        #expect(viewModel.makeStageInputs().hasViewers)
+    }
+
     @Test func theToastLaneSitsAboveTheControlBarAndClearsTileNameTags() throws {
         let tagReach = 8.0 + 31.0
         let cases: [(StageFixtureState, StageViewport, Bool)] = [
