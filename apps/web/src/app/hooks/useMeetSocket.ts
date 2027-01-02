@@ -422,6 +422,8 @@ const getResumeConsumerRetryDelayMs = (attempt: number): number =>
   Math.min(8000, 400 * 2 ** attempt) + Math.floor(Math.random() * 250);
 const HELD_JOIN_INFO_TTL_MS = 30000;
 const RESTART_ICE_ACK_TIMEOUT_MS = 5000;
+const END_ROOM_ACK_TIMEOUT_MS = 5000;
+const CALL_NOT_ENDED_MESSAGE = "The call hasn't ended. Try again.";
 const MEDIA_PATH_SAMPLE_INTERVAL_MS = 2500;
 const SENDER_PACKET_COUNT_TIMEOUT_MS = 2000;
 const MEDIA_PATH_PROOF_INTERVAL_MS = 1500;
@@ -1049,6 +1051,7 @@ interface UseMeetSocketOptions {
   setLocalStream: React.Dispatch<React.SetStateAction<MediaStream | null>>;
   selectedVideoInputDeviceId?: string;
   getVideoPublishTrack?: (stream?: MediaStream | null) => MediaStreamTrack | null;
+  hidesRoomRef?: React.RefObject<boolean>;
   onPreferredVideoPublishTrackRejected?: (
     track: MediaStreamTrack,
     reason: string,
@@ -1184,6 +1187,7 @@ export function useMeetSocket({
   setLocalStream,
   selectedVideoInputDeviceId,
   getVideoPublishTrack,
+  hidesRoomRef,
   onPreferredVideoPublishTrackRejected,
   dispatchParticipants,
   setDisplayNames,
@@ -4715,7 +4719,7 @@ export function useMeetSocket({
               refs.processedVideoTrackRef.current = null;
             }
           }
-          if (!videoTrack) {
+          if (!videoTrack && !hidesRoomRef?.current) {
             videoTrack = getFirstLiveTrack(committedStream().getVideoTracks());
           }
           if (videoTrack) {
@@ -4761,7 +4765,9 @@ export function useMeetSocket({
               });
             } catch (err) {
               const rawFallbackTrack =
-                requestedVideoTrack && videoTrack.id === requestedVideoTrack.id
+                !hidesRoomRef?.current &&
+                requestedVideoTrack &&
+                videoTrack.id === requestedVideoTrack.id
                   ? getFirstLiveTrack(
                       committedStream()
                         .getVideoTracks()
@@ -4885,6 +4891,7 @@ export function useMeetSocket({
       activeVideoEffectsCount,
       deviceRef,
       getVideoPublishTrack,
+      hidesRoomRef,
       prepareAudioPublishTrack,
       getPublishNetworkProfile,
       onPreferredVideoPublishTrackRejected,
@@ -11097,9 +11104,12 @@ export function useMeetSocket({
           };
           return;
         }
-        const joinError = createMeetError(err);
-        if (joinError.code === "ROOM_NOT_FOUND") {
-          console.info("[Meets] No room at this code:", targetRoomId);
+        const joinError: MeetError =
+          err instanceof MeetingEndedError
+            ? { code: "MEETING_ENDED", message: err.message, recoverable: true }
+            : createMeetError(err);
+        if (joinError.code === "ROOM_NOT_FOUND" || joinError.code === "MEETING_ENDED") {
+          console.info("[Meets] No meeting to join at this code:", targetRoomId);
         } else {
           logCallError("[Meets] Error joining room", err);
         }
@@ -11339,38 +11349,39 @@ export function useMeetSocket({
       options: { message?: string; delayMs?: number } = {},
     ): Promise<boolean> => {
       const socket = socketRef.current;
-      if (!socket) return Promise.resolve(false);
+      const sayNotEnded = () =>
+        setMeetError({ code: "UNKNOWN", message: CALL_NOT_ENDED_MESSAGE, recoverable: true });
+      if (!socket) {
+        sayNotEnded();
+        return Promise.resolve(false);
+      }
 
       return new Promise((resolve) => {
-        emitWithAckTimeout(
-          socket,
-          ACK_REQUEST_TIMEOUT_MS,
-          () => resolve(false),
+        socket.timeout(END_ROOM_ACK_TIMEOUT_MS).emit(
           "admin:endRoom",
           {
             message:
               options.message || "This meeting has been ended by the host.",
             delayMs: options.delayMs ?? 0,
           },
-          (
-            response:
-              | { success: boolean; roomId?: string; delayMs?: number }
-              | { error: string },
-          ) => {
-            if ("error" in response) {
-              logCallError("[Meets] Failed to end room", response.error);
-              resolve(false);
+          (lost: Error | null, answer?: { success?: boolean; error?: string }) => {
+            if (intentionalDisconnectRef.current) {
+              resolve(localRoomEndedHandledRef.current);
               return;
             }
-            if (response.success) {
+            if (answer?.success) {
               finishLocalRoomEnded();
+              resolve(true);
+              return;
             }
-            resolve(response.success);
+            logCallError("[Meets] Failed to end room", lost ?? answer?.error);
+            sayNotEnded();
+            resolve(false);
           },
         );
       });
     },
-    [finishLocalRoomEnded, socketRef],
+    [finishLocalRoomEnded, intentionalDisconnectRef, setMeetError, socketRef],
   );
 
   const getTranscriptToken =

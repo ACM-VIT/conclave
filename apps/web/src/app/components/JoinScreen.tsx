@@ -90,7 +90,7 @@ import { useMirrorMyVideo } from "../hooks/useMirrorMyVideo";
 import { isSelfViewMirrored } from "../lib/mirror-my-video";
 import { useClipboardCopy } from "../hooks/useClipboardCopy";
 import { useCodeField } from "../hooks/useCodeField";
-import { applyRejoinMedia, saveRejoinIntent, type RejoinMedia } from "../lib/rejoin-intent";
+import { applyRejoinMedia, clearRejoinIntent, saveRejoinIntent, type RejoinMedia } from "../lib/rejoin-intent";
 import { useRejoinMediaRestore } from "../hooks/useRejoinMediaRestore";
 import {
   useBandwidthHeavyPreloadDeferred,
@@ -236,6 +236,7 @@ interface JoinScreenProps {
   setupNotice?: SetupNotice | null;
   onDismissSetupNotice?: () => void;
   initialMedia?: RejoinMedia | null;
+  isRejoinPending?: boolean;
   onInitialMediaUsed?: () => void;
   videoEffects: VideoEffectsState;
   onVideoEffectsChange: Dispatch<SetStateAction<VideoEffectsState>>;
@@ -368,6 +369,7 @@ function JoinScreen({
   setupNotice,
   onDismissSetupNotice,
   initialMedia,
+  isRejoinPending = false,
   onInitialMediaUsed,
   videoEffects,
   onVideoEffectsChange,
@@ -418,6 +420,7 @@ function JoinScreen({
   const [isAudioOnly, setIsAudioOnly] = useState(false);
   const audioOnlyRef = useRef(false);
   const [isOwnMicOn, setIsOwnMicOn] = useState(false);
+  const [rejoin, setRejoin] = useState<"off" | "openingDevices" | "ready">("off");
   const liveStream = isEntering ? meetingMedia.stream : ownStream;
   const localStream = useSameCamera(liveStream);
   const isMicOn = isEntering ? meetingMedia.isMicOn : isOwnMicOn;
@@ -643,6 +646,8 @@ function JoinScreen({
   useEffect(() => onCapturesReturned((tracks) => takeBackPreview(tracks)), []);
 
   const markUserMediaChoice = () => {
+    setRejoin("off");
+    onInitialMediaUsed?.();
     cancelRejoinRestore();
     cancelCaptures((owner) => owner.source === "restore");
   };
@@ -968,10 +973,12 @@ function JoinScreen({
       : liveDisplayName
         ? { ...user, name: liveDisplayName }
         : null;
-  const ensureGuest = (): boolean => {
-    if (!joiningAs) return false;
-    if (joiningAs !== user) onUserChange(buildGuestUser(liveDisplayName, user));
-    return true;
+  const ensureGuest = (): string | null => {
+    if (!joiningAs) return null;
+    if (joiningAs === user && user?.id) return user.id;
+    const guest = buildGuestUser(liveDisplayName, user);
+    onUserChange(guest);
+    return guest.id;
   };
   const joinIntent = useJoinIntent({
     earlyConnections,
@@ -983,10 +990,12 @@ function JoinScreen({
     isBusy: Boolean(pending) || isEntering,
   });
 
-  const cancelRejoinRestore = useRejoinMediaRestore(initialMedia, (media, signal) => {
+  const cancelRejoinRestore = useRejoinMediaRestore(initialMedia, async (media, signal) => {
     hadCarriedMediaRef.current = true;
     onInitialMediaUsed?.();
-    return applyRejoinMedia(media, {
+    if (signal.aborted) return;
+    if (media.joinsAtOnce) setRejoin("openingDevices");
+    await applyRejoinMedia(media, {
       canRestore: () => !signal.aborted,
       isAudioOnly: () => audioOnlyRef.current,
       isMicOn: () => previewMedia(livePreviewTracks()).isMicOn,
@@ -995,12 +1004,18 @@ function JoinScreen({
       turnOnMic: () => capturePreviewDevice("audio", "restore"),
       turnOnCamera: () => capturePreviewDevice("video", "restore"),
     });
+    if (!media.joinsAtOnce || signal.aborted) return;
+    const opened = previewMedia(livePreviewTracks());
+    const isAsBefore =
+      opened.isMicOn === media.isMicOn && opened.isCameraOn === media.isCameraOn;
+    setRejoin(isAsBefore ? "ready" : "off");
   });
   const settlePreviewForEntry = () => {
     const skipMutedMicWarmup =
       Boolean(initialMedia) ||
       hadCarriedMediaRef.current ||
       PREJOIN_MEDIA_KINDS.some((kind) => captureSlotsRef.current[kind]);
+    setRejoin("off");
     cancelRejoinRestore();
     blockedRetryRef.current?.abort();
     cancelCaptures(() => true);
@@ -1018,7 +1033,8 @@ function JoinScreen({
   };
   const enterMeeting = (action: JoinAction) => {
     const { destination, onThisPage } = codeField;
-    if (!destination.roomCode || !ensureGuest()) return;
+    const personId = destination.roomCode ? ensureGuest() : null;
+    if (!personId) return;
     if (!onThisPage) {
       const path = buildMeetingPath(destination);
       if (!path) return;
@@ -1026,6 +1042,8 @@ function JoinScreen({
       saveRejoinIntent(
         { roomId: destination.roomCode, clientId: destination.clientId },
         {
+          by: "press",
+          personId,
           ...previewMedia(livePreviewTracks()),
           microphoneId: selectedAudioInputDeviceId,
           cameraId: selectedVideoInputDeviceId,
@@ -1042,6 +1060,13 @@ function JoinScreen({
     setPending({ action, destination });
   };
   const joinMeeting = () => enterMeeting(phase.kind === "alreadyInCall" ? "switch" : "join");
+
+  const rejoinNow = useEffectEvent(() => enterMeeting("join"));
+  const isRejoining =
+    isRejoinPending || rejoin === "openingDevices" || (rejoin === "ready" && hasIdentity);
+  useEffect(() => {
+    if (rejoin === "ready" && hasIdentity) rejoinNow();
+  }, [rejoin, hasIdentity]);
 
   const canRetryBlockedDevices = !pending && !isEntering;
   const retryBlockedDevices = async (
@@ -1095,6 +1120,8 @@ function JoinScreen({
   const handleSignOut = async () => {
     if (isSigningOut) return;
     setIsSigningOut(true);
+    clearRejoinIntent();
+    markUserMediaChoice();
     const clearGuest = () => {
       if (typeof window !== "undefined")
         window.localStorage.removeItem(GUEST_USER_STORAGE_KEY);
@@ -1311,6 +1338,7 @@ function JoinScreen({
       case "inviteCode":
       case "notFound":
       case "alreadyInCall":
+      case "ended":
       case "ready":
         if (!isRoutedRoom) {
           return {
@@ -1321,10 +1349,11 @@ function JoinScreen({
             handlers: joinIntent.handlersFor("new"),
           };
         }
+        if (isRejoining) return { label: ENTRY_WORDS.join.busy, isBusy: true };
         return asksInviteCode
           ? { label: "Join", onPress: sendInviteCode }
           : {
-              label: isElsewhere ? "Switch here" : "Join",
+              label: isElsewhere ? "Switch here" : phase.kind === "ended" ? "Try again" : "Join",
               isDisabled: !canSubmit,
               onPress: joinMeeting,
               handlers: joinHandlers,
@@ -1357,7 +1386,7 @@ function JoinScreen({
     : (codeLabelOnHome ?? (isRoutedRoom ? "Room" : "Join with a code"));
   const isCodeLabelError =
     (asksInviteCode && phase.wasWrong) ||
-    (codeLabelOnHome !== null && (isNotFound || phase.kind === "failed"));
+    (codeLabelOnHome !== null && (isNotFound || phase.kind === "ended" || phase.kind === "failed"));
 
   return (
     <div className="relative min-h-screen w-full bg-[#0a0a0b] text-[#fafafa] [&_:is(a,button,input,select,textarea)]:scroll-mt-[calc(env(safe-area-inset-top,0px)+5rem)]">
@@ -1555,7 +1584,7 @@ function JoinScreen({
             nameInputId={nameInputId}
             name={nameInputValue}
             onNameChange={handleNameInputChange}
-            isLocked={isEntering}
+            isLocked={isEntering || isRejoining}
             waitingFor={waitingFor}
             signIn={
               <a href={getSignInHref()} className={CARD_GHOST}>
@@ -1663,7 +1692,7 @@ function JoinScreen({
                     pasteIntoCode(e, e.currentTarget, e.clipboardData.getData("text"));
                   }}
                   onKeyDown={(e) => {
-                    if (e.key !== "Enter" || e.nativeEvent.isComposing || !canSubmit) return;
+                    if (e.key !== "Enter" || e.nativeEvent.isComposing || !canSubmit || isRejoining) return;
                     const input = e.currentTarget;
                     if (codeField.onThisPage && input.value !== joinCode) {
                       applyFieldEdit(input, { start: 0, end: input.value.length, text: joinCode });

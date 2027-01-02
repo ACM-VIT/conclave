@@ -14,7 +14,7 @@ function MeetsHeader({ isJoined }: MeetsHeaderProps) {
   }
 
   return (
-    <header className="safe-area-pt fixed left-0 right-0 top-0 z-[100] pointer-events-none">
+    <header className="safe-area-pt fixed max-sm:absolute left-0 right-0 top-0 z-[100] pointer-events-none">
       <div className="flex items-center justify-between gap-3 px-5 py-4">
         <a href="/" className="pointer-events-auto flex items-center" aria-label="Conclave home">
           <Image

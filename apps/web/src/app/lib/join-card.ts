@@ -29,6 +29,7 @@ export type JoinCardPhase =
   | { kind: "waiting"; waitingFor: WaitingFor }
   | { kind: "declined"; reason: string }
   | { kind: "notFound" }
+  | { kind: "ended" }
   | { kind: "failed"; action: EntryAction; reason: string };
 
 export const READY_TO_JOIN: JoinCardPhase = { kind: "ready" };
@@ -58,6 +59,7 @@ const failureReason = (error: MeetError | null): string => {
     case "JOIN_REJECTED":
     case "NETWORK_BLOCKED":
     case "ROOM_NOT_FOUND":
+    case "MEETING_ENDED":
     case "TRANSPORT_ERROR":
       return CHECK_CONNECTION;
   }
@@ -94,6 +96,7 @@ export const joinCardPhase = ({
   if (connectionState === "error" || (action && error && !isInTransit(connectionState))) {
     if (error?.code === "ROOM_NOT_FOUND") return { kind: "notFound" };
     if (error?.message === ALREADY_IN_CALL_ERROR) return { kind: "alreadyInCall" };
+    if (error?.code === "MEETING_ENDED") return { kind: "ended" };
     if (error?.message === ASKED_TOO_OFTEN_ERROR) {
       return { kind: "declined", reason: ASKED_TOO_OFTEN_ERROR };
     }
@@ -187,6 +190,10 @@ export const joinCardWords = (
       return isRoutedRoom
         ? { title: "Meeting not found", detail: "Check the code with whoever sent it." }
         : { title: ready.title, detail: "No meeting has this code" };
+    case "ended":
+      return isRoutedRoom
+        ? { title: "This meeting has ended", detail: "You can join if the host starts it again." }
+        : { title: ready.title, detail: "This meeting has ended" };
     case "failed":
       return isRoutedRoom
         ? {

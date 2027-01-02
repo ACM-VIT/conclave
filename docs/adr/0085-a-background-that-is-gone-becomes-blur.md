@@ -9,7 +9,7 @@ We replaced every background picture of the website with 27 new ones. The browse
 
 ## Decision
 
-An unknown remembered background becomes strong blur. So does an uploaded picture that the browser no longer has or cannot read. The old names are not mapped to new pictures.
+An unknown remembered background becomes strong blur. So does an uploaded picture that the browser no longer has. A picture that only fails to load stays chosen ([ADR 0106](0106-a-background-never-gives-way-to-the-bare-camera.md)). The old names are not mapped to new pictures.
 
 `BACKGROUND_SCENES` is the one list of pictures. The type, the file paths, the panel and the browser checks come from it. A test compares the list with the files, so a picture without an entry or an entry without a picture fails.
 

@@ -433,6 +433,7 @@ export class CallRig {
   joinPayloads: Array<{ roomRecoveryPass?: string; ownSeats?: string }> = [];
   joinRefusal: JoinRoomErrorResponse | null = null;
   joinWaiting = false;
+  endRoomAnswer: "ends" | "refuses" | "nothing" = "ends";
   endings: Array<RemoteCallEnding | "endedByMe"> = [];
   heldRoutes: Pending[] = [];
   log: string[] = [];
@@ -710,6 +711,11 @@ export class CallRig {
           hostUserId: "remote-0#s",
           ...(this.advertisesSenderCounts ? { reportsSenderPacketCounts: true } : {}),
         });
+      case "admin:endRoom":
+        if (this.endRoomAnswer === "nothing") return;
+        if (this.endRoomAnswer === "refuses") return this.ack(ack, { success: false, error: "Refused" });
+        socket.dispatch("roomEnded", { roomId: ROOM, message: payload?.message, endedBy: "viewer#session" });
+        return this.ack(ack, { success: true });
       case "produce":
         return this.ack(ack, { producerId: `local-${String(payload?.kind)}-${this.nextId++}` });
       case "updateMediaCapabilities":
@@ -827,6 +833,12 @@ export class CallRig {
         emit: (event, ...args) => {
           const ack = args.pop() as (error: Error | null, ...responses: unknown[]) => void;
           let settled = false;
+          listeners.on("disconnect", () => {
+            if (settled) return;
+            settled = true;
+            window.clearTimeout(timer);
+            ack(new Error("socket has been disconnected"));
+          });
           const timer = window.setTimeout(() => {
             if (settled) return;
             settled = true;
