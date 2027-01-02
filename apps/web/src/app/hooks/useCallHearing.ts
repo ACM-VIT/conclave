@@ -13,6 +13,7 @@ import {
   readTransport,
   shouldAskLine,
   shouldGiveUpLine,
+  SILENT_PATH_REPEAT_MS,
   type CallHearing,
   type LineHearing,
   type PathHearing,
@@ -68,6 +69,7 @@ export function useCallHearing(options: CallHearingOptions) {
       producer: false,
       consumer: false,
     };
+    const reportDueAt: Record<MediaDirection, number> = { producer: 0, consumer: 0 };
     let tickedAt = Date.now();
 
     const listenTo = async (direction: MediaDirection) => {
@@ -88,10 +90,15 @@ export function useCallHearing(options: CallHearingOptions) {
         connectionState: transport.connectionState,
       });
       paths[direction] = after;
-      if (before?.isSilent && !after.isSilent) onPathHeardAgain();
-      if (after.isSilent && after.wasOpen && socketRef.current?.connected && !isRebuilding()) {
-        onSilentPath(direction, transport);
+      if (!after.isSilent) {
+        reportDueAt[direction] = 0;
+        if (before?.isSilent) onPathHeardAgain();
+        return;
       }
+      const isDue = after.at >= reportDueAt[direction];
+      if (!isDue || !after.wasOpen || !socketRef.current?.connected || isRebuilding()) return;
+      reportDueAt[direction] = after.at + SILENT_PATH_REPEAT_MS;
+      onSilentPath(direction, transport);
     };
 
     const askServer = (socket: Socket, line: LineHearing) => {

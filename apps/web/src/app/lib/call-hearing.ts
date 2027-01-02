@@ -8,6 +8,7 @@ export const PATH_UNANSWERED_CHECKS = 5;
 export const LINE_QUIET_MS = 6_500;
 export const LINE_ANSWER_MS = 3_000;
 export const LINE_PATIENCE_MS = 10_000;
+export const SILENT_PATH_REPEAT_MS = 30_000;
 export const WAKE_GAP_MS = 5_000;
 export const HIDDEN_WAKE_GAP_MS = 90_000;
 

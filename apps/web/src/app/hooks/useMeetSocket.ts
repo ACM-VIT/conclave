@@ -4042,7 +4042,6 @@ export function useMeetSocket({
       !intentionalDisconnectRef.current && currentRoomIdRef.current !== null,
     isRebuilding: () => reconnectInFlightRef.current,
     onSilentPath: (direction, transport) => {
-      if (mediaPathRecoveryRef.current[direction].escalation !== null) return;
       void recoverPathRef.current(direction, transport, `The ${direction} transport went silent`);
     },
     onLineLost: (socket) => {
@@ -4138,6 +4137,7 @@ export function useMeetSocket({
       reason: string,
     ): Promise<void> => {
       if (intentionalDisconnectRef.current) return;
+      if (mediaPathRecoveryRef.current[direction].escalation !== null) return;
       if ((await attemptIceRestart(direction, transport)) !== "not-reconnected") return;
       if (intentionalDisconnectRef.current) return;
       escalateMediaPathFailure(direction, transport, {

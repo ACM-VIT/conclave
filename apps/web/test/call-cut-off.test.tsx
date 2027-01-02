@@ -340,3 +340,25 @@ describe("a hidden tab whose timers the browser runs once a minute", () => {
     expect(call.socket?.connected).toBe(true);
   });
 });
+
+describe("a path that stays dead", () => {
+  it("is restarted again and again, but slowly, when the server refuses", async () => {
+    const call = await inCall();
+    call.provider = "down";
+    call.pauseRemoteProducers(true);
+    call.cut({ line: false });
+    await secondsUntil(call, () => call.recvTransports.length > 1, 60_000);
+    await restoreNetwork(call);
+    await secondsUntil(call, () => !call.api.isCallCutOff, 30_000);
+    await call.advance(10_000);
+
+    call.refuseIceRestart = true;
+    call.cut({ line: false });
+    await secondsUntil(call, () => call.api.isCallCutOff, 10_000);
+    const before = call.iceRestartRequests;
+    await call.advance(120_000);
+    const asked = call.iceRestartRequests - before;
+    expect(asked).toBeGreaterThanOrEqual(3);
+    expect(asked).toBeLessThanOrEqual(24);
+  });
+});
