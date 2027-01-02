@@ -10,11 +10,9 @@ import type {
 import {
   ChartBar,
   Globe,
-  Headphones,
   Loader2,
   MessageCircleQuestion,
   MonitorPlay,
-  MonitorUp,
   VolumeX,
 } from "lucide-react";
 import type { Socket } from "socket.io-client";
@@ -22,6 +20,7 @@ import type { RoomInfo } from "@/lib/sfu-types";
 import ChatOverlay from "./ChatOverlay";
 import MeetingPanelBoundary, { meetingPanelKey } from "./MeetingPanelBoundary";
 import AttendeeEntry from "./AttendeeEntry";
+import AudioOnlyNotice from "./AudioOnlyNotice";
 import JoinScreen, { type MeetingMedia } from "./JoinScreen";
 import type { RoomAiController } from "../hooks/useRoomAi";
 import { useElementSize } from "../hooks/useElementSize";
@@ -2259,26 +2258,14 @@ export default function MeetsMainContent({
             />
           ) : null}
           <InCallNotice show={viewSettings.audioOnlyMode}>
-            {hiddenPresenterName ? (
-              <InCallNoticeCard
-                icon={MonitorUp}
-                title={`Audio-only mode is on. ${hiddenPresenterName} is presenting.`}
-                actionLabel="Show screen"
-                onAction={onShowHiddenScreenShare}
-              />
-            ) : (
-              <InCallNoticeCard
-                icon={Headphones}
-                title="Audio-only mode is on"
-                actionLabel="Turn off"
-                onAction={() =>
-                  onViewSettingsChange((current) => ({
-                    ...current,
-                    audioOnlyMode: false,
-                  }))
-                }
-              />
-            )}
+            <AudioOnlyNotice
+              hiddenPresenterName={hiddenPresenterName}
+              isStageTaken={meetingAppOwnsStage || sharedBrowserOwnsStage}
+              onShowScreen={onShowHiddenScreenShare}
+              onTurnOff={() =>
+                onViewSettingsChange((current) => ({ ...current, audioOnlyMode: false }))
+              }
+            />
           </InCallNotice>
         </InCallNoticeSlot>
       ) : null}
