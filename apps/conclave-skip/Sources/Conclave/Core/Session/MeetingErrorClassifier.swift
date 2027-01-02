@@ -137,7 +137,7 @@ enum MeetingErrorClassifier {
             return typed(category, context: context, code: "android." + androidCategory)
         }
         #endif
-        return classify(serverMessage: error.localizedDescription, context: context)
+        return classify(serverMessage: error.sentence, context: context)
     }
 
     static func classifyMediaPermission(context: MeetingErrorContext, device: MeetingMediaDevice) -> ClassifiedError {

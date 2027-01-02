@@ -1958,7 +1958,7 @@ struct JoinView: View {
             } catch {
                 guard authProviderRefreshGeneration == generation else { return }
                 enabledAuthProviders = []
-                authProviderStatusMessage = error.localizedDescription
+                authProviderStatusMessage = error.sentence
             }
             didLoadAuthProviders = true
             isLoadingAuthProviders = false
@@ -2064,7 +2064,7 @@ struct JoinView: View {
             } catch {
                 guard authTransitionGeneration == generation else { return }
                 if !isSignInCancellation(error) {
-                    showAuthError(error.localizedDescription)
+                    showAuthError(error.sentence)
                 }
             }
             if authTransitionGeneration == generation {
@@ -2165,7 +2165,7 @@ struct JoinView: View {
                 } catch {
                     guard authTransitionGeneration == generation else { return }
                     logger.error("Apple Sign-In exchange failed: \(error.localizedDescription)")
-                    showAuthError(error.localizedDescription)
+                    showAuthError(error.sentence)
                 }
                 if authTransitionGeneration == generation {
                     finishSignInAttempt()
@@ -2302,7 +2302,7 @@ struct JoinView: View {
                     isDeletingAccount = false
                     return
                 }
-                showAuthError(error.localizedDescription)
+                showAuthError(error.sentence)
             }
             isDeletingAccount = false
         }

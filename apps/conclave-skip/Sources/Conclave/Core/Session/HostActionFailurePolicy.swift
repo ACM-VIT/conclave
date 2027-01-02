@@ -64,7 +64,7 @@ enum HostActionFailurePolicy {
     }
 
     static func failure(error: Error) -> HostActionFailure {
-        let byMessage = failure(message: error.localizedDescription)
+        let byMessage = failure(message: error.sentence)
         if byMessage != HostActionFailure.rejectedByServer && byMessage != HostActionFailure.unknown {
             return byMessage
         }
