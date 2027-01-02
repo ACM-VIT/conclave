@@ -131,6 +131,8 @@ export const registerWebinarHandlers = (context: ConnectionContext): void => {
     updateWebinarRoomConfig(config, settings);
   };
 
+  const isHostOf = (room: Room): boolean => !("error" in stillAdminOf(context, room));
+
   const commitChange = async (
     room: Room,
     config: WebinarRoomConfig,
@@ -138,7 +140,7 @@ export const registerWebinarHandlers = (context: ConnectionContext): void => {
     notify: WebinarConfigNotify,
   ): Promise<string | null> => {
     const { isOn, inviteCodeHash } = change;
-    const { scheduledWebinarId } = config;
+    const { scheduledWebinarId, enabled: wasOn } = config;
     const publish = (apply: () => void) => changeWebinarRoom(state, room.channelId, apply, notify);
     const alongside = () => applySettings(room, config, change);
     if (scheduledWebinarId) {
@@ -146,18 +148,22 @@ export const registerWebinarHandlers = (context: ConnectionContext): void => {
         publish(alongside);
         return null;
       }
-      const saved = await saveLiveWebinarChange(
-        state, scheduledWebinarId, { isOn, inviteCodeHash }, alongside, notify,
-      ).catch((error: unknown) => {
+      let endClosing: (() => void) | undefined;
+      const saved = await saveLiveWebinarChange(state, scheduledWebinarId, { isOn, inviteCodeHash }, () => {
+        if (isHostOf(room)) alongside();
+        else if (isOn && !wasOn) endClosing = closeWebinar(config);
+      }, notify).catch((error: unknown) => {
         Logger.error(`[Webinar] Could not save the settings of ${scheduledWebinarId}`, error);
         return null;
       });
+      if (endClosing) return commitChange(room, config, ONLY_OFF, notify).finally(endClosing);
       return saved?.ok ? null : saved?.message ?? STORE_UNAVAILABLE_MESSAGE;
     }
     const applyAll = () => {
       if (inviteCodeHash !== undefined) setWebinarInviteCodeHash(config, inviteCodeHash);
-      if (isOn !== undefined) settleWebinarMode(config, isOn);
-      alongside();
+      const isHost = isHostOf(room);
+      if (isOn === false || (isOn && isHost)) settleWebinarMode(config, isOn);
+      if (isHost) alongside();
     };
     if (inviteCodeHash === undefined) {
       publish(applyAll);
@@ -170,7 +176,13 @@ export const registerWebinarHandlers = (context: ConnectionContext): void => {
       publish(applyAll);
     });
     if (!isSaved) return STORE_UNAVAILABLE_MESSAGE;
-    return isPublished ? null : commitChange(room, config, change, notify);
+    return isPublished ? null : commitAllowed(room, config, change, notify);
+  };
+
+  const commitAllowed: typeof commitChange = async (room, config, change, notify) => {
+    const seat = stillAdminOf(context, room);
+    if (!("error" in seat)) return commitChange(room, config, change, notify);
+    return change.isOn === false ? commitChange(room, config, ONLY_OFF, notify) : seat.error;
   };
 
   const takeTurn = async (
