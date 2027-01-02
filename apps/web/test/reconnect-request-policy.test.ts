@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ROOM_UNAVAILABLE_RETRY_WINDOW_MS,
   canReuseSocketAfterFailure,
@@ -12,6 +12,7 @@ import {
   restartForUserRetry,
   type ReconnectAttemptState,
   planRoomUnavailableRetry,
+  reconnectPauseMs,
   resolveInFlightReconnectRequest,
   resolveReconnectStartAttempts,
   nextStepAfterScopedRebuild,
@@ -25,34 +26,78 @@ import {
   type MediaPathFailure,
 } from "../src/app/lib/media-path-recovery";
 
-const waiting = { isWaitingForBackoff: true, canCancelBackoff: true };
-const connecting = { isWaitingForBackoff: false, canCancelBackoff: false };
+const pausing = { isPausing: true, isDialling: false };
+const dialling = { isPausing: false, isDialling: true };
+const joining = { isPausing: false, isDialling: false };
+const nothing = { markUserRetry: false, cancelBackoff: false, redial: false, announceQueuedRetry: false };
 
 describe("reconnect requests while a loop is running", () => {
   it.each([
-    ["a socket or transport nudge", undefined],
-    ["a foreground or online nudge", {}],
-    ["an immediate background nudge", { immediate: true }],
-  ])("ignores %s: no attempt reset and no skipped backoff", (_label, request) => {
-    for (const context of [waiting, connecting]) {
-      expect(resolveInFlightReconnectRequest(request, context)).toEqual({
-        markUserRetry: false,
-        cancelBackoff: false,
-        announceQueuedRetry: false,
-      });
+    ["a transport that failed", undefined],
+    ["a request without urgency", {}],
+  ])("leaves the running attempt and its pause alone for %s", (_label, request) => {
+    for (const context of [pausing, dialling, joining]) {
+      expect(resolveInFlightReconnectRequest(request, context)).toEqual(nothing);
     }
   });
 
-  it("lets the user's Retry cut a backoff wait short and restart the count", () => {
+  it("cuts a pause short when the person comes back to the tab, and leaves a dial in progress alone", () => {
+    expect(resolveInFlightReconnectRequest({ immediate: true }, pausing)).toEqual({
+      ...nothing,
+      cancelBackoff: true,
+    });
+    expect(resolveInFlightReconnectRequest({ immediate: true }, dialling)).toEqual(nothing);
+    expect(resolveInFlightReconnectRequest({ immediate: true }, joining)).toEqual(nothing);
+  });
+
+  it("starts the next attempt at once when the network is back, whether the run was pausing or dialling into nothing", () => {
+    const request = { immediate: true, networkIsBack: true };
+    expect(resolveInFlightReconnectRequest(request, pausing)).toEqual({ ...nothing, cancelBackoff: true });
+    expect(resolveInFlightReconnectRequest(request, dialling)).toEqual({ ...nothing, redial: true });
+  });
+
+  it("never restarts an attempt that already reached the server", () => {
     expect(
-      resolveInFlightReconnectRequest({ immediate: true, userInitiated: true }, waiting),
-    ).toEqual({ markUserRetry: true, cancelBackoff: true, announceQueuedRetry: false });
+      resolveInFlightReconnectRequest({ immediate: true, networkIsBack: true }, joining),
+    ).toEqual(nothing);
+  });
+
+  it("lets the user's Retry cut a pause short and restart the count", () => {
+    expect(
+      resolveInFlightReconnectRequest({ immediate: true, userInitiated: true }, pausing),
+    ).toEqual({ ...nothing, markUserRetry: true, cancelBackoff: true });
   });
 
   it("queues the user's Retry behind a connect or join step in progress", () => {
-    expect(
-      resolveInFlightReconnectRequest({ immediate: true, userInitiated: true }, connecting),
-    ).toEqual({ markUserRetry: true, cancelBackoff: false, announceQueuedRetry: true });
+    for (const context of [dialling, joining]) {
+      expect(
+        resolveInFlightReconnectRequest({ immediate: true, userInitiated: true }, context),
+      ).toEqual({ ...nothing, markUserRetry: true, announceQueuedRetry: true });
+    }
+  });
+});
+
+describe("the pause between two attempts", () => {
+  const attempts = Array.from({ length: 40 }, (_, index) => index + 1);
+
+  it("grows from one second to three and never further, however long the outage", () => {
+    const longest = attempts.map((attempt) => reconnectPauseMs(attempt, { random: () => 1 }));
+    expect(longest.slice(0, 4)).toEqual([1_000, 2_000, 3_000, 3_000]);
+    expect(Math.max(...longest)).toBe(3_000);
+  });
+
+  it("spreads the calls of a restarted server over at least half the pause", () => {
+    for (const attempt of attempts) {
+      const shortest = reconnectPauseMs(attempt, { random: () => 0 });
+      const longest = reconnectPauseMs(attempt, { random: () => 1 });
+      expect(shortest).toBeGreaterThanOrEqual(500);
+      expect(longest - shortest).toBe(longest / 2);
+    }
+  });
+
+  it("counts from the start of the attempt, so one that took long is followed by the next at once", () => {
+    const pauseAfter = (tookMs: number) => reconnectPauseMs(3, { tookMs, random: () => 1 });
+    expect([0, 300, 2_000, 15_000].map(pauseAfter)).toEqual([3_000, 2_700, 1_000, 0]);
   });
 });
 
@@ -129,6 +174,13 @@ describe("reconnect failures", () => {
 });
 
 describe("waiting for a room to come back", () => {
+  beforeEach(() => {
+    vi.spyOn(Math, "random").mockReturnValue(1);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   const plan = (elapsedMs: number, retries: number) =>
     planRoomUnavailableRetry({
       unavailableSince: 1_000,
@@ -140,22 +192,29 @@ describe("waiting for a room to come back", () => {
     expect([0, 1, 2, 3, 4].map((retries) => plan(0, retries))).toEqual([
       { retry: true, delayMs: 1_000 },
       { retry: true, delayMs: 2_000 },
-      { retry: true, delayMs: 4_000 },
-      { retry: true, delayMs: 4_000 },
-      { retry: true, delayMs: 4_000 },
+      { retry: true, delayMs: 3_000 },
+      { retry: true, delayMs: 3_000 },
+      { retry: true, delayMs: 3_000 },
     ]);
   });
 
   it("gives up once the room has been missing for the whole window", () => {
     expect(plan(ROOM_UNAVAILABLE_RETRY_WINDOW_MS - 1, 12)).toEqual({
       retry: true,
-      delayMs: 4_000,
+      delayMs: 3_000,
     });
     expect(plan(ROOM_UNAVAILABLE_RETRY_WINDOW_MS, 12)).toEqual({ retry: false });
   });
 });
 
 describe("the room wait of one reconnect run", () => {
+  beforeEach(() => {
+    vi.spyOn(Math, "random").mockReturnValue(1);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   const T0 = 1_000;
   const waitedFor = (elapsedMs: number) => {
     let wait = FRESH_ROOM_WAIT;
@@ -193,7 +252,7 @@ describe("the room wait of one reconnect run", () => {
       wait = next.wait;
     }
 
-    expect(delays).toEqual([1_000, 2_000, 4_000, 4_000]);
+    expect(delays).toEqual([1_000, 2_000, 3_000, 3_000]);
   });
 });
 
@@ -282,6 +341,7 @@ describe("the recovery a Retry starts fresh", () => {
     retryingForRoom: true,
     skipNextDelay: false,
     nextDelayOverrideMs: 4_000,
+    lastAttemptTookMs: 15_000,
     refreshIceServers: false,
     heldJoinInfoTried: false,
     mayReuseSocket: false,

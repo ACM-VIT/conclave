@@ -13,6 +13,7 @@ import {
 export const MEDIA_PATH_STALL_MS = 15_000;
 /** How long an ICE restart gets to bring a transport back. */
 export const MEDIA_PATH_VERIFY_MS = 10_000;
+export const MEDIA_PATH_STATS_DEADLINE_MS = 2_000;
 /** How long media gets to move again after an ICE restart on a silent path. */
 export const MEDIA_PATH_FLOW_CHECK_MS = 4_000;
 
@@ -333,6 +334,7 @@ export type MediaPathSample = MediaPathReading & {
   connectionState: string;
   /** A live, unpaused stream should be crossing this transport right now. */
   expectsMedia: boolean;
+  missingSince?: number | null;
   framesOptional: boolean;
   sending?: SendingProducersSample;
   knownFailing: readonly SentStream[];
@@ -447,7 +449,9 @@ export const advanceMediaPathWatch = (
         : "connected-without-media";
   const inTrouble =
     condition === "not-connected" || condition === "connected-without-media";
-  const troubleSince = inTrouble ? (watch.troubleSince ?? sample.at) : null;
+  const troubleSince = inTrouble
+    ? (watch.troubleSince ?? sample.missingSince ?? sample.at)
+    : null;
   return {
     watch: {
       troubleSince,
@@ -487,6 +491,7 @@ export type IceRestartVerdict =
   | "replaced"
   | "media-arrived"
   | "nothing-expected"
+  | "line-silent"
   | "not-recovered";
 
 export const judgeIceRestart = ({
@@ -587,25 +592,6 @@ export const judgeReceiveRebuild = <P>({
   }
   return { rebuilt: true };
 };
-
-/**
- * What a stall on a connected transport calls for. ICE saying connected does
- * not mean media arrives, so it goes through the same escalation as a failed
- * transport, unless every sender this path expects reports that it is not
- * sending: then the silence is at the other end, not on this network.
- */
-export const planSilentPathStep = ({
-  direction,
-  expectedProducerScores,
-}: {
-  direction: MediaDirection;
-  expectedProducerScores: Array<number | null>;
-}): "escalate" | "remote-not-sending" =>
-  direction === "consumer" &&
-  expectedProducerScores.length > 0 &&
-  expectedProducerScores.every((score) => score === 0)
-    ? "remote-not-sending"
-    : "escalate";
 
 export type MediaPathHealthState = "healthy" | "recovering" | "blocked";
 export type MediaPathHealth = Record<MediaDirection, MediaPathHealthState>;
@@ -822,77 +808,23 @@ export const blockedMediaDirections = (
   MEDIA_DIRECTIONS.filter((direction) => health[direction] === "blocked");
 
 export type ConsumedStream = {
-  kind: "audio" | "video";
-  source: "webcam" | "screen";
-  pausedHere: boolean;
-  pausedOnServer: boolean;
-  producerPaused: boolean;
+  consumerPaused: boolean;
+  adaptivelyPaused: boolean;
+  producerPausedHere: boolean;
+  server: { paused?: boolean; producerPaused?: boolean } | undefined;
 };
 
-export type ServerConsumerState = {
-  paused?: boolean;
-  producerPaused?: boolean;
-};
-
-export const describeConsumedStream = ({
-  kind,
-  source,
+export const streamShouldFlow = ({
   consumerPaused,
   adaptivelyPaused,
   producerPausedHere,
   server,
-}: {
-  kind: "audio" | "video";
-  source: "webcam" | "screen";
-  consumerPaused: boolean;
-  adaptivelyPaused: boolean;
-  producerPausedHere: boolean;
-  server: ServerConsumerState | undefined;
-}): ConsumedStream => ({
-  kind,
-  source,
-  pausedHere: consumerPaused,
-  pausedOnServer: adaptivelyPaused || server?.paused === true,
-  producerPaused: producerPausedHere || server?.producerPaused === true,
-});
-
-export const streamShouldFlow = ({
-  kind,
-  source,
-  pausedHere,
-  pausedOnServer,
-  producerPaused,
 }: ConsumedStream): boolean =>
-  !pausedHere &&
-  !pausedOnServer &&
-  !producerPaused &&
-  (kind === "audio" || source === "webcam");
-
-export const receivePathExpectsMedia = (
-  streams: ConsumedStream[],
-  connected: boolean,
-): boolean => (connected ? streams.some(streamShouldFlow) : streams.length > 0);
-
-export const screenVideoAwaitingSenderCheck = (
-  streams: Array<{ consumerId: string; stream: ConsumedStream }>,
-  connected: boolean,
-): string[] =>
-  connected &&
-  !receivePathExpectsMedia(
-    streams.map(({ stream }) => stream),
-    connected,
-  )
-    ? streams
-        .filter(
-          ({ stream }) =>
-            stream.kind === "video" &&
-            stream.source === "screen" &&
-            !stream.pausedHere &&
-            !stream.pausedOnServer &&
-            !stream.producerPaused,
-        )
-        .map(({ consumerId }) => consumerId)
-    : [];
+  !consumerPaused &&
+  !adaptivelyPaused &&
+  !producerPausedHere &&
+  server?.paused !== true &&
+  server?.producerPaused !== true;
 
 export type SenderPacketCounts = SenderPacketCountsAnswer["counts"];
 
@@ -939,31 +871,36 @@ const compareSenderPackets = (
   return unread ? "unread" : "unchanged";
 };
 
-export const SCREEN_PACKETS_LOST_SAMPLES = 2;
+export const PACKETS_LOST_SAMPLES = 2;
 
-export type ScreenShareWatch = {
+export type ArrivalWatch = {
   sent: SenderPacketCounts;
   samplesSentWithoutArrival: number;
+  quietSince: number | null;
 };
 
-export const INITIAL_SCREEN_SHARE_WATCH: ScreenShareWatch = {
+export const INITIAL_ARRIVAL_WATCH: ArrivalWatch = {
   sent: {},
   samplesSentWithoutArrival: 0,
+  quietSince: null,
 };
 
-export const advanceScreenShareWatch = (
-  watch: ScreenShareWatch,
-  { ids, sent, received }: Extract<SenderPacketsReading, { asked: true }> & { received: boolean },
-): ScreenShareWatch => {
-  const grew = compareSenderPackets(ids, watch.sent, sent) === "grew";
+export const advanceArrivalWatch = (
+  watch: ArrivalWatch,
+  { ids, sent, at }: Extract<SenderPacketsReading, { asked: true }> & { at: number },
+): ArrivalWatch => {
+  const samplesSentWithoutArrival =
+    watch.samplesSentWithoutArrival +
+    Number(compareSenderPackets(ids, watch.sent, sent) === "grew");
   return {
     sent: Object.fromEntries(ids.flatMap((id) => {
       const count = readPacketCount(sent, id) ?? readPacketCount(watch.sent, id);
       return count === undefined ? [] : [[id, count]];
     })),
-    samplesSentWithoutArrival: received ? 0 : watch.samplesSentWithoutArrival + Number(grew),
+    samplesSentWithoutArrival,
+    quietSince: samplesSentWithoutArrival === 0 ? at : (watch.quietSince ?? at),
   };
 };
 
-export const screenPacketsGoMissing = (watch: ScreenShareWatch): boolean =>
-  watch.samplesSentWithoutArrival >= SCREEN_PACKETS_LOST_SAMPLES;
+export const packetsGoMissing = (watch: ArrivalWatch): boolean =>
+  watch.samplesSentWithoutArrival >= PACKETS_LOST_SAMPLES;

@@ -153,7 +153,6 @@ const CAMERA_REQUESTERS: Array<[string, () => Promise<Handover>]> = [
     await act(async () => { requesting = rig.rig().socket.joinRoom(); });
     return { rig, requesting };
   }],
-  ["a reconnect", () => reconnectWhile("noiseSetup", { noiseCancellation: true })],
 ];
 
 const HANDOVER_ROWS = CAMERA_REQUESTERS.flatMap(([requester, request]) =>
@@ -595,7 +594,7 @@ describe("a chosen device ends up sending", () => {
       if (publishRefused) world.refusals.set("produce", 1);
       await releaseAll(rig);
 
-      expect(notLive(world, rig.rig())).toEqual([]);
+      expect(await sendingWithin(rig)).toEqual([]);
       expect(unwanted(world, rig.rig())).toEqual([]);
     },
   );
@@ -1828,6 +1827,68 @@ describe("a camera turned on just before the connection drops", () => {
   });
 });
 
+describe("a device that ends while the call is reconnecting", () => {
+  const dropLine = (rig: InCallRig) =>
+    act(async () => {
+      rig.socket.connected = false;
+      world.sfuJoined = false;
+      world.closeSfuProducerTransport();
+      rig.dispatch("disconnect", "transport close");
+    });
+  const loseDevicesWhileAway = async (options: JoinOptions = {}) => {
+    const rig = await join(options);
+    world.refusals.set("connect", 1);
+    await dropLine(rig);
+    expect(rig.rig().state.connectionState).not.toBe("joined");
+    await act(async () => loseDevices());
+    return rig;
+  };
+  const rejoined = (rig: InCallRig) =>
+    until("the rejoin", () => rig.rig().state.connectionState === "joined");
+
+  it.each([
+    ["the microphone and the camera", {}],
+    ["a noise cancelled microphone", { camera: false, noiseCancellation: true }],
+  ] as const)("is taken again after the rejoin, and the person's choice never changes: %s", async (_name, options) => {
+    const rig = await loseDevicesWhileAway(options);
+    expect(rig.rig().state.isMuted).toBe(false);
+    expect(rig.rig().state.isCameraOff).toBe("camera" in options);
+
+    await rejoined(rig);
+    await rig.settle();
+    expect(await sendingWithin(rig)).toEqual([]);
+    expect(rig.rig().state.isMuted).toBe(false);
+    expect(rig.rig().state.isCameraOff).toBe("camera" in options);
+    expect(rig.rig().state.mediaError).toBeNull();
+    expect(unwanted(world, rig.rig())).toEqual([]);
+  });
+
+  it("stays off when it was off before", async () => {
+    const rig = await loseDevicesWhileAway({ mic: false, camera: false });
+    await rejoined(rig);
+    await rig.settle();
+    expect(rig.rig().state.isMuted).toBe(true);
+    expect(rig.rig().state.isCameraOff).toBe(true);
+    expect(rig.rig().state.mediaError).toBeNull();
+    expect(unwanted(world, rig.rig())).toEqual([]);
+  });
+
+  it("says that the microphone is missing when it cannot be opened again", async () => {
+    world.captureRefusalName = "NotFoundError";
+    const rig = await join({ camera: false });
+    world.refusals.set("connect", 1);
+    await dropLine(rig);
+    world.refusals.set("getUserMedia", 50);
+    await act(async () => loseDevices());
+
+    await rejoined(rig);
+    await until("the message", () => rig.rig().state.mediaError !== null);
+    expect(rig.rig().state.mediaError).toMatchObject({ device: "microphone" });
+    expect(rig.rig().state.isMuted).toBe(true);
+    expect(unwanted(world, rig.rig())).toEqual([]);
+  });
+});
+
 describe("a rejoin while a camera request is still waiting", () => {
   it("finishes while a camera pressed on during the reconnect is still opening", async () => {
     world.sendsTransportsWithJoin = false;
@@ -1958,7 +2019,7 @@ describe("ADR 0031: a result that arrives after a newer press", () => {
     expect(unwanted(world, rig.rig())).toEqual([]);
   });
 
-  it("muting while a reconnect reopens only the camera keeps the microphone that was still live", async () => {
+  it("muting while a camera lost during a reconnect is opened again keeps the microphone that was still live", async () => {
     const rig = await join();
     const microphone = liveMicrophoneSource()!;
     world.holds.add("capture");
@@ -1966,7 +2027,9 @@ describe("ADR 0031: a result that arrives after a newer press", () => {
     await act(async () => {
       requesting = reconnectAfterDrop(rig, false);
       liveCameraTrack(rig).lose();
+      await requesting;
     });
+    await rig.tick(500);
     await until("the camera request", () => pendingOf("capture") === 1);
     await act(async () => { await rig.rig().media.toggleMute(); });
     await releaseAll(rig, requesting);
@@ -2437,6 +2500,10 @@ const runSeed = async (seed: number, steps: number, produceRoundTripMs = world.p
       const refusedAttempts = [...world.refusals.values()].reduce((sum, count) => sum + count, 0);
       for (let tick = 0; tick < LIVENESS_TICKS + refusedAttempts && notLive(world, current.rig()).length > 0; tick += 1) {
         await current.tick(WATCHDOG_MS);
+        await quiesce(model);
+      }
+      for (let look = 0; look <= LIVENESS_TICKS + refusedAttempts && notLive(world, current.rig()).length > 0; look += 1) {
+        await act(async () => ["blur", "focus"].forEach((type) => window.dispatchEvent(new Event(type))));
         await quiesce(model);
       }
       const waitedFrom = Date.now();

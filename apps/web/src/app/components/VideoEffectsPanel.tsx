@@ -389,6 +389,7 @@ function VideoEffectsPreview({
   cameraPreviewDisabled = cameraToggleDisabled,
   isPreviewOnly = false,
   isPreviewStarting = false,
+  previewError = null,
   onStartPreview,
   onStopPreview,
 }: {
@@ -402,19 +403,17 @@ function VideoEffectsPreview({
   cameraPreviewDisabled?: boolean;
   isPreviewOnly?: boolean;
   isPreviewStarting?: boolean;
+  previewError?: string | null;
   onStartPreview?: () => void;
   onStopPreview?: () => void;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const shouldShowVideo = hasLiveVideo;
   const canTurnOn = Boolean(onStartPreview || onToggleCamera);
+  const cameraState = isCameraOff ? null : "Camera unavailable";
   const cameraMessage = cameraPreviewDisabled
     ? "Camera blocked"
-    : !isCameraOff
-      ? "Camera unavailable"
-      : canTurnOn
-        ? null
-        : "Turn on your camera to see effects";
+    : (previewError ?? cameraState ?? (canTurnOn ? null : "Turn on your camera to see effects"));
 
   useEffect(() => {
     const video = videoRef.current;
@@ -472,11 +471,13 @@ function VideoEffectsPreview({
                 ) : (
                   <Video size={16} strokeWidth={ICON_STROKE} />
                 )}
-                Preview my camera
+                {isCameraOff && !previewError ? "Preview my camera" : "Try again"}
               </button>
-              <span className="text-[12.5px] leading-snug text-[#fafafa]/50">
-                Your camera stays off for the meeting.
-              </span>
+              {isCameraOff ? (
+                <span className="text-[12.5px] leading-snug text-[#fafafa]/50">
+                  Your camera stays off for the meeting.
+                </span>
+              ) : null}
             </>
           ) : onToggleCamera ? (
             <button
@@ -1028,6 +1029,7 @@ export default function VideoEffectsPanel({
           cameraPreviewDisabled={cameraPermissionBlocked}
           isPreviewOnly={isCameraPreviewActive}
           isPreviewStarting={isCameraPreviewStarting}
+          previewError={cameraPreviewError}
           onStartPreview={onStartCameraPreview}
           onStopPreview={onStopCameraPreview}
         />
@@ -1035,7 +1037,6 @@ export default function VideoEffectsPanel({
         <div className="flex min-h-0 flex-1 flex-col">
           <PanelNoticeSlot />
           <div className={`flex shrink-0 flex-col gap-2 pt-3 empty:hidden ${gutterClass}`}>
-            {cameraPreviewError ? <div className={ALERT_CLASS}>{cameraPreviewError}</div> : null}
             {error ? <div className={ALERT_CLASS}>{error}</div> : null}
             {customBackgroundError ? <div className={ALERT_CLASS}>{customBackgroundError}</div> : null}
           </div>

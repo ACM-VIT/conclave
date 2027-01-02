@@ -1016,16 +1016,6 @@ export default function MeetsClient({
     [activeVideoEffectsCount, mediaQualitySettings.camera],
   );
 
-  const cameraPreview = useLocalCameraPreview({
-    deviceId: selectedVideoInputDeviceId,
-    publishSettings: cameraPublishSettings,
-  });
-  const stopCameraPreview = cameraPreview.stop;
-  const localStreamHasLiveVideo = hasLiveVideoTrack(localStream);
-  useEffect(() => {
-    if (localStreamHasLiveVideo) stopCameraPreview();
-  }, [localStreamHasLiveVideo, stopCameraPreview]);
-
   const isAdminFlag = Boolean(currentIsAdmin);
   const isWebinarAttendee =
     joinMode === "webinar_attendee" || webinarRole === "attendee";
@@ -1305,6 +1295,7 @@ export default function MeetsClient({
     connectedDeviceOffer,
     switchToConnectedDevice,
     dismissConnectedDevice,
+    stoppedCamera,
     updateVideoQualityRef,
     runCameraTrackOperation,
     replaceWebcamProducerTopology,
@@ -1384,6 +1375,18 @@ export default function MeetsClient({
     mediaRecoveryBlockedRef: refs.reconnectInFlightRef,
     isPublishingJoinMedia,
   });
+
+  const cameraPreview = useLocalCameraPreview({
+    deviceId: selectedVideoInputDeviceId,
+    publishSettings: cameraPublishSettings,
+    stoppedCamera,
+    isCallCameraOn: !isCameraOff,
+  });
+  const stopCameraPreview = cameraPreview.stop;
+  const localStreamHasLiveVideo = hasLiveVideoTrack(localStream);
+  useEffect(() => {
+    if (localStreamHasLiveVideo) stopCameraPreview();
+  }, [localStreamHasLiveVideo, stopCameraPreview]);
 
   const handleVideoInputDeviceSelect = useCallback(
     (deviceId: string) => {
@@ -1615,7 +1618,7 @@ export default function MeetsClient({
       setMediaError(BACKGROUND_FAILED);
     },
   });
-  const isCameraUnseen = isCameraHeldBack || isBackgroundKeepingCameraBack;
+  const isCameraUnseen = isCameraHeldBack || isBackgroundKeepingCameraBack || stoppedCamera.isStopped;
   const processedSourceIsLocalPreview =
     !hasLiveVideoTrack(localStream) &&
     !devCameraStream &&
@@ -2877,6 +2880,7 @@ export default function MeetsClient({
   const inCallAlerts = deriveInCallAlerts({
     meetError,
     mediaPathHealth: socket.mediaPathHealth,
+    isCallCutOff: socket.isCallCutOff,
   });
   useEffect(() => {
     if (!meetError?.isNotice || !isDocumentVisible) return;
@@ -3554,6 +3558,7 @@ export default function MeetsClient({
         isMicrophoneStarting={isMicrophoneStarting}
         mutedTalkNote={mutedTalkNote}
         silentMicrophone={silentMicrophone}
+        stoppedCamera={stoppedCamera}
         isHandRaised={isHandRaised}
         participants={participants}
         isMirrorCamera={isMirrorCamera}
@@ -3748,6 +3753,7 @@ export default function MeetsClient({
         hostUserIds={hostUserIds}
         ownerUserIds={ownerUserIds}
         isNetworkOffline={isNetworkOffline}
+        isReconnecting={inCallAlerts.isReconnecting}
         serverRestartNotice={serverRestartNotice}
         adminNotice={adminNotice}
         meetingConfig={meetingConfig}

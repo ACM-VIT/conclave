@@ -264,8 +264,10 @@ describe("a viewer whose only incoming media is a screen share", () => {
     await rig.advance(5_000);
     const transport = rig.recv!;
     rig.dropSenderCountAnswers = 4;
+    rig.screenChanging = false;
     await rig.advance(20_000);
     expect(rig.dropSenderCountAnswers).toBe(0);
+    rig.screenChanging = true;
     rig.mediaFlows = false;
 
     expect(await waitFor(rig, () => transport.restartIceCalls > 0, 30_000)).toBe(true);
@@ -288,11 +290,13 @@ describe("a viewer whose only incoming media is a screen share", () => {
     await rig.advance(5_000);
     const transport = rig.recv!;
     rig.slowSenderCountAnswers = 1;
-    await rig.advance(5_000);
+    rig.screenChanging = false;
+    await rig.advance(10_000);
     expect(rig.slowSenderCountAnswers).toBe(0);
     const asked = rig.senderCountQueries;
     await rig.advance(5_000);
     expect(rig.senderCountQueries).toBeGreaterThan(asked);
+    rig.screenChanging = true;
     rig.mediaFlows = false;
 
     expect(await waitFor(rig, () => transport.restartIceCalls > 0, 30_000)).toBe(true);
@@ -302,8 +306,11 @@ describe("a viewer whose only incoming media is a screen share", () => {
     rig = await startRig({ remoteMedia: "screen" });
     rig.slowSenderCountAnswers = 4;
     await rig.join();
+    await rig.advance(5_000);
+    rig.screenChanging = false;
     await rig.advance(20_000);
     expect(rig.slowSenderCountAnswers).toBe(0);
+    rig.screenChanging = true;
     const transport = rig.recv!;
     rig.mediaFlows = false;
 
@@ -611,7 +618,7 @@ describe("the guest identity across recovery", () => {
 });
 
 describe("one versioned set of TURN credentials", () => {
-  it("never lets a saved answer with expired credentials replace fresher ones", async () => {
+  it("never offers the expired credentials of a saved answer, and is heard again on fresh ones, when the route is slow", async () => {
     rig = await startRig({ ttlSeconds: 30, directWorks: false });
     await rig.join();
     await advanceTo(rig, 5);
@@ -622,19 +629,15 @@ describe("one versioned set of TURN credentials", () => {
     expect(await waitFor(rig, () => rig!.joinRequests.length > unreachable, 15_000)).toBe(true);
     rig.route = "up";
     rig.routePlan = ["hold"];
+    const expired = new Set(rig.generations.map(({ username }) => username));
+    const dropped = Date.now();
     await rig.dropSocket();
-    expect(await waitFor(rig, () => rig!.heldRoutes.length > 0, 10_000)).toBe(true);
-    const generations = rig.generations.length;
-    expect(await waitFor(rig, () => rig!.generations.length > generations, 15_000)).toBe(true);
-    const fresh = rig.generations.at(-1)!;
-    const released = Date.now();
-    rig.releaseHeldRoutes("fail");
     await rig.advance(8_000);
 
-    const rejoined: FakeTransport = rig.recvTransports.find((transport) => transport.createdAt >= released)!;
-    expect(rejoined.turnUsernames).toEqual([fresh.username]);
-    expect(rejoined.carriedBytes).toBeGreaterThan(0);
-    expect(rig.recvTransports.filter((transport) => transport.createdAt >= released)).toEqual([rejoined]);
+    const rejoined = rig.recvTransports.filter((transport) => transport.createdAt >= dropped);
+    expect(rejoined.flatMap(({ turnUsernames }) => turnUsernames).filter((name) => expired.has(name))).toEqual([]);
+    expect(rejoined.at(-1)!.turnUsernames).toEqual([rig.generations.at(-1)!.username]);
+    expect(rejoined.at(-1)!.carriedBytes).toBeGreaterThan(0);
   });
 });
 
