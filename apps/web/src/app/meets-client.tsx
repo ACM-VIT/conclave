@@ -155,10 +155,10 @@ import {
   hasActiveVideoEffects,
   normalizeVideoEffectsState,
   normalizeVideoEffectsStateForStorage,
-  type BackgroundEffectId,
   type VideoEffectsState,
   withCustomBackgroundPicture,
 } from "./lib/video-effects";
+import { keepTrying } from "./lib/keep-trying";
 import { getCustomVideoBackground } from "./lib/video-effects-custom-backgrounds";
 import {
   prewarmVideoEffectsAssetsDeferred,
@@ -868,18 +868,11 @@ export default function MeetsClient({
       return;
     }
 
-    let cancelled = false;
     const customBackgroundId = videoEffects.customBackgroundId;
-    void getCustomVideoBackground(customBackgroundId)
-      .catch(() => null)
-      .then((picture) => {
-        if (cancelled) return;
-        setVideoEffects((current) => withCustomBackgroundPicture(current, customBackgroundId, picture));
-      });
-
-    return () => {
-      cancelled = true;
-    };
+    return keepTrying(async () => {
+      const picture = await getCustomVideoBackground(customBackgroundId);
+      setVideoEffects((current) => withCustomBackgroundPicture(current, customBackgroundId, picture));
+    });
   }, [
     videoEffects.background,
     videoEffects.customBackgroundDataUrl,
@@ -895,23 +888,12 @@ export default function MeetsClient({
     if (!isDocumentVisible) return;
     if (shouldDeferVideoEffectsPreload) return;
     restoredVideoEffectsPrewarmDoneRef.current = true;
-    const backgroundNeedsSegmentation =
-      videoEffects.background !== "none" &&
-      (videoEffects.background !== "custom" ||
-        Boolean(videoEffects.customBackgroundDataUrl));
-    const backgrounds: BackgroundEffectId[] =
-      backgroundNeedsSegmentation &&
-      videoEffects.background !== "blur-light" &&
-      videoEffects.background !== "blur-strong" &&
-      videoEffects.background !== "custom"
-        ? [videoEffects.background]
-        : [];
     void prewarmVideoEffectsAssetsDeferred({
-      segmentation: backgroundNeedsSegmentation,
+      segmentation: videoEffects.background !== "none",
       face: videoEffects.filter !== "none" || videoEffects.framing,
       faceFilter:
         videoEffects.filter !== "none" ? videoEffects.filter : undefined,
-      backgrounds,
+      backgrounds: [videoEffects.background],
       reason: "restored-effects-state",
     });
   }, [isDocumentVisible, shouldDeferVideoEffectsPreload, videoEffects]);
