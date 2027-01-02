@@ -3173,10 +3173,12 @@ export class Room {
     return userIds;
   }
 
-  isInCharge(userKey: string): boolean {
-    return this.ownerEmail === null
-      ? this.isHostUserKey(userKey)
-      : this.hostReasonOf(userKey) === "owner";
+  get keyInCharge(): string | null {
+    return this.ownerEmail ?? this.primaryHostUserKey;
+  }
+
+  isInCharge(userKey: string, reach: Reach = "rights"): boolean {
+    return this.keyInCharge !== null && this.isSamePerson(this.keyInCharge, userKey, reach);
   }
 
   getOwnerUserIds(): string[] {

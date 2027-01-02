@@ -170,15 +170,20 @@ const ensureAdminRoom = (
   return { room, adminId: currentClient.id };
 };
 
-const reachesTheOwner = (
-  { room, adminId }: { room: Room; adminId: string },
-  userKeys: readonly (string | undefined)[],
-): boolean => {
+const answersToNobody = ({ room, adminId }: { room: Room; adminId: string }): boolean => {
   const ownKey = room.userKeysById.get(adminId);
-  if (ownKey !== undefined && room.isInCharge(ownKey)) return false;
-  if (isSuperAdminClient(room.getClient(adminId))) return false;
-  return userKeys.some((userKey) => userKey !== undefined && room.isInCharge(userKey));
+  return (
+    (ownKey !== undefined && room.isInCharge(ownKey)) ||
+    isSuperAdminClient(room.getClient(adminId))
+  );
 };
+
+const reachesTheOwner = (
+  guard: { room: Room; adminId: string },
+  userKeys: readonly (string | undefined)[],
+): boolean =>
+  !answersToNobody(guard) &&
+  userKeys.some((userKey) => userKey !== undefined && guard.room.isInCharge(userKey, "removal"));
 
 const toBulkMediaOptions = (
   value: unknown,
@@ -830,8 +835,7 @@ export const bindAdminListenersOncePerSocket = (
       return;
     }
 
-    const ownerUserIds = currentRoom.getOwnerUserIds();
-    if (ownerUserIds.length > 0 && !ownerUserIds.includes(guard.adminId)) {
+    if (currentRoom.keyInCharge !== null && !answersToNobody(guard)) {
       respond(cb, { error: OWNER_TRANSFER_ERROR });
       return;
     }
