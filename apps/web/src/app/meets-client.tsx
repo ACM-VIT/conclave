@@ -1380,6 +1380,7 @@ export default function MeetsClient({
     deviceId: selectedVideoInputDeviceId,
     publishSettings: cameraPublishSettings,
     stoppedCamera,
+    isCallCameraOn: !isCameraOff,
   });
   const stopCameraPreview = cameraPreview.stop;
   const localStreamHasLiveVideo = hasLiveVideoTrack(localStream);

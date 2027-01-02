@@ -52,8 +52,8 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-function Meeting({ panel, callCamera }: { panel: Panel; callCamera: CallCamera }) {
-  const preview = useLocalCameraPreview({ stoppedCamera: { ...callCamera, tryAgain } });
+function Meeting({ panel, callCamera, isCameraOn }: { panel: Panel; callCamera: CallCamera; isCameraOn: boolean }) {
+  const preview = useLocalCameraPreview({ stoppedCamera: { ...callCamera, tryAgain }, isCallCameraOn: isCameraOn });
   const camera = {
     localStream: preview.stream,
     isCameraPreviewStarting: preview.isStarting,
@@ -94,8 +94,8 @@ function Meeting({ panel, callCamera }: { panel: Panel; callCamera: CallCamera }
   );
 }
 
-const render = async (panel: Panel, callCamera: CallCamera) => {
-  await act(async () => root.render(<Meeting panel={panel} callCamera={callCamera} />));
+const render = async (panel: Panel, callCamera: CallCamera, isCameraOn = callCamera.isStopped) => {
+  await act(async () => root.render(<Meeting panel={panel} callCamera={callCamera} isCameraOn={isCameraOn} />));
   await vi.waitFor(() => expect(container.querySelector("aside")).not.toBeNull());
 };
 
@@ -123,6 +123,13 @@ it("opens no camera of its own while the call is still opening the stopped one",
   expect(openPrivately).not.toHaveBeenCalled();
   expect(tryAgain).not.toHaveBeenCalled();
   expect(tryAgainButtons()).toHaveLength(0);
+});
+
+it("opens no camera of its own while the call's camera is on and only the line is down", async () => {
+  await render("settings", GIVES_PICTURES, true);
+  expect(openPrivately).not.toHaveBeenCalled();
+  await render("settings", GIVES_PICTURES, false);
+  expect(openPrivately).toHaveBeenCalledTimes(1);
 });
 
 it("lets go of a private preview when the call's camera stops", async () => {

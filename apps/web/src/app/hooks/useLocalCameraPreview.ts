@@ -37,10 +37,12 @@ export function useLocalCameraPreview({
   deviceId,
   publishSettings,
   stoppedCamera,
+  isCallCameraOn = false,
 }: {
   deviceId?: string;
   publishSettings?: ResolvedCameraPublishSettings;
   stoppedCamera?: Pick<StoppedCamera, "isStopped" | "isTold" | "tryAgain">;
+  isCallCameraOn?: boolean;
 }): LocalCameraPreviewController {
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [isStarting, setIsStarting] = useState(false);
@@ -183,5 +185,5 @@ export function useLocalCameraPreview({
       stop,
     };
   }
-  return { stream, isStarting, error, start, stop };
+  return { stream, isStarting: isStarting || (isCallCameraOn && !stream), error, start, stop };
 }
