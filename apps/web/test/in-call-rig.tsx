@@ -6,6 +6,7 @@ import { useMeetMedia } from "../src/app/hooks/useMeetMedia";
 import { useMeetRefs } from "../src/app/hooks/useMeetRefs";
 import { useMeetSocket } from "../src/app/hooks/useMeetSocket";
 import { useMeetState } from "../src/app/hooks/useMeetState";
+import { TURNED_OFF_BY_HOST } from "@conclave/meeting-core/host-commands";
 import { EARLY_CONNECTION_REFUSED } from "@conclave/meeting-core/early-connection";
 import { createEarlyConnections } from "../src/app/lib/early-connection";
 import { captureGeneration, captureHeldCanvas } from "../src/app/lib/media-captures";
@@ -55,6 +56,7 @@ export class World {
   routeRtpCapabilities: object | undefined = RTP_CAPABILITIES;
   reservedProducerIds: string[] = [];
   sfuProducerTransportId: string | null = null;
+  isSharingTurnedOff = false;
   sfu = new Map<string, { transportId: string; kind: Kind; type: string; paused: boolean; closed: boolean }>();
   private count = 0;
 
@@ -606,6 +608,9 @@ const SFU_ACKS: Record<string, (payload: Record<string, unknown>, world: World) 
     world.reservedProducerIds = world.reservedProducerIds.filter((id) => id !== reserved);
     const producerId = reserved ?? world.nextId("producer");
     const appData = (payload.appData ?? {}) as { type?: string; paused?: boolean };
+    if (appData.type === "screen" && world.isSharingTurnedOff) {
+      return { error: "The host has blocked participants from sharing their screen", code: TURNED_OFF_BY_HOST };
+    }
     world.sfu.set(producerId, {
       transportId,
       kind: payload.kind as Kind,

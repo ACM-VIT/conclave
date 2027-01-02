@@ -6,6 +6,7 @@ import {
   senderPacketCountsRequestSchema,
   type SenderPacketCountsAnswer,
 } from "@conclave/meeting-core/sender-packet-counts";
+import { TURNED_OFF_BY_HOST } from "@conclave/meeting-core/host-commands";
 import { readProducerPacketCounts } from "../../producerPacketCounts.js";
 import type {
   AbortConsumerHandoffData,
@@ -675,7 +676,7 @@ export const registerMediaHandlers = (context: ConnectionContext): void => {
     "produce",
     async (
       data: ProduceData,
-      callback: (response: ProduceResponse | { error: string }) => void,
+      callback: (response: ProduceResponse | { error: string; code?: string }) => void,
     ) => {
       let capacityTransitionReservation:
         | WebcamReceiverCapacityTransitionReservation
@@ -743,7 +744,7 @@ export const registerMediaHandlers = (context: ConnectionContext): void => {
             : null;
         const activationError = refusedByPolicy();
         if (activationError) {
-          respond(callback, { error: activationError });
+          respond(callback, { error: activationError, code: TURNED_OFF_BY_HOST });
           return;
         }
         const rtpParameters = data.rtpParameters;
@@ -864,7 +865,7 @@ export const registerMediaHandlers = (context: ConnectionContext): void => {
           try {
             producer.close();
           } catch {}
-          respond(callback, { error: postCreationActivationError });
+          respond(callback, { error: postCreationActivationError, code: TURNED_OFF_BY_HOST });
           return;
         }
 

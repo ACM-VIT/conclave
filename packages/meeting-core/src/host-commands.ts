@@ -6,6 +6,7 @@ export const WAITING_REQUEST_GONE_ERROR = "User not found in waiting room";
 export const STAY_OVER_ERROR = "They left since you asked.";
 
 export const HAS_TO_ASK_TO_JOIN = "HAS_TO_ASK_TO_JOIN";
+export const TURNED_OFF_BY_HOST = "TURNED_OFF_BY_HOST";
 
 const userKeys = z.union([z.string(), z.array(z.string())]);
 const target = z.looseObject({ userId: z.string() });

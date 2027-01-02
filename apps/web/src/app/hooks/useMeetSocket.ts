@@ -1,6 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 import { createCoalescedRunner } from "../lib/coalesced-run";
 import {
   holdJoinInfo,
@@ -47,6 +55,7 @@ import {
   type LoadedDevice,
 } from "../lib/join-media";
 import type { JoinTransports } from "@conclave/meeting-core/join-transports";
+import { TURNED_OFF_BY_HOST } from "@conclave/meeting-core/host-commands";
 import { joinAnswerReportsSenderPacketCounts } from "@conclave/meeting-core/sender-packet-counts";
 import {
   joinRejectedSchema,
@@ -1085,7 +1094,7 @@ interface UseMeetSocketOptions {
   setIsParticipantUnmuteAllowed: (value: boolean) => void;
   setIsParticipantVideoAllowed: (value: boolean) => void;
   setIsParticipantScreenShareAllowed: (value: boolean) => void;
-  setActiveScreenShareId: (value: string | null) => void;
+  setActiveScreenShareId: Dispatch<SetStateAction<string | null>>;
   setActiveSpeakerId: React.Dispatch<React.SetStateAction<string | null>>;
   setServerActiveSpeakerAvailable: (value: boolean) => void;
   setNetworkManagedVideoQuality: (value: VideoQuality) => void;
@@ -2205,6 +2214,19 @@ export function useMeetSocket({
       const promise = (async () => {
         try {
           return await republishScreenShareOnce(reason, options);
+        } catch (error) {
+          if (!(error instanceof ServerError) || error.code !== TURNED_OFF_BY_HOST) throw error;
+          stopScreenShareCapture();
+          setIsScreenSharing(false);
+          setActiveScreenShareId((active) =>
+            active && producerMapRef.current.has(active) ? active : null,
+          );
+          setMeetError({
+            code: "TRANSPORT_ERROR",
+            message: "Screen sharing disabled by host",
+            recoverable: true,
+          });
+          return false;
         } finally {
           if (screenShareRepublishPromiseRef.current === owner.promise) {
             screenShareRepublishPromiseRef.current = null;
@@ -2215,7 +2237,14 @@ export function useMeetSocket({
       screenShareRepublishPromiseRef.current = promise;
       return promise;
     },
-    [republishScreenShareOnce],
+    [
+      producerMapRef,
+      republishScreenShareOnce,
+      setActiveScreenShareId,
+      setIsScreenSharing,
+      setMeetError,
+      stopScreenShareCapture,
+    ],
   );
 
   // Everything kept for receiving: consumers, their timers and retries, and
@@ -4252,9 +4281,9 @@ export function useMeetSocket({
                 appData,
                 ...(reservedId ? { producerId: reservedId } : {}),
               },
-              (res: { producerId: string } | { error: string }) => {
+              (res: { producerId: string } | { error: string; code?: string }) => {
                 if (!settleProduce()) return;
-                if ("error" in res) reject(new ServerError(res.error));
+                if ("error" in res) reject(new ServerError(res.error, res.code));
                 else resolve(res.producerId);
               },
             );

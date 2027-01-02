@@ -1,5 +1,6 @@
 import { EventEmitter } from "node:events";
 import { describe, expect, it, vi } from "vitest";
+import { TURNED_OFF_BY_HOST } from "@conclave/meeting-core/host-commands";
 import type { Producer, WebRtcTransport } from "mediasoup/types";
 import type { Server as SocketIOServer, Socket } from "socket.io";
 import { Admin } from "../config/classes/Admin.js";
@@ -370,9 +371,11 @@ describe("participant media permissions", () => {
 
     expect(audioCallback).toHaveBeenCalledWith({
       error: "The host has blocked participants from unmuting",
+      code: TURNED_OFF_BY_HOST,
     });
     expect(videoCallback).toHaveBeenCalledWith({
       error: "The host has blocked participants from turning on video",
+      code: TURNED_OFF_BY_HOST,
     });
     expect(transportProduce).not.toHaveBeenCalled();
   });
@@ -422,6 +425,7 @@ describe("participant media permissions", () => {
     expect(close).toHaveBeenCalledOnce();
     expect(callback).toHaveBeenCalledWith({
       error: "The host has blocked participants from unmuting",
+      code: TURNED_OFF_BY_HOST,
     });
   });
 
@@ -462,7 +466,10 @@ describe("participant media permissions", () => {
     await again.published;
     void share(host);
 
-    const refusal = { error: "The host has blocked participants from sharing their screen" };
+    const refusal = {
+      error: "The host has blocked participants from sharing their screen",
+      code: TURNED_OFF_BY_HOST,
+    };
     expect(close).toHaveBeenCalledOnce();
     expect(started.callback).toHaveBeenCalledWith(refusal);
     expect(again.callback).toHaveBeenCalledWith(refusal);
