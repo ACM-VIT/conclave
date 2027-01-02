@@ -133,6 +133,16 @@ it("says that the old tab left after it came back as a second device", async () 
   expect(announced()).toBe("Ann left");
 });
 
+it("does not say that the old tab left when a third tab takes its seat", async () => {
+  const second = { ...person("Ann#tab-2"), replaces: ["Ann#tab-1"] };
+  await show([second, person("Ann#tab-1")]);
+  await wait(3500);
+
+  await show([second, { ...person("Ann#tab-3"), replaces: ["Ann#tab-1"] }]);
+  await wait(1300);
+  expect(announced()).toBe("Ann joined");
+});
+
 it("says that somebody left while a namesake joined", async () => {
   await show([person("Alex#one")]);
   await wait(3500);

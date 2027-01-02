@@ -29,9 +29,6 @@ export function rosterOf(
   return roster;
 }
 
-const replacedIn = (roster: RoomRoster) =>
-  new Set([...roster.values()].flatMap(({ replaces }) => replaces));
-
 export function diffRoster(
   previous: RoomRoster,
   next: RoomRoster,
@@ -47,10 +44,14 @@ export function diffRoster(
     }
   }
   if (!quiet) {
-    const replacedBefore = replacedIn(previous);
-    const replacedNow = replacedIn(next);
+    const replacedNow = new Set(
+      [...next].flatMap(([userId, { replaces }]) => {
+        const before = previous.get(userId)?.replaces ?? [];
+        return replaces.filter((seat) => !before.includes(seat));
+      }),
+    );
     for (const [userId, person] of previous) {
-      const isReplaced = replacedNow.has(userId) && !replacedBefore.has(userId);
+      const isReplaced = replacedNow.has(userId);
       if (!next.has(userId) && !isReplaced) {
         events.push({ kind: "left", name: person.name });
       }
