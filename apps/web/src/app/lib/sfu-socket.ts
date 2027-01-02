@@ -151,6 +151,7 @@ const linkedTo = (signal: AbortSignal): AbortController => {
 
 const untilItAnswersAgain = (url: string, signal: AbortSignal) =>
   new Promise<void>((resolve) => {
+    if (signal.aborted) return;
     let question = linkedTo(signal);
     const ask = (next: () => void) =>
       void fetch(new URL("/health", url), {

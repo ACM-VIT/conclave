@@ -259,6 +259,15 @@ describe("dialling again after an outage", () => {
     expect(sockets).toHaveLength(2);
   });
 
+  it("asks nothing for somebody who left before the dial began", async () => {
+    leave.abort();
+    const outcome = dialAgain();
+    await pass(ASK_AGAIN_MS * 2);
+    expect(outcome.value).toBeInstanceOf(ConnectionCancelled);
+    expect(questions).toHaveLength(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("stops asking when the dial opens, is refused, or the person leaves", async () => {
     const opened = dialAgain();
     sockets[0].connect();
