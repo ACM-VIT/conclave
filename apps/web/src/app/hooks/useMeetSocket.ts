@@ -2439,6 +2439,7 @@ export function useMeetSocket({
         setIsScreenSharing(false);
       }
       if (!preserveMeetingState) {
+        suppressedVideo.releaseAll();
         setActiveScreenShareId(null);
         lastActiveSpeakerRef.current = null;
         setActiveSpeakerId(null);
@@ -2517,6 +2518,7 @@ export function useMeetSocket({
       consumerRecoveryInFlightRef,
       skipMutedMicWarmupRef,
       stopScreenShareCapture,
+      suppressedVideo,
     ],
   );
 
@@ -4968,11 +4970,6 @@ export function useMeetSocket({
       if (producerInfo.producerUserId === userId) {
         return;
       }
-      if (suppressedVideo.applies(producerInfo)) {
-        suppressedVideo.add(producerInfo);
-        pendingProducersRef.current.delete(producerInfo.producerId);
-        return;
-      }
       if (shouldIgnoreDepartedParticipant(producerInfo.producerUserId)) {
         dropDepartedProducer(producerInfo);
         return;
@@ -4980,6 +4977,10 @@ export function useMeetSocket({
       if (isSupersededProducer(producerInfo)) {
         pendingProducersRef.current.delete(producerInfo.producerId);
         consumeRetryAttemptsRef.current.delete(producerInfo.producerId);
+        return;
+      }
+      if (suppressedVideo.hide(producerInfo)) {
+        pendingProducersRef.current.delete(producerInfo.producerId);
         return;
       }
       const existingConsumer = consumersRef.current.get(producerInfo.producerId);
@@ -5136,8 +5137,7 @@ export function useMeetSocket({
                 acknowledgedProducerPaused,
               );
             }
-            if (suppressedVideo.applies(producerInfo)) {
-              suppressedVideo.add(producerInfo);
+            if (suppressedVideo.hide(producerInfo)) {
               pendingConsumerTelemetryByIdRef.current.delete(response.id);
               void closeServerConsumer(response.id);
               pendingProducersRef.current.delete(producerInfo.producerId);
@@ -5177,8 +5177,7 @@ export function useMeetSocket({
                 }
                 void closeServerConsumer(consumer.id);
               };
-              if (suppressedVideo.applies({ producerId: producerInfo.producerId, kind: response.kind })) {
-                suppressedVideo.add(producerInfo);
+              if (suppressedVideo.hide(producerInfo)) {
                 await discardUncommittedConsumer({
                   confirmRollback: Boolean(options.makeBeforeBreak),
                 });
@@ -5860,16 +5859,17 @@ export function useMeetSocket({
   useEffect(() => {
     if (audioOnlyMode) {
       consumersRef.current.forEach((consumer, producerId) => {
-        if (!suppressedVideo.applies({ producerId, kind: consumer.kind })) return;
+        if (consumer.kind !== "video") return;
         const producer = producerMapRef.current.get(producerId);
         if (producer) {
-          suppressedVideo.add({
+          const isHidden = suppressedVideo.hide({
             producerId,
             producerUserId: producer.userId,
             kind: producer.kind,
             type: producer.type,
             paused: producerPausedStateRef.current.get(producerId),
           });
+          if (!isHidden) return;
           dispatchParticipants({
             type: "UPDATE_STREAM",
             userId: producer.userId,
@@ -7314,6 +7314,7 @@ export function useMeetSocket({
           announcedRemoteProducersRef.current.delete(producerId);
         }
       }
+      suppressedVideo.prune(({ producerId }) => isGoneFromServer(producerId));
 
       const staleConsumerIds: string[] = [];
       for (const [producerId, consumer] of consumersRef.current.entries()) {
@@ -7570,6 +7571,7 @@ export function useMeetSocket({
         for (const producerInfo of producersToClose) {
           dropDepartedProducer(producerInfo);
         }
+        suppressedVideo.prune(({ producerUserId }) => producerUserId === previousUserId);
         dispatchParticipants({
           type: "REMOVE_PARTICIPANT",
           userId: previousUserId,
@@ -7628,6 +7630,7 @@ export function useMeetSocket({
           handleProducerClosed(producerId);
         }
       }
+      suppressedVideo.prune(({ producerId }) => !serverProducerIds.has(producerId));
       const snapshotHasScreenShareVideo = activeProducers.some(
         (producer) => producer.kind === "video" && producer.type === "screen",
       );
@@ -9094,6 +9097,7 @@ export function useMeetSocket({
                 for (const producerInfo of producersToClose) {
                   dropDepartedProducer(producerInfo);
                 }
+                suppressedVideo.prune(({ producerUserId }) => producerUserId === leftUserId);
 
                 dispatchParticipants({
                   type: "MARK_LEAVING",

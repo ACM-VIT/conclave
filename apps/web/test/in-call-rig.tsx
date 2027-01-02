@@ -811,12 +811,13 @@ export type InCallRigOptions = {
   picks?: Partial<Record<Kind, string>>;
   requestInviteCode?: (asked: { wasWrong: boolean }) => Promise<string | null>;
   refusesEarlySockets?: boolean;
+  audioOnly?: boolean;
 };
 export const VIEWER = { id: "viewer", name: "Viewer" };
 
 export const createInCallRig = async (
   world: World,
-  { noiseCancellation = false, picks = {}, requestInviteCode, refusesEarlySockets = false }: InCallRigOptions = {},
+  { noiseCancellation = false, picks = {}, requestInviteCode, refusesEarlySockets = false, audioOnly = false }: InCallRigOptions = {},
 ) => {
   const askToJoin = async (prepare: boolean) => {
     world.joinRequests.push({ prepare });
@@ -969,7 +970,7 @@ export const createInCallRig = async (
         activeVideoEffectsCount,
         connectionQualityRef,
         dataSaverMode: false,
-        audioOnlyMode: false,
+        audioOnlyMode: audioOnly,
         isTtsDisabled: false,
         updateVideoQualityRef: media.updateVideoQualityRef,
         requestMediaPermissions: media.requestMediaPermissions,
