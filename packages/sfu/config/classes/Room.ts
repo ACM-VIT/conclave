@@ -1477,9 +1477,11 @@ export class Room {
 
   /** A host turned away the request `userKey` made to be let in. */
   denyWaitingRequest(userKey: string): void {
-    const at = this.tick();
-    for (const principal of this.refusalPrincipalsOf(userKey)) {
-      this.admissions.deny(principal, at);
+    if (!this.isInCharge(userKey, "removal")) {
+      const at = this.tick();
+      for (const principal of this.refusalPrincipalsOf(userKey)) {
+        this.admissions.deny(principal, at);
+      }
     }
     if (this.pendingClients.has(userKey)) {
       this.lobbyOutcomes.set(userKey, "rejected");

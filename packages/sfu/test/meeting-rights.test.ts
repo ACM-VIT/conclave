@@ -291,6 +291,23 @@ describe("what a host decides about a person by their ID", () => {
     expect(await idOf(host)).toBe(hostId);
   });
 
+  it("keeps the person in charge in charge after another host turns away an old tab of theirs", async () => {
+    const sfu = await startSfu();
+    const { host, cohost, hostId } = await guestsCall(sfu);
+    const oldTab = await gale(sfu, {
+      sessionId: "tab-old",
+      claims: { userId: "guest-tab-old", guestProof: passOf("gale", "one").guestProof },
+    });
+    expect((await oldTab.join()).status).toBe("waiting");
+    const { userId } = await cohost.heard("userRequestedJoin", (sent) => sent.userId.includes("tab-old"));
+    await cohost.ask("rejectUser", { userId });
+    await oldTab.heard("joinRejected");
+
+    host.leave();
+    await cohost.heard("userLeft", (sent) => sent.userId === hostId);
+    expect(await (await gale(sfu)).join()).toMatchObject({ status: "joined", hostUserId: hostId });
+  });
+
   it("lets a host by configuration hand a guest's meeting to somebody else", async () => {
     const sfu = await startSfu();
     const { cohost, hostId, cohostId } = await guestsCall(sfu);
