@@ -45,7 +45,8 @@ const press = (label: string) =>
     [...sheet()!.querySelectorAll("button")].find((button) => button.textContent === label)!.click(),
   );
 const say = (text: string) => act(async () => void chat.sendChat(text));
-const sent = () => send.mock.calls.filter(([event]) => event === "sendChat").map(([, message]) => message);
+const sent = () =>
+  send.mock.calls.filter(([event]) => event === "sendChat").map(([, { sendId: _sendId, ...message }]) => message);
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -171,7 +172,7 @@ describe("a message read with the person's own voice", () => {
     expect(sent()).toEqual([]);
     expect(sendAgain).toHaveBeenCalledWith(
       "sendChat",
-      { content: "/tts hello", ttsVoiceToken: "new-token" },
+      expect.objectContaining({ content: "/tts hello", ttsVoiceToken: "new-token" }),
       expect.any(Function),
     );
   });

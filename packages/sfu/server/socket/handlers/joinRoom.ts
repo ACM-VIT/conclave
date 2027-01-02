@@ -1588,9 +1588,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
           roomId: context.currentRoom.id,
         } satisfies HandRaisedSnapshot & { roomId: string });
 
-        if (context.currentClient instanceof Admin && !context.currentClient.isObserver) {
-          emitChatHistorySnapshot(socket, context.currentRoom);
-        }
+        emitChatHistorySnapshot(context.currentClient, context.currentRoom);
 
         // A room that runs the Q&A app has one book. There the old Q&A
         // events are fed from that book for the life of this seat. Elsewhere

@@ -1208,6 +1208,7 @@ export default function MeetsClient({
   const {
     chatMessages,
     setChatMessages,
+    applyChatHistory,
     chatOverlayMessages,
     setChatOverlayMessages,
     isChatOpen,
@@ -2561,6 +2562,7 @@ export default function MeetsClient({
     clearReactions,
     chat: {
       setChatMessages,
+      applyChatHistory,
       setChatOverlayMessages,
       setUnreadCount,
       isChatOpenRef,

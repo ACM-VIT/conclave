@@ -150,8 +150,10 @@ final class ConclaveAssistantStore {
     }
 
     func confirmInTheRoom(answerId: String) {
-        guard let answer = answers[answerId], answer.isAsker, !answer.isInTheRoom else { return }
+        guard let answer = answers[answerId], !answer.isInTheRoom else { return }
         answer.isInTheRoom = true
+        answer.errorKind = AssistantErrorKind.none
+        if !answer.isDone { complete(answer, at: now()) }
         markChanged(immediate: true)
     }
 

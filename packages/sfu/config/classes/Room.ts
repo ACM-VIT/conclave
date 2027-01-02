@@ -2247,7 +2247,7 @@ export class Room {
   // or refreshing client can be seeded with prior conversation. Direct messages
   // are intentionally excluded: they are only ever delivered to the sender and
   // target, so they must not be replayed to other participants on join.
-  recordChatMessage(message: ChatMessage): void {
+  recordChatMessage(message: ChatMessage, sendId?: string): void {
     this.reportEvidence.recordMessage(
       message,
       (userId) => this.userKeysById.get(userId) ?? userId,
@@ -2255,7 +2255,7 @@ export class Room {
     if (message.isDirect) {
       return;
     }
-    this.recentChatMessages.push(message);
+    this.recentChatMessages.push(sendId ? { ...message, sendId } : message);
     if (this.recentChatMessages.length > CHAT_HISTORY_LIMIT) {
       this.recentChatMessages.splice(
         0,
@@ -2266,6 +2266,12 @@ export class Room {
 
   getChatHistorySnapshot(): ChatMessage[] {
     return this.recentChatMessages.slice();
+  }
+
+  findSentChatMessage(userId: string, sendId: string): ChatMessage | undefined {
+    return this.recentChatMessages.find(
+      (message) => message.userId === userId && message.sendId === sendId,
+    );
   }
 
   personAtSeat(userId: string): SeatedPerson | null {
