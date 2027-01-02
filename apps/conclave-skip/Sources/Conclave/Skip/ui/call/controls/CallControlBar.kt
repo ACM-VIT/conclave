@@ -88,6 +88,10 @@ internal fun CallControlBar(controls: CallControlsPresenter, windowWidth: Dp, wi
             }
         }
     }
+}
+
+@Composable
+internal fun CallControlQuestions(controls: CallControlsPresenter) {
     CallControlsPermissionDialog(controls)
     PresentInsteadDialog(controls.shell)
 }
