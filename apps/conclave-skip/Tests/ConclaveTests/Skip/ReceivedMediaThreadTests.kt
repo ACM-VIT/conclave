@@ -38,6 +38,7 @@ class ReceivedMediaThreadTests {
     class Library {
         val calls = CopyOnWriteArrayList<Pair<String, Thread>>()
         val events = CopyOnWriteArrayList<String>()
+        val sinkCalls = CopyOnWriteArrayList<String>()
         @Volatile var consuming = CountDownLatch(1)
         @Volatile var mayConsume = CountDownLatch(0)
         @Volatile var mayRead = CountDownLatch(0)
@@ -49,7 +50,7 @@ class ReceivedMediaThreadTests {
         }
     }
 
-    class QuietVideoTrack : VideoTrack(0L) {
+    open class QuietVideoTrack : VideoTrack(0L) {
         override fun id(): String = "remote-video"
         override fun enabled(): Boolean = true
         override fun setEnabled(enable: Boolean): Boolean = true
@@ -57,6 +58,16 @@ class ReceivedMediaThreadTests {
         override fun addSink(sink: VideoSink?) {}
         override fun removeSink(sink: VideoSink?) {}
         override fun dispose() {}
+    }
+
+    class LibraryVideoTrack : QuietVideoTrack() {
+        lateinit var library: Library
+        private fun noteSink(call: String) {
+            val isFreed = library.events.any { it == "close consumer" || it == "close transport" }
+            library.sinkCalls.add(if (isFreed) "$call on a freed track" else call)
+        }
+        override fun addSink(sink: VideoSink?) = noteSink("add")
+        override fun removeSink(sink: VideoSink?) = noteSink("remove")
     }
 
     class LibraryConsumer : Consumer(0L) {
@@ -127,6 +138,7 @@ class ReceivedMediaThreadTests {
     private val library = Library()
     private val emitted = CopyOnWriteArrayList<String>()
     private lateinit var media: WebRTCClient
+    private lateinit var consumer: LibraryConsumer
 
     private fun <T> make(type: Class<T>): T = type.cast(unsafe.allocateInstance(type))!!
 
@@ -164,9 +176,9 @@ class ReceivedMediaThreadTests {
         wire.emitted = emitted
         val socket = make(SocketIOManager::class.java)
         SocketIOManager::class.java.getDeclaredField("socket").apply { isAccessible = true }.set(socket, wire)
-        val consumer = make(LibraryConsumer::class.java)
+        consumer = make(LibraryConsumer::class.java)
         consumer.library = library
-        consumer.remoteTrack = make(QuietVideoTrack::class.java)
+        consumer.remoteTrack = make(LibraryVideoTrack::class.java).also { it.library = library }
         val transport = make(LibraryTransport::class.java)
         transport.library = library
         transport.consumer = consumer
@@ -326,6 +338,50 @@ class ReceivedMediaThreadTests {
         assertFalse("the app still wants no pictures", picture.isReceivingFrames)
         assertNull(receivePictures(true).exceptionOrNull())
         assertTrue("covered until the next check", picture.isReceivingFrames)
+    }
+
+    @Test
+    fun aPictureStillOnScreenWhenItsMediaClosesLeavesTheTrackBeforeTheLibraryFreesIt() {
+        val closes: Map<String, () -> Unit> = mapOf(
+            "close transport" to {
+                finish(onMain { media.cleanup(notifyLocalState = false, preserveCallAudioRouting = true) })
+                Unit
+            },
+            "close consumer" to { media.closeConsumer("producer-1", "ana") },
+        )
+        for ((call, close) in closes) {
+            library.events.clear()
+            library.sinkCalls.clear()
+            joinWithOneRemoteCamera()
+            assertNull(finish(watchTheCamera()).exceptionOrNull())
+            val track = media.remoteVideoTrack("ana")!!.rtcVideoTrack
+            val stage = VideoSinkAttachment.attach(track, VideoSink { })
+            val smallWindow = VideoSinkAttachment.attach(track, VideoSink { })
+
+            close()
+            pumpUntil { library.events.contains(call) }
+            stage.detach()
+            smallWindow.detach()
+            VideoSinkAttachment.attach(track, VideoSink { }).detach()
+
+            assertEquals(call, listOf("add", "add", "add", "remove", "remove", "remove"), library.sinkCalls.toList())
+        }
+    }
+
+    @Test
+    fun aTrackTheLibraryFreedByItselfIsNeverTouchedAgain() {
+        assertNull(finish(watchTheCamera()).exceptionOrNull())
+        val track = media.remoteVideoTrack("ana")!!.rtcVideoTrack
+        val stage = VideoSinkAttachment.attach(track, VideoSink { })
+        library.note("close transport")
+        Thread { media.onTransportClose(consumer) }.apply { start() }.join()
+
+        stage.detach()
+        pumpUntil { media.remoteVideoTrack("ana") == null }
+        VideoSinkAttachment.attach(track, VideoSink { }).detach()
+
+        assertNull(media.remoteVideoTrack("ana"))
+        assertEquals(listOf("add", "add"), library.sinkCalls.toList())
     }
 
     @Test

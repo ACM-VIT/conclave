@@ -37,7 +37,7 @@ internal class NetworkReachabilityMonitor {
         appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
     private val powerManager: PowerManager? =
         appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
-    private var callback: ConnectivityManager.NetworkCallback? = null
+    private var watch: DefaultNetworkWatch? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private var lastLoggedQualityHint: ConnectionQuality? = null
     private var lastLoggedOffline: Boolean? = null
@@ -54,98 +54,139 @@ internal class NetworkReachabilityMonitor {
         val reason: String,
     )
 
-    @SuppressLint("MissingPermission")
+    private data class NetworkReading(
+        val network: Network?,
+        val capabilities: NetworkCapabilities?,
+        val isBlocked: Boolean,
+    ) {
+        private fun has(capability: Int): Boolean = capabilities?.hasCapability(capability) == true
+
+        val isCaptivePortal: Boolean
+            get() = NetworkCaptivePortalPolicy.isCaptivePortal(
+                hasCaptivePortalCapability = has(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL),
+                isValidated = has(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
+            )
+
+        val isOffline: Boolean
+            get() = network == null || isBlocked || !NetworkUsablePolicy.isUsable(
+                hasInternet = has(NetworkCapabilities.NET_CAPABILITY_INTERNET),
+                isValidated = has(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
+                hasCaptivePortalCapability = has(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL),
+            )
+
+        val isMetered: Boolean
+            get() = !has(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+
+        val qualityHint: QualityHint
+            get() {
+                if (network == null) return QualityHint(ConnectionQuality.unknown, "no_active_network")
+                if (isBlocked) return QualityHint(ConnectionQuality.unknown, "blocked")
+                val current = capabilities ?: return QualityHint(ConnectionQuality.unknown, "no_capabilities")
+                if (!has(NetworkCapabilities.NET_CAPABILITY_INTERNET) || !has(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
+                    return QualityHint(ConnectionQuality.unknown, "not_validated")
+                }
+                val bandwidthQuality = AndroidNetworkReachabilityQualityPolicy.bandwidthQuality(
+                    upstreamKbps = current.linkUpstreamBandwidthKbps,
+                    downstreamKbps = current.linkDownstreamBandwidthKbps,
+                )
+                val details = "metered=$isMetered cellular=${current.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)} upKbps=${current.linkUpstreamBandwidthKbps} downKbps=${current.linkDownstreamBandwidthKbps}"
+                if (bandwidthQuality != ConnectionQuality.unknown) {
+                    return QualityHint(bandwidthQuality, "bandwidth_hint $details")
+                }
+                return QualityHint(ConnectionQuality.good, "validated $details")
+            }
+    }
+
+    private inner class DefaultNetworkWatch : ConnectivityManager.NetworkCallback() {
+        private var network: Network? = null
+        private var capabilities: NetworkCapabilities? = null
+        private var isBlocked: Boolean? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) null else false
+
+        override fun onAvailable(network: Network) {
+            this.network = network
+            capabilities = null
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) isBlocked = null
+        }
+
+        override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+            this.network = network
+            this.capabilities = capabilities
+            publishWhenComplete()
+        }
+
+        override fun onBlockedStatusChanged(network: Network, blocked: Boolean) {
+            this.network = network
+            isBlocked = blocked
+            publishWhenComplete()
+        }
+
+        override fun onLost(network: Network) {
+            if (this.network != network) return
+            this.network = null
+            capabilities = null
+            publish(this, NetworkReading(network = null, capabilities = null, isBlocked = false))
+        }
+
+        private fun publishWhenComplete() {
+            publish(this, NetworkReading(network, capabilities ?: return, isBlocked ?: return))
+        }
+    }
+
     internal fun start() {
         startSystemPressureListeners()
-        if (callback != null) return
-        val networkCallback = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) {
-                notifyCurrentStatus()
-            }
+        if (watch == null) watchDefaultNetwork(isReturn = false)
+    }
 
-            override fun onLost(network: Network) {
-                notifyCurrentStatus()
-            }
-
-            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
-                notifyCurrentStatus()
-            }
-        }
-        try {
-            connectivityManager.registerDefaultNetworkCallback(networkCallback)
-            callback = networkCallback
-        } catch (error: Throwable) {
-            callback = null
-            debugLog("[Network] Failed to register reachability callback: ${error}")
-            notifyStatusSnapshot()
-            return
-        }
-        notifyCurrentStatus()
+    internal fun refresh() {
+        val previous = watch ?: return
+        unregister(previous)
+        watchDefaultNetwork(isReturn = true)
     }
 
     internal fun stop() {
         stopSystemPressureListeners()
-        val activeCallback = callback ?: return
-        runCatching { connectivityManager.unregisterNetworkCallback(activeCallback) }
-        callback = null
+        val current = watch ?: return
+        unregister(current)
+        watch = null
         pathChangeTracker = NetworkPathChangeTracker()
     }
 
-    private fun notifyCurrentStatus() {
-        val activeCallback = callback ?: return
-        val qualityHint = currentQualityHint()
-        val isOffline = !hasValidatedNetwork()
-        val pathId = if (isOffline) null else connectivityManager.activeNetwork?.toString()
-        val isCaptivePortal = currentCaptivePortal()
-        val systemDataSaver = currentSystemDataSaver()
-        mainHandler.post {
-            if (callback !== activeCallback) return@post
-            logQualityHintIfNeeded(qualityHint, isOffline)
-            val pathChanged = pathChangeTracker.record(usablePathId = pathId)
-            onStatusChanged?.invoke(isOffline)
-            if (pathChanged) onUsablePathChanged?.invoke()
-            onQualityHintChanged?.invoke(qualityHint.quality)
-            publishCaptivePortal(isCaptivePortal)
-            publishSystemDataSaver(systemDataSaver)
+    @SuppressLint("MissingPermission")
+    private fun watchDefaultNetwork(isReturn: Boolean) {
+        val next = DefaultNetworkWatch()
+        watch = next
+        val active = connectivityManager.activeNetwork
+        if (active == null) {
+            publish(next, NetworkReading(network = null, capabilities = null, isBlocked = false), keepsPath = isReturn)
+        }
+        try {
+            connectivityManager.registerDefaultNetworkCallback(next)
+        } catch (error: Throwable) {
+            debugLog("[Network] Failed to register reachability callback: ${error}")
+            if (active != null) {
+                publish(next, NetworkReading(active, connectivityManager.getNetworkCapabilities(active), isBlocked = false))
+            }
         }
     }
 
-    private fun notifyStatusSnapshot() {
-        val qualityHint = currentQualityHint()
-        val isOffline = !hasValidatedNetwork()
-        val pathId = if (isOffline) null else connectivityManager.activeNetwork?.toString()
-        val isCaptivePortal = currentCaptivePortal()
-        val systemDataSaver = currentSystemDataSaver()
+    private fun unregister(previous: DefaultNetworkWatch) {
+        runCatching { connectivityManager.unregisterNetworkCallback(previous) }
+    }
+
+    private fun publish(source: DefaultNetworkWatch, reading: NetworkReading, keepsPath: Boolean = false) {
+        val systemDataSaver = isSystemDataSaverOn { reading.isMetered }
         mainHandler.post {
-            logQualityHintIfNeeded(qualityHint, isOffline)
-            val pathChanged = pathChangeTracker.record(usablePathId = pathId)
+            if (watch !== source) return@post
+            val isOffline = reading.isOffline
+            logQualityHintIfNeeded(reading.qualityHint, isOffline)
+            val pathChanged = !keepsPath &&
+                pathChangeTracker.record(usablePathId = if (isOffline) null else reading.network?.toString())
             onStatusChanged?.invoke(isOffline)
             if (pathChanged) onUsablePathChanged?.invoke()
-            onQualityHintChanged?.invoke(qualityHint.quality)
-            publishCaptivePortal(isCaptivePortal)
+            onQualityHintChanged?.invoke(reading.qualityHint.quality)
+            publishCaptivePortal(reading.isCaptivePortal)
             publishSystemDataSaver(systemDataSaver)
         }
-    }
-
-    @SuppressLint("MissingPermission")
-    private fun hasValidatedNetwork(): Boolean {
-        val network = connectivityManager.activeNetwork ?: return false
-        val capabilities = connectivityManager.getNetworkCapabilities(network) ?: return false
-        return NetworkUsablePolicy.isUsable(
-            hasInternet = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET),
-            isValidated = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
-            hasCaptivePortalCapability = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL),
-        )
-    }
-
-    @SuppressLint("MissingPermission")
-    private fun currentCaptivePortal(): Boolean {
-        val network = connectivityManager.activeNetwork ?: return false
-        val capabilities = connectivityManager.getNetworkCapabilities(network) ?: return false
-        return NetworkCaptivePortalPolicy.isCaptivePortal(
-            hasCaptivePortalCapability = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL),
-            isValidated = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
-        )
     }
 
     private fun publishCaptivePortal(isCaptivePortal: Boolean) {
@@ -155,10 +196,9 @@ internal class NetworkReachabilityMonitor {
         onCaptivePortalChanged?.invoke(isCaptivePortal)
     }
 
-    private fun currentSystemDataSaver(): Boolean {
+    private fun isSystemDataSaverOn(isMetered: () -> Boolean): Boolean {
         return try {
-            connectivityManager.restrictBackgroundStatus == ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED &&
-                connectivityManager.isActiveNetworkMetered
+            connectivityManager.restrictBackgroundStatus == ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED && isMetered()
         } catch (_: Throwable) {
             false
         }
@@ -169,30 +209,6 @@ internal class NetworkReachabilityMonitor {
         lastSystemDataSaver = isOn
         NativePerformanceDiagnostics.event("system_data_saver", details = "on=$isOn")
         onSystemDataSaverChanged?.invoke(isOn)
-    }
-
-    @SuppressLint("MissingPermission")
-    private fun currentQualityHint(): QualityHint {
-        val network = connectivityManager.activeNetwork
-            ?: return QualityHint(ConnectionQuality.unknown, "no_active_network")
-        val capabilities =
-            connectivityManager.getNetworkCapabilities(network)
-                ?: return QualityHint(ConnectionQuality.unknown, "no_capabilities")
-        val validated =
-            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-                capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-        if (!validated) return QualityHint(ConnectionQuality.unknown, "not_validated")
-
-        val bandwidthQuality = AndroidNetworkReachabilityQualityPolicy.bandwidthQuality(
-            upstreamKbps = capabilities.linkUpstreamBandwidthKbps,
-            downstreamKbps = capabilities.linkDownstreamBandwidthKbps,
-        )
-        val details = "metered=${!capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)} cellular=${capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)} upKbps=${capabilities.linkUpstreamBandwidthKbps} downKbps=${capabilities.linkDownstreamBandwidthKbps}"
-
-        if (bandwidthQuality != ConnectionQuality.unknown) {
-            return QualityHint(bandwidthQuality, "bandwidth_hint $details")
-        }
-        return QualityHint(ConnectionQuality.good, "validated $details")
     }
 
     private fun logQualityHintIfNeeded(qualityHint: QualityHint, isOffline: Boolean) {
@@ -239,7 +255,7 @@ internal class NetworkReachabilityMonitor {
         if (dataSaverReceiver == null) {
             val receiver = object : BroadcastReceiver() {
                 override fun onReceive(context: Context?, intent: Intent?) {
-                    val systemDataSaver = currentSystemDataSaver()
+                    val systemDataSaver = isSystemDataSaverOn { connectivityManager.isActiveNetworkMetered }
                     mainHandler.post { publishSystemDataSaver(systemDataSaver) }
                 }
             }

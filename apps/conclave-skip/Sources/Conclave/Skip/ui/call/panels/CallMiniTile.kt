@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -61,21 +62,22 @@ internal fun CallMiniTile(
             },
         contentAlignment = Alignment.BottomStart,
     ) {
-        if (model.cameraOff || video == null) {
-            Box(Modifier.matchParentSize(), contentAlignment = Alignment.Center) {
-                val identity = remember(model.avatarSeed, model.displayName) {
-                    ConclaveAvatarIdentity.fromSeed(model.avatarSeed.ifEmpty { model.displayName })
-                }
-                ConclaveAvatar(identity, 44.dp)
-            }
-        } else {
-            video()
-        }
+        if (model.cameraOff || video == null) CallMiniTileFace(model.avatarSeed.ifEmpty { model.displayName }) else video()
         Text(
             model.displayName,
             color = Color(DesignTokens.paper),
             style = MaterialTheme.typography.labelMedium,
             modifier = Modifier.padding(8.dp).clearAndSetSemantics { },
         )
+    }
+}
+
+@Composable
+internal fun CallMiniTileFace(avatarSeed: String) {
+    Box(
+        Modifier.fillMaxSize().background(Color(DesignTokens.androidExtendedTile)).testTag("call.miniTile.face.$avatarSeed"),
+        contentAlignment = Alignment.Center,
+    ) {
+        ConclaveAvatar(remember(avatarSeed) { ConclaveAvatarIdentity.fromSeed(avatarSeed) }, 44.dp)
     }
 }
