@@ -23,19 +23,23 @@ The SFU keeps a seat for 120 s. After that the same join request gives the perso
 
 **The sockets do not reopen themselves.** A socket that closes is reported once and thrown away. Each try asks for a new token, opens a new socket and joins, which is the same path as a first join. Android's WebSocket listener still answers a close frame from the server. Without that answer OkHttp keeps the closed line until the heartbeat runs out, which takes more than a minute.
 
-**The app tries for five minutes.** The waits between tries grow from 1 s to 8 s. Five minutes covers a garage or a long tunnel, and ends before a phone in a pocket has spent an hour on a meeting that is over. A try that is due goes first, and the limit is checked after it, so a phone that slept for longer still tries once when it wakes.
+**The app tries for five minutes.** The waits between tries grow from 1 s to 8 s. Five minutes covers a garage or a long tunnel, and ends before a phone in a pocket has spent an hour on a meeting that is over. A try that is due goes first, and the limit is checked after it, so a phone that slept for longer still tries once when it wakes, also when it fell asleep in the middle of a try. The clock counts the time the phone is asleep. iOS's usual clocks stop then, and five minutes could become an evening.
 
-**No network, no tries.** While the system reports no network the app waits for it. It still tries every 20 s, because the report can be wrong behind a VPN. The app tries at once when a network returns or changes, when it comes to the front, and when the person presses "Try now". A try that was in flight on the old network is dropped. So is one that has made no progress for 25 s.
+**No network, no tries.** While the system reports no network the app waits for it. It still tries every 20 s, because the report can be wrong behind a VPN. The app tries at once when a network returns or changes, when it comes to the front, and when the person presses "Try now". A try that is in flight when the network changes or the app comes to the front is dropped first, so two never run together. So is one that has made no progress for 25 s. For the rest of the app a try counts as reconnecting, not as joining. A change of network in the waiting room also joins again, because the old socket can look open for a long time.
 
-**What the server says counts more than what the line does.** Removed, ended, locked, not found and a wrong code end the call at once, each with its own card. An answer that may change, such as a full room, ends it after five in a row. A failed connection, a timeout, a busy or restarting server never ends it before the five minutes. The server marks an ended meeting with a field (`roomEnded`), because a host can write their own closing words.
+**What the server says counts more than what the line does.** Removed, ended, locked, not found and a wrong code end the call at once, each with its own card. An answer that may change, such as a full room, ends it after five in a row. A failed connection, a timeout, a busy or restarting server never ends it before the five minutes. When the server names a wait, the app keeps to it, up to 60 s. The server marks an ended meeting with a field (`roomEnded`), because a host can write their own closing words.
 
-**Sound and picture stay until the new join is answered.** The signalling line can be away while the media still flows. The old transports close only when the server has let the phone in again.
+**Microphone and camera stay until the new join is answered, and no longer.** The signalling line can be away while the media still flows. The old transports, the microphone and the camera close when the server answers, also when the answer is the waiting room. The sound route stays, so being let in starts both again, as chosen, on the same speaker or headset.
+
+**A shared screen ends when the line is lost.** It never came back with a rejoin, because the system asks for the screen each time. While the line is away there is no button to stop it, so it may not go on.
 
 **An ICE restart has eight seconds.** After that the app joins again.
 
-**Only the person, or a host, turns the microphone or camera off.** A microphone or camera that could not start because the line was away keeps its switch on and starts with the next try. A mute is applied on the phone first and is never undone by an answer, an error or a rejoin.
+**The switch is the person's choice, and the media follows it.** Only the person, a host, or a device that cannot work turns the microphone or camera off. What the WebRTC client reports about itself is never read back as the choice. It also says "off" when a start fails or an old transport closes, and it can say so after the person has chosen again. Turning off works on the old media at once, in the same step as the tap, and no later try can cancel it. Turning on waits for the join.
 
-**The end is the card on Home from ADR 0096.** It says the connection was lost and offers Rejoin. The reason and the end of the recovery reach the pages in one step, so no page opens in between.
+**One rule says whether a failure is the line's fault.** `RejoinFailurePolicy.isLineFailure` covers no network, an unreachable, busy or restarting server, a timeout, and a server that no longer knows this phone's media. Such a failure keeps the switch and joins again, wherever it happens: in a join, in a tap, or in a repair. Every other failure, such as a missing permission or a host who blocks microphones, turns the switch off and says why. For that, both WebRTC clients pass on the server's own words when it refuses a producer. The library reports only that nothing came back, which would look like a lost line and start one rejoin after the other.
+
+**The end is the card on Home from ADR 0096.** It says the connection was lost and offers Rejoin. The reason and the end of the recovery reach the pages in one step, so no page opens in between. Giving up is part of the recovery, so a leave or a new join at that moment cancels it.
 
 ## Consequences
 
@@ -52,11 +56,16 @@ The SFU keeps a seat for 120 s. After that the same join request gives the perso
 - **Stop at 120 s, when the seat ends:** rejected. The person still wants to be in the meeting, and a normal join works.
 - **Trust the system's report and never try while it says offline:** rejected. A wrong report would end a call that could have gone on.
 
+- **Stop sending the moment the line is lost:** rejected for microphone and camera. A short cut of the signalling line alone would take the person's voice from the others for no reason, and an iPhone in the background keeps running only while its sound does. Turning off by hand works at once, and the server's answer ends the rest.
+- **Let the client's report set the switch, and ignore it in the known bad moments:** rejected. That was the rule before. Each new moment needed a new exception, and a missed one turned a microphone off behind the person's back.
+
 ## Code
 
-- `apps/conclave-skip/Sources/Conclave/Core/Session/CallRecovery.swift`: `CallRecovery`, `JoinRefusal`, `RejoinFailurePolicy`
-- `apps/conclave-skip/Sources/Conclave/Features/Meeting/MeetingViewModel.swift`: `recoverLostLine`, `driveRecovery`, `settleRecoveryAnswer`, `restartIceOrRejoin`, `isLineAway`
+- `apps/conclave-skip/Sources/Conclave/Core/Session/CallRecovery.swift`: `CallRecovery`, `CallRecoveryClock`, `JoinRefusal`, `RejoinFailurePolicy`
+- `apps/conclave-skip/Sources/Conclave/Features/Meeting/MeetingViewModel.swift`: `recoverLostLine`, `driveRecovery`, `settleRecoveryAnswer`, `restartIceOrRejoin`, `retireMediaOfLostLine`, `endScreenShareOfLostLine`, `rejoinsAfterLineFailure`
 - `apps/conclave-skip/Sources/Conclave/Core/Networking/SfuLink.swift`, `apps/conclave-skip/Sources/Conclave/Skip/SfuLink+Android.kt`: one socket, never reopened
 - `apps/conclave-skip/Sources/Conclave/Skip/SfuWebSocketFactory.kt`: the answer to a close frame
-- `apps/conclave-skip/Tests/ConclaveTests/CallRecoveryTests.swift`: the rule from the first second to the fifth minute
+- `apps/conclave-skip/Sources/Conclave/Core/WebRTC/WebRTCClient.swift`: `webcamProduceFailures`; `apps/conclave-skip/Sources/Conclave/Skip/WebRTCClient+Android.kt`: `produceFailures`
+- `apps/conclave-skip/Tests/ConclaveTests/CallRecoveryTests.swift`: the rule from the first second to the fifth minute, and the switches, the media and the shared screen on the way
 - `apps/conclave-skip/Tests/ConclaveTests/SocketIORecoveryTests.swift`, `apps/conclave-skip/Tests/ConclaveTests/Skip/SocketLineTests.kt`: a closed line is reported once and stays closed
+- `apps/conclave-skip/Tests/ConclaveTests/Skip/MicrophoneReplacementRecoveryTests.kt`: a refused microphone carries the server's reason
