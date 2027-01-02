@@ -824,12 +824,7 @@ enum NativeAuthService {
         return NativeAuthHTTPResult(data: Data(envelope.body.utf8), statusCode: envelope.statusCode,
                                     setCookieHeaders: envelope.setCookieHeaders)
         #else
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.httpCookieStorage = nil
-        configuration.httpShouldSetCookies = false
-        let session = URLSession(configuration: configuration)
-        defer { session.finishTasksAndInvalidate() }
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await NewLine.data(for: request)
         let http = response as? HTTPURLResponse
         let headers = http?.value(forHTTPHeaderField: "Set-Cookie").map { [$0] } ?? []
         return NativeAuthHTTPResult(data: data, statusCode: http?.statusCode ?? 0, setCookieHeaders: headers)

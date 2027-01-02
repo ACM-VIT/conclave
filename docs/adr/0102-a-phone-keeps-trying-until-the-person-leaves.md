@@ -25,7 +25,9 @@ The SFU keeps a seat for 120 s. After that the same join request gives the perso
 
 **The app tries for five minutes.** The waits between tries grow from 1 s to 8 s. Five minutes covers a garage or a long tunnel, and ends before a phone in a pocket has spent an hour on a meeting that is over. A try that is due goes first, and the limit is checked after it, so a phone that slept for longer still tries once when it wakes, also when it fell asleep in the middle of a try. The clock counts the time the phone is asleep. iOS's usual clocks stop then, and five minutes could become an evening.
 
-**No network, no tries.** While the system reports no network the app waits for it. It still tries every 20 s, because the report can be wrong behind a VPN. The app tries at once when a network returns or changes, when it comes to the front, and when the person presses "Try now". A try that is in flight when the network changes or the app comes to the front is dropped first, so two never run together. So is one that has made no progress for 25 s. For the rest of the app a try counts as reconnecting, not as joining. A change of network in the waiting room also joins again, because the old socket can look open for a long time.
+**No network, no tries.** While the system reports no network the app waits for it. It still tries every 20 s, because the report can be wrong behind a VPN. The app tries at once when a network returns or changes, when it comes to the front, and when the person presses "Try now". A try that is in flight when the network changes or the app comes to the front is dropped first, so two never run together. So is one that has made no progress for 25 s, or one that the network has outlived. For the rest of the app a try counts as reconnecting, not as joining. A change of network in the waiting room also joins again, because the old socket can look open for a long time.
+
+**A try that is older than the network makes way for a new one.** A line can die without a word. A request that was sent into it waits for the system to send it again, and the pauses between those grow to many seconds, so the network could be back for 20 s before the try noticed. From the first second of each step of a try, the app asks the same server a small question, and again every 2 s. Every question has its own new connection. If the first one is answered, the line lives and only this step is slow, so it keeps its 25 s and is asked about no more. If a later one is answered after the first was not, the network came back after the step began, so the app drops the try and starts a new one at once. If none is answered, nothing changes. This is the rule that the web follows ([ADR 0114](0114-a-call-that-hears-nothing-says-so-and-returns-with-the-network.md), decision 10). A new try also asks for its token on a new connection, because the pool may hold the dead one.
 
 **What the server says counts more than what the line does.** Removed, ended, locked, not found and a wrong code end the call at once, each with its own card. An answer that may change, such as a full room, ends it after five in a row. A failed connection, a timeout, a busy or restarting server never ends it before the five minutes. When the server names a wait, the app keeps to it, up to 60 s. The server marks an ended meeting with a field (`roomEnded`), because a host can write their own closing words.
 
@@ -47,6 +49,7 @@ The SFU keeps a seat for 120 s. After that the same join request gives the perso
 - A try costs a token request each time. In five minutes without a server that is about 40 small requests per phone, and with no network about 15.
 - After 120 s the person joins as a new arrival. In a locked meeting they wait to be let in.
 - While the app waits, an iPhone in the background keeps running only because the call's audio session is still active, and an Android phone because of its call service. Neither may end before the recovery does.
+- A try that takes longer than a second costs one more small request, and a phone without a line sends one every 2 s, each given up after 8 s.
 - A new final answer from the server needs a category in `MeetingErrorClassifier` and a place in `RejoinFailurePolicy`. Without one it counts as an answer that may change.
 
 ## Alternatives considered
@@ -56,13 +59,15 @@ The SFU keeps a seat for 120 s. After that the same join request gives the perso
 - **Stop at 120 s, when the seat ends:** rejected. The person still wants to be in the meeting, and a normal join works.
 - **Trust the system's report and never try while it says offline:** rejected. A wrong report would end a call that could have gone on.
 
+- **Give each step of a try a shorter limit:** rejected. On a weak line a token, a socket and a join can each take more than ten seconds and still arrive. A limit that is short enough for a dead line would end those again and again.
 - **Stop sending the moment the line is lost:** rejected for microphone and camera. A short cut of the signalling line alone would take the person's voice from the others for no reason, and an iPhone in the background keeps running only while its sound does. Turning off by hand works at once, and the server's answer ends the rest.
 - **Let the client's report set the switch, and ignore it in the known bad moments:** rejected. That was the rule before. Each new moment needed a new exception, and a missed one turned a microphone off behind the person's back.
 
 ## Code
 
-- `apps/conclave-skip/Sources/Conclave/Core/Session/CallRecovery.swift`: `CallRecovery`, `CallRecoveryClock`, `JoinRefusal`, `RejoinFailurePolicy`
-- `apps/conclave-skip/Sources/Conclave/Features/Meeting/MeetingViewModel.swift`: `recoverLostLine`, `driveRecovery`, `settleRecoveryAnswer`, `restartIceOrRejoin`, `retireMediaOfLostLine`, `endScreenShareOfLostLine`, `rejoinsAfterLineFailure`
+- `apps/conclave-skip/Sources/Conclave/Core/Session/CallRecovery.swift`: `CallRecovery`, `LineQuestion`, `CallRecoveryClock`, `JoinRefusal`, `RejoinFailurePolicy`
+- `apps/conclave-skip/Sources/Conclave/Core/Networking/NewLine.swift`, `apps/conclave-skip/Sources/Conclave/Skip/AndroidNativeHttpClient.kt`: requests that use no older connection
+- `apps/conclave-skip/Sources/Conclave/Features/Meeting/MeetingViewModel.swift`: `recoverLostLine`, `driveRecovery`, `askWhetherTheLineIsBack`, `settleRecoveryAnswer`, `restartIceOrRejoin`, `retireMediaOfLostLine`, `endScreenShareOfLostLine`, `rejoinsAfterLineFailure`
 - `apps/conclave-skip/Sources/Conclave/Core/Networking/SfuLink.swift`, `apps/conclave-skip/Sources/Conclave/Skip/SfuLink+Android.kt`: one socket, never reopened
 - `apps/conclave-skip/Sources/Conclave/Skip/SfuWebSocketFactory.kt`: the answer to a close frame
 - `apps/conclave-skip/Sources/Conclave/Core/WebRTC/WebRTCClient.swift`: `webcamProduceFailures`; `apps/conclave-skip/Sources/Conclave/Skip/WebRTCClient+Android.kt`: `produceFailures`

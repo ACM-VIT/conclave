@@ -10,6 +10,7 @@ struct IntendedJoin {
     let allowRoomCreation: Bool
     let meetingInviteCode: String?
     let webinarInviteCode: String?
+    var isRejoin = false
 
     var key: [String] {
         [
@@ -36,7 +37,8 @@ struct IntendedJoin {
             joinMode: joinMode,
             meetingInviteCode: meetingInviteCode,
             webinarInviteCode: webinarInviteCode,
-            prepare: prepare
+            prepare: prepare,
+            onNewLine: isRejoin
         )
     }
 }

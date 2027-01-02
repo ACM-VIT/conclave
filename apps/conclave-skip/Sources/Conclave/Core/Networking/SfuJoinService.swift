@@ -59,6 +59,13 @@ struct SfuJoinInfo: Decodable {
         return String(data: data, encoding: .utf8)
     }
 
+    var healthURL: URL? {
+        var address = URLComponents(string: SfuJoinService.platformReachableURLString(sfuUrl))
+        address?.path = "/health"
+        address?.query = nil
+        return address?.url
+    }
+
     @MainActor
     func opening(isEarly: Bool = false) -> SfuOpening {
         SfuOpening(
@@ -232,7 +239,8 @@ enum SfuJoinService {
         joinMode: JoinMode = .meeting,
         meetingInviteCode: String? = nil,
         webinarInviteCode: String? = nil,
-        prepare: Bool = false
+        prepare: Bool = false,
+        onNewLine: Bool = false
     ) async throws -> SfuJoinInfo {
         var request = URLRequest(url: resolveJoinURL())
         request.httpMethod = "POST"
@@ -263,9 +271,9 @@ enum SfuJoinService {
         request.httpBody = requestBody
 
         #if SKIP
-        return try await fetchJoinInfoWithAndroidHTTP(request: request, body: requestBody, clientId: clientId)
+        return try await fetchJoinInfoWithAndroidHTTP(request: request, body: requestBody, clientId: clientId, onNewLine: onNewLine)
         #else
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = onNewLine ? try await NewLine.data(for: request) : try await URLSession.shared.data(for: request)
         NativeCookieSupport.storeCookies(from: response, url: request.url)
         let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
 
@@ -288,7 +296,8 @@ enum SfuJoinService {
     private static func fetchJoinInfoWithAndroidHTTP(
         request: URLRequest,
         body: Data,
-        clientId: String
+        clientId: String,
+        onNewLine: Bool
     ) async throws -> SfuJoinInfo {
         guard let url = request.url else {
             throw SfuJoinErrorResponse(message: "Join request URL is missing.")
@@ -306,7 +315,8 @@ enum SfuJoinService {
                 contentType: request.value(forHTTPHeaderField: "Content-Type"),
                 origin: request.value(forHTTPHeaderField: "Origin"),
                 clientId: clientId,
-                cookieHeader: cookieHeader
+                cookieHeader: cookieHeader,
+                onNewLine: onNewLine
             ) { response, errorMessage in
                 guard !didResume else { return }
                 didResume = true

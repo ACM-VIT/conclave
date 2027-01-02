@@ -6,6 +6,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import okhttp3.Call
+import okhttp3.ConnectionPool
 import okhttp3.Dns
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -33,6 +34,10 @@ object AndroidNativeHttpClient {
             .build()
     }
 
+    private val newLineClient = client.newBuilder()
+        .connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS))
+        .build()
+
     private val assistantClient = client.newBuilder()
         .readTimeout(120, TimeUnit.SECONDS)
         .callTimeout(150, TimeUnit.SECONDS)
@@ -59,6 +64,7 @@ object AndroidNativeHttpClient {
         origin: String?,
         clientId: String?,
         cookieHeader: String?,
+        onNewLine: Boolean = false,
         callback: (String?, String?) -> Unit
     ) {
         thread(name = "ConclaveNativeHttp") {
@@ -72,7 +78,8 @@ object AndroidNativeHttpClient {
                         contentType = contentType,
                         origin = origin,
                         clientId = clientId,
-                        cookieHeader = cookieHeader
+                        cookieHeader = cookieHeader,
+                        httpClient = if (onNewLine) newLineClient else client
                     ),
                     null
                 )
@@ -80,6 +87,16 @@ object AndroidNativeHttpClient {
                 debugLog("[HTTP] Android native request failed: ${error}")
                 callback(null, error.localizedMessage ?: error.toString())
             }
+        }
+    }
+
+    fun askOnNewLine(url: String, withinSeconds: Double, callback: (Boolean) -> Unit) {
+        thread(name = "ConclaveLineQuestion") {
+            val isAnswered = runCatching {
+                newLineClient.newBuilder().callTimeout((withinSeconds * 1000).toLong(), TimeUnit.MILLISECONDS).build()
+                    .newCall(Request.Builder().url(url).build()).execute().close()
+            }.isSuccess
+            callback(isAnswered)
         }
     }
 
