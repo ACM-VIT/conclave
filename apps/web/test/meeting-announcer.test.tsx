@@ -115,9 +115,22 @@ it("says someone who came back in another tab joined, not that they left", async
   await show([person("Ann#tab-1")]);
   await wait(3500);
 
-  await show([{ ...person("Ann#tab-2"), replaces: "Ann#tab-1" }]);
+  await show([{ ...person("Ann#tab-2"), replaces: ["Ann#tab-1"] }]);
   await wait(1300);
   expect(announced()).toBe("Ann joined");
+});
+
+it("says that the old tab left after it came back as a second device", async () => {
+  const newTab = { ...person("Ann#tab-2"), replaces: ["Ann#tab-1"] };
+  await show([person("Ann#tab-1")]);
+  await wait(3500);
+  await show([newTab]);
+  await show([newTab, person("Ann#tab-1")]);
+  await wait(6000);
+
+  await show([newTab]);
+  await wait(1300);
+  expect(announced()).toBe("Ann left");
 });
 
 it("says that somebody left while a namesake joined", async () => {

@@ -156,7 +156,18 @@ describe("participantReducer: somebody who came back in another tab", () => {
     expect([...participantReducer(late, { type: "REPLACE_PARTICIPANT", userId: "b#1", replacedBy: "b#2" }).keys()])
       .toEqual(["a#1", "c#1", "b#2"]);
     expect(participantReducer(late, { type: "REPLACE_PARTICIPANT", userId: "b#1", replacedBy: "b#2" }).get("b#2")?.replaces)
-      .toBe("b#1");
+      .toEqual(["b#1"]);
+  });
+
+  it("keeps every old seat that one return replaced", () => {
+    const seated = ["a#1", "a#2", "a#3"].reduce(
+      (state, userId) => participantReducer(state, { type: "ADD_PARTICIPANT", userId }),
+      empty(),
+    );
+    const replace = (state: Map<string, Participant>, userId: string, replacedBy: string) =>
+      participantReducer(state, { type: "REPLACE_PARTICIPANT", userId, replacedBy });
+    expect(replace(replace(seated, "a#1", "a#3"), "a#2", "a#3").get("a#3")?.replaces).toEqual(["a#1", "a#2"]);
+    expect(replace(replace(seated, "a#1", "a#2"), "a#2", "a#3").get("a#3")?.replaces).toEqual(["a#1", "a#2"]);
   });
 });
 
