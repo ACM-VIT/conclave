@@ -719,15 +719,18 @@ export function getOrCreateSessionId(): string {
         return override;
       }
     }
-    const existing = window.sessionStorage.getItem(SESSION_ID_STORAGE_KEY);
-    if (existing) return existing;
-
-    const next = generateSessionId();
-    window.sessionStorage.setItem(SESSION_ID_STORAGE_KEY, next);
-    return next;
+    return window.sessionStorage.getItem(SESSION_ID_STORAGE_KEY) || startNewSession();
   } catch {
     return generateSessionId();
   }
+}
+
+export function startNewSession(): string {
+  const sessionId = generateSessionId();
+  try {
+    window.sessionStorage.setItem(SESSION_ID_STORAGE_KEY, sessionId);
+  } catch {}
+  return sessionId;
 }
 
 export function formatDisplayName(raw: string): string {

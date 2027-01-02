@@ -9,7 +9,7 @@ import type { ReconnectRequest } from "../lib/reconnect-request-policy";
 import type {
   AudioAnalyserEntry,
   Consumer,
-  JoinMode,
+  JoinOptions,
   Producer,
   ProducerInfo,
   ProducerMapEntry,
@@ -138,13 +138,7 @@ export function useMeetRefs() {
   );
   const lastActiveSpeakerRef = useRef<{ id: string; ts: number } | null>(null);
   const shouldAutoJoinRef = useRef(false);
-  const joinOptionsRef = useRef<{
-    displayName?: string;
-    isRecorder?: boolean;
-    joinMode: JoinMode;
-    webinarInviteCode?: string;
-    meetingInviteCode?: string;
-  }>({
+  const joinOptionsRef = useRef<JoinOptions>({
     displayName: undefined,
     joinMode: "meeting",
   });

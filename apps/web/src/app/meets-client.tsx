@@ -180,7 +180,9 @@ import {
   clearMediaDeviceError,
   isSystemUserId,
   sanitizeInstitutionDisplayName,
+  startNewSession,
 } from "./lib/utils";
+import { DEFAULT_MEET_VOLUME } from "./lib/meet-volume";
 import type { VideoEffectsBridgeState } from "./components/VideoEffectsBridge";
 import { logCallError } from "./lib/call-error-capture";
 import { deriveInCallAlerts } from "./lib/in-call-alerts";
@@ -496,6 +498,7 @@ export default function MeetsClient({
   const [currentIsAdmin, setCurrentIsAdmin] = useState(isAdmin);
   const [setupNotice, setSetupNotice] = useState<SetupNotice | null>(null);
   const [entryAction, setEntryAction] = useState<EntryAction | null>(null);
+  const [isSecondDevice, setIsSecondDevice] = useState(false);
   const [inviteCodePrompt, setInviteCodePrompt] = useState<{ wasWrong: boolean } | null>(null);
   const [callOutcome, setCallOutcome] = useState<CallOutcome | null>(null);
   const [hasLeft, setHasLeft] = useState(false);
@@ -3267,9 +3270,16 @@ export default function MeetsClient({
       setMeetError(null);
       setSetupNotice(null);
       setEntryAction(action);
+      const joinsBeside = action === "beside";
+      if (joinsBeside) {
+        refs.sessionIdRef.current = startNewSession();
+        earlyConnections.drop();
+      }
+      setIsSecondDevice(joinsBeside);
+      setMeetVolume(joinsBeside ? 0 : DEFAULT_MEET_VOLUME);
       setConnectionState((state) => (state === "error" ? "connecting" : state));
     },
-    [setConnectionState, setMeetError],
+    [earlyConnections, refs.sessionIdRef, setConnectionState, setMeetError, setMeetVolume],
   );
 
   const handleEntryDismiss = useCallback(() => {
@@ -3305,6 +3315,8 @@ export default function MeetsClient({
       },
       hasLeft,
       onStart: handleEntryStart,
+      isSecondDevice,
+      onSecondDeviceNoticeDismiss: () => setIsSecondDevice(false),
       onCancel: handleEntryCancel,
       onDismiss: handleEntryDismiss,
       onInviteCode: answerInviteCodePrompt,
@@ -3318,6 +3330,7 @@ export default function MeetsClient({
       hasLeft,
       isCameraOff,
       isMuted,
+      isSecondDevice,
       localStream,
       setEntryAudioOnly,
       shouldRunVideoEffects,
