@@ -51,8 +51,6 @@ class CallForegroundService : Service() {
         const val ACTION_SHARE_STOP = "conclave.app.action.CALL_SHARE_STOP"
         const val EXTRA_USER_INITIATED = "conclave.call.userInitiated"
 
-        private const val ANY_START = -1
-
         @Volatile
         var isFixtureOnly: Boolean = false
             private set
@@ -115,22 +113,20 @@ class CallForegroundService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_STOP -> stopCallService(startId)
+            ACTION_STOP -> stopCallService()
             ACTION_SHARE_START -> hostProjection()
             ACTION_SHARE_STOP -> releaseProjection(intent.getBooleanExtra(EXTRA_USER_INITIATED, false))
             ACTION_UPDATE, ACTION_START -> {
                 val next = CallNotificationBridge.newest(CallNotificationModel.fromIntent(intent)) ?: model ?: lastModel
                 show(next, intent.getBooleanExtra(EXTRA_FIXTURE, false), forced = intent.action == ACTION_START)
-                if (!isRunning) {
-                    releaseCallWakeLock()
-                    stopSelf()
-                }
+                if (!isRunning) releaseCallWakeLock()
             }
             else -> if (!isRunning) {
-                stopCallService(startId)
+                stopCallService()
                 getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID)
             }
         }
+        if (!isRunning) stopSelf(startId)
         return START_NOT_STICKY
     }
 
@@ -156,6 +152,7 @@ class CallForegroundService : Service() {
             CallActionDispatcher.handleCurrentNow(SystemCallCommandKind.leave, SystemCallSource.system)
         } finally {
             stopCallService()
+            stopSelf()
         }
         super.onTaskRemoved(rootIntent)
     }
@@ -169,7 +166,7 @@ class CallForegroundService : Service() {
         super.onDestroy()
     }
 
-    private fun stopCallService(startId: Int = ANY_START) {
+    private fun stopCallService() {
         endProjectionHosting()
         releaseCallWakeLock()
         ongoing.end { it.service === this }
@@ -182,7 +179,6 @@ class CallForegroundService : Service() {
         lastModel = null
         CallActionDispatcher.reportSurface(CallSurfaceStatus.inactive)
         CallActionDispatcher.reportForegroundServiceTypes(microphone = false, camera = false)
-        stopSelf(startId)
     }
 
     private fun ensureCallWakeLock() {
@@ -211,7 +207,6 @@ class CallForegroundService : Service() {
 
     private fun hostProjection() {
         if (!isRunning || fixtureOnly) {
-            if (!isRunning) stopSelf()
             ScreenCaptureManager.onCallHostRefused()
             return
         }
@@ -229,10 +224,7 @@ class CallForegroundService : Service() {
     }
 
     private fun releaseProjection(userInitiated: Boolean) {
-        if (!isRunning) {
-            stopSelf()
-            return
-        }
+        if (!isRunning) return
         try {
             startOrUpdateForeground(forced = false, userInitiated = userInitiated)
         } catch (t: Throwable) {
