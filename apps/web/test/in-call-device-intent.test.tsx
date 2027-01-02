@@ -292,6 +292,21 @@ describe("a call that shows before its media is ready", () => {
     expect(rig.rig().state.isScreenSharing).toBe(true);
   });
 
+  it.each([
+    ["cannot share", undefined, "This browser can’t share your screen"],
+    [
+      "fails to share",
+      async () => Promise.reject(new DOMException("Invalid capture source", "AbortError")),
+      "Couldn’t share your screen. Try again.",
+    ],
+  ])("says so in plain words when the browser %s", async (_case, getDisplayMedia, words) => {
+    const rig = await enter("sendPath");
+    await releaseAll(rig);
+    Object.assign(navigator.mediaDevices, { getDisplayMedia });
+    await act(async () => rig.rig().media.toggleScreenShare());
+    expect(rig.rig().state.meetError).toMatchObject({ code: "UNKNOWN", message: words });
+  });
+
   it("says the microphone sends only while the path to the server is open", async () => {
     const rig = await enter("sendPath");
     await until("both publishes", () => openProducers().length === 2);

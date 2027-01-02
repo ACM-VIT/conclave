@@ -61,6 +61,7 @@ import { ENDED_MESSAGE, type SetupNotice } from "../lib/setup-notice";
 import {
   CARD_FIELD,
   CARD_GHOST,
+  CARD_JOIN_BAR,
   CARD_JOIN_INLINE,
   CARD_PREVIEW,
   CARD_PRIMARY,
@@ -76,6 +77,7 @@ import { useMediaPermissionState } from "../hooks/useMediaPermissionState";
 import {
   blockedDevicesNowGranted,
   isCaptureBlocked,
+  isCaptureRefused,
   type BlockedDevice,
 } from "../lib/blocked-media";
 import { useMirrorMyVideo } from "../hooks/useMirrorMyVideo";
@@ -472,8 +474,10 @@ function JoinScreen({
   const blockedDevices = blockedRequests.map(({ device }) => device);
   const [isRetryingBlocked, setIsRetryingBlocked] = useState(false);
   const blockedRetryRef = useRef<AbortController | null>(null);
+  const refusedKindsRef = useRef(new Set<PrejoinMediaKind>());
   const markDeviceAvailable = (kind: PrejoinMediaKind) => {
     const device = BLOCKED_DEVICE_OF[kind];
+    refusedKindsRef.current.delete(kind);
     setBlockedRequests((current) =>
       current.some((request) => request.device === device)
         ? current.filter((request) => request.device !== device)
@@ -486,7 +490,9 @@ function JoinScreen({
     asked: BlockedRequest["asked"] = "capture",
   ) => {
     const device = BLOCKED_DEVICE_OF[kind];
-    void isCaptureBlocked(device, error).then((blocked) => {
+    const wasRefusedBefore = refusedKindsRef.current.has(kind);
+    if (isCaptureRefused(error)) refusedKindsRef.current.add(kind);
+    void isCaptureBlocked(device, error, wasRefusedBefore).then((blocked) => {
       if (!blocked || captureSlotsRef.current[kind]) return;
       if (asked === "capture" && kind === "video" && audioOnlyRef.current) return;
       const isLive = localStreamRef.current
@@ -1708,7 +1714,7 @@ function JoinScreen({
             )}
           </div>
         </div>
-        {isRoutedRoom ? entryButton : null}
+        {isRoutedRoom ? <div className={CARD_JOIN_BAR}>{entryButton}</div> : null}
       </WideCard>
       {shouldRunPreviewVideoEffects && !meetingRunsEffects ? (
         <VideoEffectsBridge
