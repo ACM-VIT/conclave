@@ -298,21 +298,88 @@ describe("a server line that breaks while sound and picture still work", () => {
   });
 });
 
-describe("somebody who knocks", () => {
-  it("keeps the place in the waiting room when the laptop hung", async () => {
-    rig = await startRig({ publish: true });
-    rig.joinWaiting = true;
-    await rig.join();
-    const line = rig.socket!;
-    for (const hangMs of [6_000, 30_000, 600_000]) {
-      await letClockJump(rig, hangMs);
-      for (let second = 0; second < 10; second += 1) {
-        await rig.advance(1_000);
-        expect(rig.api.isCallCutOff).toBe(false);
-      }
-    }
-    expect(line.connected).toBe(true);
-    expect(dials(rig)).toBe(1);
+describe("a path that stays dead", () => {
+  it("is restarted again and again, but slowly, when the server refuses", async () => {
+    const call = await inCall();
+    call.provider = "down";
+    call.pauseRemoteProducers(true);
+    call.cut({ line: false });
+    await secondsUntil(call, () => call.recvTransports.length > 1, 60_000);
+    await restoreNetwork(call);
+    await secondsUntil(call, () => !call.api.isCallCutOff, 30_000);
+    await call.advance(10_000);
+
+    call.refuseIceRestart = true;
+    call.cut({ line: false });
+    await secondsUntil(call, () => call.api.isCallCutOff, 10_000);
+    const before = call.iceRestartRequests;
+    await call.advance(120_000);
+    const asked = call.iceRestartRequests - before;
+    expect(asked).toBeGreaterThanOrEqual(3);
+    expect(asked).toBeLessThanOrEqual(24);
+  });
+
+  it("does not keep the transport that replaces it from being watched while its own question is open", async () => {
+    const call = await inCall();
+    const first = call.recv!;
+    call.holdsIceRestartAnswers = true;
+    call.cut({ line: false });
+    await call.advance(40_000);
+    expect(call.iceRestartRequests).toBe(2);
+
+    call.holdsIceRestartAnswers = false;
+    await restoreNetwork(call);
+    await call.retry();
+    await secondsUntil(call, () => call.recv !== first, 20_000);
+    const second = call.recv!;
+    await call.advance(10_000);
+    call.mediaFlows = false;
+    await secondsUntil(call, () => second.restartIceCalls > 0, 60_000);
+  });
+});
+
+describe("a page whose seat went to another device", () => {
+  it("never comes back by itself, whatever it hears", async () => {
+    const call = await inCall();
+    call.cut({ line: false });
+    await secondsUntil(call, () => call.api.isCallCutOff, 10_000);
+    await act(async () => call.socket!.dispatch("seatMoved"));
+    await call.dropSocket();
+    const asked = () => [dials(call), call.joinRequests.length, call.iceRestartRequests, call.transports.length];
+    const before = asked();
+
+    await restoreNetwork(call);
+    await call.advance(5_000);
+    await tellBrowser("online");
+    await tellBrowser("visibilitychange", document);
+    await tellBrowser("focus");
+    await call.advance(5_000);
+    await letClockJump(call, 600_000);
+    await call.advance(120_000);
+
+    expect(call.endings).toEqual([{ kind: "moved", detail: null }]);
+    expect(asked()).toEqual(before);
+    expect(call.api.isCallCutOff).toBe(false);
+    expect(call.api.reconnectPhase).toBeNull();
+  });
+});
+
+describe("a rejoin that is refused for good", () => {
+  it("ends sound, picture and microphone with it", async () => {
+    const call = await inCall();
+    const open = call.transports.filter(({ closed }) => !closed);
+    call.cut({ media: false });
+    await call.dropSocket();
+    call.restoreNetwork();
+    call.dialRefusal = "Invalid token";
+    call.route = { status: 403, error: "Removed by host" };
+    await secondsUntil(call, () => call.api.reconnectPhase === "failed", 20_000);
+
+    expect(call.meetErrors.at(-1)).toMatchObject({ recoverable: false });
+    expect(open.map(({ closed }) => closed)).toEqual(open.map(() => true));
+    const asked = dials(call);
+    await call.advance(30_000);
+    expect(dials(call)).toBe(asked);
   });
 });
 
@@ -370,62 +437,43 @@ describe("a hidden tab whose timers the browser runs once a minute", () => {
   });
 });
 
-describe("a path that stays dead", () => {
-  it("is restarted again and again, but slowly, when the server refuses", async () => {
-    const call = await inCall();
-    call.provider = "down";
-    call.pauseRemoteProducers(true);
-    call.cut({ line: false });
-    await secondsUntil(call, () => call.recvTransports.length > 1, 60_000);
-    await restoreNetwork(call);
-    await secondsUntil(call, () => !call.api.isCallCutOff, 30_000);
-    await call.advance(10_000);
-
-    call.refuseIceRestart = true;
-    call.cut({ line: false });
-    await secondsUntil(call, () => call.api.isCallCutOff, 10_000);
-    const before = call.iceRestartRequests;
-    await call.advance(120_000);
-    const asked = call.iceRestartRequests - before;
-    expect(asked).toBeGreaterThanOrEqual(3);
-    expect(asked).toBeLessThanOrEqual(24);
-  });
-
-  it("does not keep the transport that replaces it from being watched while its own question is open", async () => {
-    const call = await inCall();
-    const first = call.recv!;
-    call.holdsIceRestartAnswers = true;
-    call.cut({ line: false });
-    await call.advance(40_000);
-    expect(call.iceRestartRequests).toBe(2);
-
-    call.holdsIceRestartAnswers = false;
-    await restoreNetwork(call);
-    await call.retry();
-    await secondsUntil(call, () => call.recv !== first, 20_000);
-    const second = call.recv!;
-    await call.advance(10_000);
-    call.mediaFlows = false;
-    await secondsUntil(call, () => second.restartIceCalls > 0, 60_000);
+describe("somebody who knocks", () => {
+  it("keeps the place in the waiting room when the laptop hung", async () => {
+    rig = await startRig({ publish: true });
+    rig.joinWaiting = true;
+    await rig.join();
+    const line = rig.socket!;
+    for (const hangMs of [6_000, 30_000, 600_000]) {
+      await letClockJump(rig, hangMs);
+      for (let second = 0; second < 10; second += 1) {
+        await rig.advance(1_000);
+        expect(rig.api.isCallCutOff).toBe(false);
+      }
+    }
+    expect(line.connected).toBe(true);
+    expect(dials(rig)).toBe(1);
   });
 });
 
-describe("a rejoin that is refused for good", () => {
-  it("ends sound, picture and microphone with it", async () => {
+describe("a call that moved to another server while the join route is slow", () => {
+  it("learns the new address although the saved one keeps refusing", async () => {
     const call = await inCall();
-    const open = call.transports.filter(({ closed }) => !closed);
-    call.cut({ media: false });
+    call.answerDelayMs = 7_000;
+    call.deadServers.add(call.sfuUrl);
+    call.sfuUrl = "http://spare.rig.test";
     await call.dropSocket();
-    call.restoreNetwork();
-    call.dialRefusal = "Invalid token";
-    call.route = { status: 403, error: "Removed by host" };
-    await secondsUntil(call, () => call.api.reconnectPhase === "failed", 20_000);
+    expect(await secondsUntil(call, () => Boolean(call.socket?.connected), 60_000)).toBeLessThanOrEqual(15);
+    expect(call.joinRequests.length).toBeLessThanOrEqual(3);
+  });
+});
 
-    expect(call.meetErrors.at(-1)).toMatchObject({ recoverable: false });
-    expect(open.map(({ closed }) => closed)).toEqual(open.map(() => true));
-    const asked = dials(call);
-    await call.advance(30_000);
-    expect(dials(call)).toBe(asked);
+describe("a large call in which the one person who talks is far down the list", () => {
+  it("notices that their sound does not arrive", async () => {
+    const call = await inCall({ publish: true, remoteProducers: 24 });
+    call.silenceRemotes(23);
+    call.mediaFlows = false;
+    const transport = call.recv!;
+    await secondsUntil(call, () => transport.restartIceCalls > 0, 60_000);
   });
 });
 
@@ -458,28 +506,6 @@ describe("who presents after a rejoin", () => {
     expect(call.presentedShareId).toBeNull();
     await rejoin(call);
     expect(call.presentedShareId).toBeNull();
-  });
-});
-
-describe("a call that moved to another server while the join route is slow", () => {
-  it("learns the new address although the saved one keeps refusing", async () => {
-    const call = await inCall();
-    call.answerDelayMs = 7_000;
-    call.deadServers.add(call.sfuUrl);
-    call.sfuUrl = "http://spare.rig.test";
-    await call.dropSocket();
-    expect(await secondsUntil(call, () => Boolean(call.socket?.connected), 60_000)).toBeLessThanOrEqual(15);
-    expect(call.joinRequests.length).toBeLessThanOrEqual(3);
-  });
-});
-
-describe("a large call in which the one person who talks is far down the list", () => {
-  it("notices that their sound does not arrive", async () => {
-    const call = await inCall({ publish: true, remoteProducers: 24 });
-    call.silenceRemotes(23);
-    call.mediaFlows = false;
-    const transport = call.recv!;
-    await secondsUntil(call, () => transport.restartIceCalls > 0, 60_000);
   });
 });
 
