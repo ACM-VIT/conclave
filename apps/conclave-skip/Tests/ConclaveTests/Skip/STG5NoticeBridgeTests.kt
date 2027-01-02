@@ -203,11 +203,11 @@ class STG5NoticeBridgeTests {
 
     @Test fun liveNotesCatchUpCaptionTailAndStartGateMatchSwift() {
         assertEquals(LiveNotesState.needsAttention, LiveNotesPolicy.stageState(phase = LiveNotesPhase.live, link = TranscriptLink.failed,
-            issue = TranscriptIssue.none))
+            issue = TranscriptIssue.none, isInUse = true))
         assertEquals(LiveNotesState.live, LiveNotesPolicy.stageState(phase = LiveNotesPhase.stopping, link = TranscriptLink.connected,
-            issue = TranscriptIssue.none))
+            issue = TranscriptIssue.none, isInUse = true))
         assertEquals(LiveNotesState.off, LiveNotesPolicy.stageState(phase = LiveNotesPhase.ended, link = TranscriptLink.connected,
-            issue = TranscriptIssue.none))
+            issue = TranscriptIssue.none, isInUse = false))
         assertEquals(LiveNotesPhase.unavailable, TranscriptPhasePolicy.phase(sessionStatus = "live", hasSnapshot = true,
             failedAttempts = 8, sawSession = true))
         val start = 1_700_000_000_000.0
