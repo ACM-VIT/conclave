@@ -8228,7 +8228,7 @@ final class MeetingViewModel {
             isAudioOnlyMode: state.isAudioOnlyMode,
             isScreenSharing: state.isScreenSharing,
             isHandRaised: state.isHandRaised,
-            hasActiveRemoteScreenShare: state.hasActiveRemoteScreenShare,
+            presenter: otherPresenter(),
             isScreenShareDisabledByHost: !state.isAdmin && !state.isParticipantScreenShareAllowed,
             isScreenShareSupported: screenShareSupported(),
             unreadChatCount: state.unreadChatCount,
@@ -8574,14 +8574,9 @@ final class MeetingViewModel {
     }
 
     func makeCallControlsInputs() -> CallControlsInputs {
-        let presenterId = state.activeScreenShareUserId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let presenterName = presenterId.isEmpty || state.isLocalIdentityUserId(presenterId) ? "" : state.displayName(for: presenterId)
-
         let lockRow = people.host.snapshot.policy(HostPolicyID.lockMeeting)
         return CallControlsInputs.fromShell(
             shell,
-            presenterName: presenterName,
-
             isMicDisabledByHost: !state.isAdmin && !state.isParticipantUnmuteAllowed,
             isCameraDisabledByHost: !state.isAdmin && !state.isParticipantVideoAllowed,
 
@@ -9900,6 +9895,8 @@ final class MeetingViewModel {
             toggleScreenShare()
         case .startScreenShareFromSystemPicker:
             toggleScreenShare(presentation: ScreenSharePresentation.systemPicker)
+        case .presentInstead:
+            toggleScreenShare(takeOverFrom: presenterOnServer())
         case .toggleHand:
             toggleHandRaise { [weak self] result in
                 guard let self, let ticket else { return }
@@ -11303,18 +11300,26 @@ final class MeetingViewModel {
         }
     }
 
-    func toggleScreenShare(presentation: ScreenSharePresentation = ScreenSharePresentation.programmatic) {
+    private func otherPresenter() -> PresenterName? {
+        guard !state.isScreenSharing, let userId = state.presentationScreenShareUserId else { return nil }
+        return PresenterName(userId: userId, displayName: state.displayName(for: userId))
+    }
+
+    private func presenterOnServer() -> String? {
+        guard let userId = state.presentationScreenShareUserId else { return nil }
+        let screen = producerInfosById.values.first { producer in
+            producer.kind == "video" && producer.type == ProducerType.screen.rawValue
+                && participantIdsMatch(producer.producerUserId, userId)
+        }
+        return screen?.producerUserId ?? userId
+    }
+
+    func toggleScreenShare(presentation: ScreenSharePresentation = ScreenSharePresentation.programmatic, takeOverFrom: String? = nil) {
         if presentation == ScreenSharePresentation.systemPicker && state.isScreenSharing { return }
         guard state.connectionState == .joined,
               !state.mediaPublishingDisabled,
               (!state.isAudioOnlyMode || state.isScreenSharing),
               !isScreenShareToggleInFlight else { return }
-        if !state.isScreenSharing,
-           let activeScreenShareUserId = state.activeScreenShareUserId,
-           !state.isLocalIdentityUserId(activeScreenShareUserId) {
-            state.errorMessage = "Someone else is already sharing their screen."
-            return
-        }
         let actionRoomId = state.roomId
         let actionJoinAttemptId = activeJoinAttemptId
         let actionVideoPolicyRevision = videoPublishingPolicyRevision
@@ -11378,7 +11383,7 @@ final class MeetingViewModel {
                         await ScreenCaptureManager.shared.stopCapture()
                         throw ScreenCaptureError.cancelled
                     }
-                    try await webRTCClient.startScreenSharing()
+                    try await webRTCClient.startScreenSharing(takeOverFrom: takeOverFrom)
                     let isCurrentCallAfterStart = isCurrentJoinedCall(roomId: actionRoomId, joinAttemptId: actionJoinAttemptId)
                     guard isCurrentCallAfterStart,
                           actionVideoPolicyRevision == videoPublishingPolicyRevision,
@@ -11409,7 +11414,7 @@ final class MeetingViewModel {
                     await webRTCClient.closeLocalScreenProducer()
                     state.isScreenSharing = false
                     clearLocalActiveScreenShareIfNeeded()
-                    reportScreenShareFailure(failure)
+                    reportScreenShareError(error, failure: failure)
                 }
                 debugLog(isCaptureCancelled ? "[Meeting] Screen sharing cancelled" : "[Meeting] Screen sharing error: \(error)")
             }
@@ -11441,7 +11446,8 @@ final class MeetingViewModel {
                 toggleToken: toggleToken,
                 roomId: actionRoomId,
                 joinAttemptId: actionJoinAttemptId,
-                videoPolicyRevision: actionVideoPolicyRevision
+                videoPolicyRevision: actionVideoPolicyRevision,
+                takeOverFrom: takeOverFrom
             )
             await releaseScreenShareHold(hold, consent: consent, toggleToken: toggleToken)
             finishScreenShareToggle(toggleToken)
@@ -11459,7 +11465,8 @@ final class MeetingViewModel {
         toggleToken: UUID,
         roomId actionRoomId: String,
         joinAttemptId actionJoinAttemptId: UUID?,
-        videoPolicyRevision actionVideoPolicyRevision: Int
+        videoPolicyRevision actionVideoPolicyRevision: Int,
+        takeOverFrom: String?
     ) async {
         guard screenShareToggleToken == toggleToken,
               isCurrentJoinedCall(roomId: actionRoomId, joinAttemptId: actionJoinAttemptId) else { return }
@@ -11500,14 +11507,14 @@ final class MeetingViewModel {
         guard consent.isConsentActive(grant) else { return }
         publishScreenShare(ScreenSharePhasePolicy.starting(screenShare))
         do {
-            try await webRTCClient.startScreenSharing(consentGrant: grant)
+            try await webRTCClient.startScreenSharing(consentGrant: grant, takeOverFrom: takeOverFrom)
         } catch {
             if screenShareToggleToken == toggleToken,
                isCurrentJoinedCall(roomId: actionRoomId, joinAttemptId: actionJoinAttemptId) {
                 consent.onProjectionRevoked = nil
                 state.isScreenSharing = false
                 clearLocalActiveScreenShareIfNeeded()
-                reportScreenShareFailure(ScreenShareFailure.producerFailed)
+                reportScreenShareError(error, failure: ScreenShareFailure.producerFailed)
             }
             debugLog("[Meeting] Screen sharing error: \(error)")
             return
@@ -11555,6 +11562,15 @@ final class MeetingViewModel {
         guard next != screenShare else { return }
         screenShare = next
         debugLog("[Meeting] Screen share \(next.phase.rawValue) failure \(next.failure.rawValue) stop \(next.stopSource.rawValue)")
+    }
+
+    private func reportScreenShareError(_ error: Error, failure: ScreenShareFailure) {
+        guard let taken = error as? ScreenShareTakenError else {
+            reportScreenShareFailure(failure)
+            return
+        }
+        reportScreenShareFailure(ScreenShareFailure.cancelled)
+        stage.post(StageEvent.make(kind: StageEventKind.presenterReplaced, userId: taken.presenter.userId, name: taken.presenter.displayName))
     }
 
     private func reportScreenShareFailure(_ failure: ScreenShareFailure) {

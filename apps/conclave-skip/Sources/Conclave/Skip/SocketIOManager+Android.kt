@@ -564,6 +564,12 @@ internal class SocketIOManager {
         return JSONDecoder().decode(RestartIceResponse::class, from = data)
     }
 
+    private fun produceRefusal(data: Data): ProduceRefusal? = try {
+        JSONDecoder().decode(ProduceRefusal::class, from = data)
+    } catch (_: Throwable) {
+        null
+    }
+
     internal suspend fun produceRaw(
         transportId: String,
         kind: String,
@@ -571,6 +577,7 @@ internal class SocketIOManager {
         type: ProducerType,
         paused: Boolean,
         webcamReceiverCapacityTransition: WebcamReceiverCapacityTransition? = null,
+        takeOverFrom: String? = null,
         reservedProducerId: String? = null,
     ): String {
         val request = JSONObject()
@@ -589,8 +596,13 @@ internal class SocketIOManager {
                     .put("nonce", transition.nonce),
             )
         }
+        takeOverFrom?.let { appData.put("takeOverFrom", it) }
         request.put("appData", appData)
-        val data = emit(SocketEvent.produce, request)
+        val data = emitAllowingServerError(SocketEvent.produce, request)
+        produceRefusal(data)?.let { refusal ->
+            refusal.presenter?.let { throw ScreenShareTakenError(presenter = it) }
+            throw ErrorException(refusal.error)
+        }
         val response = JSONDecoder().decode(ProduceResponse::class, from = data)
         return response.producerId
     }

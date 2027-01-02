@@ -73,7 +73,7 @@ enum ControlBarPolicy {
 
     static func explains(_ reason: ControlBlockedReason) -> Bool {
         switch reason {
-        case .reconnecting, .offline, .remoteShareActive, .audioOnly, .disabledByHost:
+        case .reconnecting, .offline, .audioOnly, .disabledByHost:
             return true
         default:
             return false
@@ -89,7 +89,7 @@ enum ControlBarPolicy {
         if !explanation.actionId.isEmpty {
             actions.append(NoticeAction.make(explanation.actionId))
         }
-        return MeetingNotice.make(kind: NoticeKind.blockedExplanation, userId: explanation.kind.rawValue, name: explanation.reasonName,
+        return MeetingNotice.make(kind: NoticeKind.blockedExplanation, userId: explanation.kind.rawValue,
                                   actions: actions, detail: explanation.reason.rawValue)
     }
 
@@ -97,7 +97,7 @@ enum ControlBarPolicy {
         guard notice.kind == NoticeKind.blockedExplanation, let kind = CallControlKind(rawValue: notice.userId) else { return nil }
         let reason = ControlBlockedReason(rawValue: notice.detail) ?? ControlBlockedReason.none
         let actionId = notice.actions.first?.id ?? ""
-        return ControlExplanation(id: 0, kind: kind, reason: reason, reasonName: notice.name, actionId: actionId)
+        return ControlExplanation(id: 0, kind: kind, reason: reason, actionId: actionId)
     }
 
     static func control(_ kind: CallControlKind, inputs: CallControlsInputs, composition: ControlBarComposition,
@@ -117,14 +117,13 @@ enum ControlBarPolicy {
 
             let shortcut = kind == CallControlKind.microphone ? MediaShortcutPolicy.microphoneHasShortcut(inputs: inputs)
                                                               : MediaShortcutPolicy.cameraHasShortcut(inputs: inputs)
-            return model(kind, isOn: row.isOn, blocked: blocked, pending: row.isPending, reason: reason, name: "",
+            return model(kind, isOn: row.isOn, blocked: blocked, pending: row.isPending, reason: reason,
                          appliesAfterReconnect: row.hint == MeetingControlHint.appliesAfterReconnect, badge: CallControlBadge.none,
                          shortcut: shortcut)
         case .screenShare:
             guard let row = inputs.row(MeetingControlID.screenShare), row.isVisible else { return nil }
-            let reason = ControlBarPolicy.controlReason(row.blockedReason)
-            let name = reason == ControlBlockedReason.remoteShareActive ? inputs.presenterName : ""
-            return model(kind, isOn: row.isOn, blocked: !row.isEnabled, pending: row.isPending, reason: reason, name: name,
+            return model(kind, isOn: row.isOn, blocked: !row.isEnabled, pending: row.isPending,
+                         reason: ControlBarPolicy.controlReason(row.blockedReason),
                          appliesAfterReconnect: false, badge: CallControlBadge.none)
         case .hand:
             guard let row = inputs.row(MeetingControlID.hand) else { return nil }
@@ -132,12 +131,12 @@ enum ControlBarPolicy {
 
                 guard inputs.attendeeCanRaiseHand else { return nil }
                 return model(kind, isOn: row.isOn, blocked: leaving, pending: row.isPending,
-                             reason: leaving ? ControlBlockedReason.leaving : ControlBlockedReason.none, name: "",
+                             reason: leaving ? ControlBlockedReason.leaving : ControlBlockedReason.none,
                              appliesAfterReconnect: false, badge: CallControlBadge.none)
             }
             guard row.isVisible else { return nil }
             return model(kind, isOn: row.isOn, blocked: !row.isEnabled, pending: row.isPending,
-                         reason: ControlBarPolicy.controlReason(row.blockedReason), name: "", appliesAfterReconnect: false,
+                         reason: ControlBarPolicy.controlReason(row.blockedReason), appliesAfterReconnect: false,
                          badge: CallControlBadge.none)
         case .chat, .participants:
             guard let id = meetingControlID(kind), let row = inputs.row(id), row.isVisible else { return nil }
@@ -147,26 +146,26 @@ enum ControlBarPolicy {
             if engaged { count = 0 }
             let meaning = kind == CallControlKind.chat ? CallControlBadgeMeaning.unread : CallControlBadgeMeaning.waiting
             return model(kind, isOn: engaged, blocked: !row.isEnabled, pending: false,
-                         reason: ControlBarPolicy.controlReason(row.blockedReason), name: "", appliesAfterReconnect: false,
+                         reason: ControlBarPolicy.controlReason(row.blockedReason), appliesAfterReconnect: false,
                          badge: CallControlBadge.make(count, meaning: meaning))
         case .qa:
             guard inputs.isWebinarAttendee, inputs.isWebinarQaEnabled else { return nil }
             let engaged = isCurrent(kind, inputs: inputs)
             return model(kind, isOn: engaged, blocked: leaving, pending: false,
-                         reason: leaving ? ControlBlockedReason.leaving : ControlBlockedReason.none, name: "",
+                         reason: leaving ? ControlBlockedReason.leaving : ControlBlockedReason.none,
                          appliesAfterReconnect: false,
                          badge: CallControlBadge.make(engaged ? 0 : inputs.webinarQaUnseen, meaning: CallControlBadgeMeaning.new))
         case .more:
             if inputs.isWebinarAttendee { return nil }
             return model(kind, isOn: false, blocked: leaving, pending: false,
-                         reason: leaving ? ControlBlockedReason.leaving : ControlBlockedReason.none, name: "",
+                         reason: leaving ? ControlBlockedReason.leaving : ControlBlockedReason.none,
                          appliesAfterReconnect: false, badge: moreBadge)
         case .leave:
             guard let row = inputs.row(MeetingControlID.leave) else { return nil }
 
             let hostMenu = inputs.row(MeetingControlID.endForEveryone)?.isVisible ?? false
             return CallControlModel(id: kind.rawValue, kind: kind, isOn: false, visual: CallControlVisual.on, isBlocked: !row.isEnabled,
-                                    isPending: row.isPending, reason: ControlBarPolicy.controlReason(row.blockedReason), reasonName: "",
+                                    isPending: row.isPending, reason: ControlBarPolicy.controlReason(row.blockedReason),
                                     appliesAfterReconnect: false, badgeCount: 0, badgeMeaning: CallControlBadgeMeaning.none,
                                     hasShortcut: hostMenu)
         }
@@ -213,10 +212,10 @@ enum ControlBarPolicy {
     }
 
     private static func model(_ kind: CallControlKind, isOn: Bool, blocked: Bool, pending: Bool, reason: ControlBlockedReason,
-                              name: String, appliesAfterReconnect: Bool, badge: CallControlBadge,
+                              appliesAfterReconnect: Bool, badge: CallControlBadge,
                               shortcut: Bool = false) -> CallControlModel {
         CallControlModel(id: kind.rawValue, kind: kind, isOn: isOn, visual: visual(kind: kind, isOn: isOn), isBlocked: blocked,
-                         isPending: pending, reason: reason, reasonName: name, appliesAfterReconnect: appliesAfterReconnect,
+                         isPending: pending, reason: reason, appliesAfterReconnect: appliesAfterReconnect,
                          badgeCount: badge.count, badgeMeaning: badge.meaning, hasShortcut: shortcut)
     }
 
@@ -280,8 +279,8 @@ enum ScreenSharePickerMode: String, CaseIterable, Equatable {
 
 enum ScreenSharePickerPolicy {
     static func mode(model: CallControlModel, composition: ControlBarComposition, windowWidth: ControlsWindowClass,
-                     isPhone: Bool, isAttendee: Bool, isPickerAvailable: Bool) -> ScreenSharePickerMode {
-        if !isPickerAvailable || isPhone || isAttendee { return ScreenSharePickerMode.none }
+                     isPhone: Bool, isAttendee: Bool, hasOtherPresenter: Bool, isPickerAvailable: Bool) -> ScreenSharePickerMode {
+        if !isPickerAvailable || isPhone || isAttendee || hasOtherPresenter { return ScreenSharePickerMode.none }
         if composition != ControlBarComposition.wide || windowWidth != ControlsWindowClass.regular { return ScreenSharePickerMode.none }
         if model.kind != CallControlKind.screenShare || model.isOn || model.isBlocked { return ScreenSharePickerMode.none }
         if model.reason != ControlBlockedReason.none { return ScreenSharePickerMode.none }

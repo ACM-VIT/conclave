@@ -288,5 +288,39 @@ struct ScreenShareConsentRequestTests {
         #expect(share.settledOff())
         await share.finish()
     }
+
+    private func presenting(_ share: ConsentShareCall, _ presenter: PresenterName) {
+        share.call.media.testScreenTakenBy = presenter
+        share.viewModel.state.participants[presenter.userId] = Participant(id: presenter.userId, isScreenSharing: true)
+        share.viewModel.state.activeScreenShareUserId = presenter.userId
+    }
+
+    @Test
+    func presentingInsteadNamesThePresenterItTakesOverFrom() async {
+        let share = ConsentShareCall()
+        #expect(await share.call.join(muted: true))
+        presenting(share, PresenterName(userId: "avery@example.com#web", displayName: "Avery"))
+
+        share.viewModel.shell.onCommand?(.presentInstead, nil)
+        #expect(await share.ended(1))
+        #expect(share.call.media.testTookScreenFrom == "avery@example.com#web")
+        #expect(share.viewModel.state.isScreenSharing && share.phase == ScreenSharePhase.live)
+        await share.finish()
+    }
+
+    @Test
+    func aShareSomebodyElseWonSaysWhoPresentsAndLetsGo() async {
+        let share = ConsentShareCall()
+        #expect(await share.call.join(muted: true))
+        share.call.media.testScreenTakenBy = PresenterName(userId: "blake@example.com#web", displayName: "Blake")
+
+        share.viewModel.toggleScreenShare()
+        #expect(await share.ended(1))
+        #expect(share.holdsNothing() && share.settledOff())
+        #expect(share.viewModel.state.errorMessage == nil)
+        #expect(share.viewModel.stage.notices.toast?.kind == NoticeKind.presenterReplaced)
+        #expect(share.viewModel.stage.notices.toast?.name == "Blake")
+        await share.finish()
+    }
 }
 #endif

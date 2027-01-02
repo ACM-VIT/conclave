@@ -278,15 +278,16 @@ struct SYS10ScreenShareTests {
                                    isBlocked: Bool = false,
                                    reason: ControlBlockedReason = ControlBlockedReason.none) -> CallControlModel {
         CallControlModel(id: kind.rawValue, kind: kind, isOn: isOn, visual: ControlBarPolicy.visual(kind: kind, isOn: isOn),
-                         isBlocked: isBlocked, isPending: isPending, reason: reason, reasonName: "", appliesAfterReconnect: false,
+                         isBlocked: isBlocked, isPending: isPending, reason: reason, appliesAfterReconnect: false,
                          badgeCount: 0, badgeMeaning: .none, hasShortcut: false)
     }
 
     private static func pickerMode(_ model: CallControlModel, composition: ControlBarComposition = ControlBarComposition.wide,
                                    width: ControlsWindowClass = ControlsWindowClass.regular, isPhone: Bool = false,
-                                   isAttendee: Bool = false, isPickerAvailable: Bool = true) -> ScreenSharePickerMode {
+                                   isAttendee: Bool = false, hasOtherPresenter: Bool = false,
+                                   isPickerAvailable: Bool = true) -> ScreenSharePickerMode {
         ScreenSharePickerPolicy.mode(model: model, composition: composition, windowWidth: width, isPhone: isPhone,
-                                     isAttendee: isAttendee, isPickerAvailable: isPickerAvailable)
+                                     isAttendee: isAttendee, hasOtherPresenter: hasOtherPresenter, isPickerAvailable: isPickerAvailable)
     }
 
     @Test func thePickerOnlyHostsOnARegularWidthIPadBar() {
@@ -298,7 +299,8 @@ struct SYS10ScreenShareTests {
         #expect(Self.pickerMode(idle, composition: .attendee) == ScreenSharePickerMode.none)
         #expect(Self.pickerMode(idle, isAttendee: true) == ScreenSharePickerMode.none)
         #expect(Self.pickerMode(idle, isPickerAvailable: false) == ScreenSharePickerMode.none)
-        let blockedReasons: [ControlBlockedReason] = [.remoteShareActive, .audioOnly, .offline, .reconnecting, .leaving, .unsupported]
+        #expect(Self.pickerMode(idle, hasOtherPresenter: true) == ScreenSharePickerMode.none)
+        let blockedReasons: [ControlBlockedReason] = [.audioOnly, .offline, .reconnecting, .leaving, .unsupported]
         for reason in blockedReasons {
             #expect(Self.pickerMode(Self.shareModel(isBlocked: true, reason: reason)) == ScreenSharePickerMode.none, "\(reason)")
             #expect(Self.pickerMode(Self.shareModel(reason: reason)) == ScreenSharePickerMode.none, "unblocked \(reason)")
@@ -325,11 +327,12 @@ struct SYS10ScreenShareTests {
             shell.onCommand = { [weak self] command, _ in self?.commands.append(command) }
         }
 
-        func push(sharing: Bool = false, inFlight: Bool = false, remote: Bool = false, supported: Bool = true) {
+        func push(sharing: Bool = false, inFlight: Bool = false, presenter: PresenterName? = nil, supported: Bool = true,
+                  allowed: Bool = true) {
             shell.apply(MeetingShellInputs.make(
                 identity: MeetingSessionIdentity(callSession: 1, attempt: 1, attemptToken: "picker"),
                 connectionState: .joined, roomId: "abc-defg-hij", displayName: "You", isScreenSharing: sharing,
-                hasActiveRemoteScreenShare: remote, isScreenShareSupported: supported, screenShareToggleInFlight: inFlight))
+                presenter: presenter, isScreenShareDisabledByHost: !allowed, isScreenShareSupported: supported, screenShareToggleInFlight: inFlight))
             controls.apply(CallControlsInputs.fromShell(shell))
         }
 
@@ -396,13 +399,54 @@ struct SYS10ScreenShareTests {
         h.controls.setOverflow(ids: [])
         #expect(h.mode() == .interactive)
 
-        h.push(remote: true)
-        #expect(h.controls.model(.screenShare)?.reason == .remoteShareActive)
+        h.push(presenter: Self.avery)
         #expect(h.mode() == ScreenSharePickerMode.none)
         #expect(h.controls.beginSystemSharePicker() == .ignored)
+        #expect(h.controls.tap(.screenShare) == .dispatched)
+        #expect(h.shell.presentInstead == Self.avery)
         #expect(h.commands == [.startScreenShareFromSystemPicker])
-        #expect(h.controls.tap(.screenShare) == .explained)
-        #expect(h.commands == [.startScreenShareFromSystemPicker])
+    }
+
+    private static let avery = PresenterName(userId: "avery", displayName: "Avery")
+    private static let blake = PresenterName(userId: "blake", displayName: "Blake")
+
+    @MainActor @Test func sharingWhileSomebodyPresentsAsksFirst() {
+        let h = PickerHarness()
+        h.push(presenter: Self.avery)
+        #expect(h.shell.toggleScreenShare() == .dispatched)
+        #expect(h.shell.presentInstead == Self.avery && h.commands.isEmpty)
+
+        h.shell.answerPresentInstead(false)
+        #expect(h.shell.presentInstead == nil && h.commands.isEmpty)
+
+        h.shell.toggleScreenShare()
+        h.shell.answerPresentInstead(true)
+        h.shell.answerPresentInstead(true)
+        #expect(h.shell.presentInstead == nil && h.commands == [.presentInstead])
+
+        h.push(sharing: true)
+        #expect(h.shell.toggleScreenShare() == .dispatched)
+        #expect(h.shell.presentInstead == nil && h.commands == [.presentInstead, .toggleScreenShare])
+    }
+
+    @MainActor @Test func theQuestionGoesWhenItNoLongerFits() {
+        let h = PickerHarness()
+        func ask() {
+            h.push(presenter: Self.avery)
+            h.shell.toggleScreenShare()
+            #expect(h.shell.presentInstead == Self.avery)
+        }
+        ask()
+        h.push(presenter: Self.blake)
+        #expect(h.shell.presentInstead == nil)
+        ask()
+        h.push()
+        #expect(h.shell.presentInstead == nil)
+        ask()
+        h.push(presenter: Self.avery, allowed: false)
+        #expect(h.shell.presentInstead == nil)
+        h.shell.answerPresentInstead(true)
+        #expect(h.commands.isEmpty)
     }
 
     @MainActor @Test func theShellRefusesASystemPickerStartWhileSharingOrPending() {
@@ -411,7 +455,7 @@ struct SYS10ScreenShareTests {
         #expect(h.shell.startScreenShareFromSystemPicker() == .unavailable)
         h.push(sharing: true, inFlight: true)
         #expect(h.shell.startScreenShareFromSystemPicker() == .unavailable)
-        h.push(remote: true)
+        h.push(presenter: Self.avery)
         #expect(h.shell.startScreenShareFromSystemPicker() == .unavailable)
         h.push(supported: false)
         #expect(h.shell.startScreenShareFromSystemPicker() == .unavailable)

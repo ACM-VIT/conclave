@@ -628,6 +628,7 @@ final class SocketIOManager {
         type: ProducerType,
         paused: Bool,
         webcamReceiverCapacityTransition: WebcamReceiverCapacityTransition? = nil,
+        takeOverFrom: String? = nil,
         reservedProducerId: String? = nil
     ) async throws -> String {
         let request = ProduceRequest(
@@ -637,11 +638,16 @@ final class SocketIOManager {
             appData: ProducerAppData(
                 type: type.rawValue,
                 paused: paused,
-                webcamReceiverCapacityTransition: webcamReceiverCapacityTransition
+                webcamReceiverCapacityTransition: webcamReceiverCapacityTransition,
+                takeOverFrom: takeOverFrom
             ),
             producerId: reservedProducerId
         )
-        let data = try await emit(event: SocketEvent.produce, payload: request)
+        let data = try await emitAllowingServerError(event: SocketEvent.produce, payload: request)
+        if let refusal = try? JSONDecoder().decode(ProduceRefusal.self, from: data) {
+            if let presenter = refusal.presenter { throw ScreenShareTakenError(presenter: presenter) }
+            throw SocketError.serverError(refusal.error)
+        }
         let response = try JSONDecoder().decode(ProduceResponse.self, from: data)
         return response.producerId
     }

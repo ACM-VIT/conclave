@@ -322,7 +322,9 @@
     <string name="ctl_reason_permission">Access is off in Settings</string>
     <string name="ctl_toast_reconnecting">Available after the call reconnects.</string>
     <string name="ctl_toast_offline">You’re offline. This will be available when you reconnect.</string>
-    <string name="ctl_toast_presenting">%1$s is presenting. Only one person can share at a time.</string>
+    <string name="ctl_present_instead_title">Present instead?</string>
+    <string name="ctl_present_instead_message">%1$s is presenting.</string>
+    <string name="ctl_present_instead_confirm">Present</string>
     <string name="ctl_toast_audio_only">Your camera is off in audio-only mode.</string>
     <string name="ctl_toast_host_mic">The host turned off microphones for participants.</string>
     <string name="ctl_toast_host_camera">The host turned off cameras for participants.</string>

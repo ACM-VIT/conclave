@@ -148,7 +148,7 @@ private fun moreTileIcon(item: MoreItem): ImageVector = when (item.kind) {
 @Composable
 private fun moreTileLine(item: MoreItem): String? {
     if (!item.isEnabled && !item.isPending) {
-        val reason = moreShortReason(item.reason, item.reasonName)
+        val reason = moreShortReason(item.reason)
         if (reason != null) return reason
     }
     if (item.kind == MoreItemID.captions) return conclaveString(if (item.isOn) "ds_state_on" else "ds_state_off")
@@ -167,10 +167,9 @@ private fun moreTileLine(item: MoreItem): String? {
 }
 
 @Composable
-private fun moreShortReason(reason: ControlBlockedReason, name: String): String? = when (reason) {
+private fun moreShortReason(reason: ControlBlockedReason): String? = when (reason) {
     ControlBlockedReason.reconnecting -> conclaveString("ctl_reason_reconnecting_short")
     ControlBlockedReason.offline -> conclaveString("ctl_reason_offline_short")
-    ControlBlockedReason.remoteShareActive -> conclaveString("ds_is_presenting", name)
     ControlBlockedReason.audioOnly -> conclaveString("ctl_reason_audio_only_short")
     ControlBlockedReason.disabledByHost -> conclaveString("ctl_reason_host_share")
     else -> null
@@ -186,7 +185,7 @@ private fun moreLayoutTitle(raw: String): String = when (raw) {
 
 @Composable
 private fun moreHostRow(item: MoreItem): ConclaveActionHostRow {
-    val reason = if (!item.isEnabled && !item.isPending) callControlReasonText(CallControlKind.more, item.reason, item.reasonName) else null
+    val reason = if (!item.isEnabled && !item.isPending) callControlReasonText(CallControlKind.more, item.reason) else null
     return when (item.kind) {
         MoreItemID.lockMeeting -> ConclaveActionHostRow(
             id = item.id,

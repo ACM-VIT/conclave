@@ -89,6 +89,7 @@ internal fun CallControlBar(controls: CallControlsPresenter, windowWidth: Dp, wi
         }
     }
     CallControlsPermissionDialog(controls)
+    PresentInsteadDialog(controls.shell)
 }
 
 @Composable
@@ -285,6 +286,23 @@ private fun CallControlsPermissionDialog(controls: CallControlsPresenter) {
     )
 }
 
+@Composable
+private fun PresentInsteadDialog(shell: MeetingShellPresenter) {
+    val presenter = shell.presentInstead ?: return
+    ConclaveDialog(
+        model = ConclaveDialogModel(
+            kind = ConclaveDialogKind.confirmation,
+            title = conclaveString("ctl_present_instead_title"),
+            message = conclaveString("ctl_present_instead_message", presenter.displayName),
+            confirmTitle = conclaveString("ctl_present_instead_confirm"),
+            confirmRole = ConclaveDialogRole.normal,
+        ),
+        identifier = "control.presentInstead",
+        onConfirm = { shell.answerPresentInstead(true) },
+        onDismiss = { shell.answerPresentInstead(false) },
+    )
+}
+
 internal fun openAppPermissionSettings(context: Context) {
     val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -328,7 +346,7 @@ internal fun callControlStateText(control: CallControlUi): String {
         parts.add(conclaveString("ctl_reason_on_hold"))
     } else {
         parts.add(callControlState(control))
-        val reason = callControlReasonText(control.kind, control.reason, control.reasonName)
+        val reason = callControlReasonText(control.kind, control.reason)
         if (reason != null) parts.add(reason)
     }
     if (control.appliesAfterReconnect) parts.add(conclaveString("ctl_applies_after_reconnect"))
@@ -355,10 +373,9 @@ private fun callMediaState(control: CallControlUi, off: String): String = when {
 }
 
 @Composable
-internal fun callControlReasonText(kind: CallControlKind, reason: ControlBlockedReason, name: String): String? = when (reason) {
+internal fun callControlReasonText(kind: CallControlKind, reason: ControlBlockedReason): String? = when (reason) {
     ControlBlockedReason.reconnecting -> conclaveString("ctl_reason_reconnecting")
     ControlBlockedReason.offline -> conclaveString("ctl_reason_offline")
-    ControlBlockedReason.remoteShareActive -> conclaveString("ds_is_presenting", name)
     ControlBlockedReason.audioOnly -> conclaveString("ctl_reason_audio_only")
     ControlBlockedReason.disabledByHost -> conclaveString(
         when (kind) {
@@ -383,7 +400,6 @@ internal fun callControlInvokerValue(control: CallControlUi): String? = when (co
 internal fun callControlToast(explanation: ControlExplanation): String? = when (explanation.reason) {
     ControlBlockedReason.reconnecting -> conclaveString("ctl_toast_reconnecting")
     ControlBlockedReason.offline -> conclaveString("ctl_toast_offline")
-    ControlBlockedReason.remoteShareActive -> conclaveString("ctl_toast_presenting", explanation.reasonName)
     ControlBlockedReason.audioOnly -> conclaveString("ctl_toast_audio_only")
     ControlBlockedReason.disabledByHost -> conclaveString(
         when (explanation.kind) {

@@ -92,7 +92,7 @@ enum MeetingControlID: String, CaseIterable, Equatable {
 }
 
 enum MeetingBlockedReason: String, CaseIterable, Equatable {
-    case none, notJoined, reconnecting, attendee, audioOnly, remoteShareActive, unsupported, hostOnly, leaving, disabledByHost
+    case none, notJoined, reconnecting, attendee, audioOnly, unsupported, hostOnly, leaving, disabledByHost
     case offline, permissionDenied, permissionUndetermined, ending, audioInterrupted, onHold
 }
 
@@ -174,7 +174,7 @@ struct MeetingShellFeedbackState: Equatable {
 
 enum MeetingShellCommand: String, CaseIterable, Equatable {
     case toggleMicrophone, toggleCamera, toggleScreenShare, toggleHand, leave, endForEveryone, retry, dismissOutcome
-    case startScreenShareFromSystemPicker
+    case startScreenShareFromSystemPicker, presentInstead
 }
 
 struct MeetingShellInputs: Equatable {
@@ -195,7 +195,7 @@ struct MeetingShellInputs: Equatable {
     let isAudioOnlyMode: Bool
     let isScreenSharing: Bool
     let isHandRaised: Bool
-    let hasActiveRemoteScreenShare: Bool
+    let presenter: PresenterName?
     let isScreenShareDisabledByHost: Bool
     let isScreenShareSupported: Bool
     let unreadChatCount: Int
@@ -235,7 +235,7 @@ struct MeetingShellInputs: Equatable {
         isAudioOnlyMode: Bool = false,
         isScreenSharing: Bool = false,
         isHandRaised: Bool = false,
-        hasActiveRemoteScreenShare: Bool = false,
+        presenter: PresenterName? = nil,
         isScreenShareDisabledByHost: Bool = false,
         isScreenShareSupported: Bool = true,
         unreadChatCount: Int = 0,
@@ -272,7 +272,7 @@ struct MeetingShellInputs: Equatable {
             isAudioOnlyMode: isAudioOnlyMode,
             isScreenSharing: isScreenSharing,
             isHandRaised: isHandRaised,
-            hasActiveRemoteScreenShare: hasActiveRemoteScreenShare,
+            presenter: presenter,
             isScreenShareDisabledByHost: isScreenShareDisabledByHost,
             isScreenShareSupported: isScreenShareSupported,
             unreadChatCount: unreadChatCount,

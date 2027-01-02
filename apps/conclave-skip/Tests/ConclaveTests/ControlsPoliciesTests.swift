@@ -9,7 +9,7 @@ struct ControlsPoliciesTests {
     static let identity = MeetingSessionIdentity(callSession: 1, attempt: 1, attemptToken: "controls-tests")
 
     static func joined(isAdmin: Bool = false, isWebinarAttendee: Bool = false, isMuted: Bool = false, isCameraOff: Bool = false,
-                       isAudioOnlyMode: Bool = false, hasActiveRemoteScreenShare: Bool = false, isScreenShareSupported: Bool = true,
+                       isAudioOnlyMode: Bool = false, isScreenShareSupported: Bool = true,
                        unreadChatCount: Int = 0, pendingUsersCount: Int = 0, isNetworkOffline: Bool = false,
                        micToggleInFlight: Bool = false, cameraToggleInFlight: Bool = false, handToggleInFlight: Bool = false,
                        microphonePermission: MeetingMediaPermissionStatus = .granted,
@@ -18,7 +18,7 @@ struct ControlsPoliciesTests {
         MeetingShellInputs.make(identity: identity, connectionState: .joined, isNetworkOffline: isNetworkOffline,
                                 roomId: "abc-defg-hij", displayName: "You", isAdmin: isAdmin, isWebinarAttendee: isWebinarAttendee,
                                 isMuted: isMuted, isCameraOff: isCameraOff, isAudioOnlyMode: isAudioOnlyMode,
-                                hasActiveRemoteScreenShare: hasActiveRemoteScreenShare, isScreenShareSupported: isScreenShareSupported,
+                                isScreenShareSupported: isScreenShareSupported,
                                 unreadChatCount: unreadChatCount, pendingUsersCount: pendingUsersCount,
                                 micToggleInFlight: micToggleInFlight, cameraToggleInFlight: cameraToggleInFlight,
                                 handToggleInFlight: handToggleInFlight, microphonePermission: microphonePermission,
@@ -84,7 +84,7 @@ struct ControlsPoliciesTests {
     static func models(_ kinds: [CallControlKind]) -> [CallControlModel] {
         kinds.map { kind in
             CallControlModel(id: kind.rawValue, kind: kind, isOn: false, visual: .on, isBlocked: false, isPending: false,
-                             reason: .none, reasonName: "", appliesAfterReconnect: false, badgeCount: 0, badgeMeaning: .none,
+                             reason: .none, appliesAfterReconnect: false, badgeCount: 0, badgeMeaning: .none,
                              hasShortcut: false)
         }
     }
@@ -189,7 +189,7 @@ struct ControlsPoliciesTests {
         #expect(ControlBarPolicy.visual(kind: .more, isOn: true) == .on && ControlBarPolicy.visual(kind: .leave, isOn: false) == .on)
         func gesture(_ kind: CallControlKind, _ isOn: Bool) -> FeedbackKind? {
             ControlBarPolicy.gestureKind(CallControlModel(id: kind.rawValue, kind: kind, isOn: isOn, visual: .on, isBlocked: false,
-                                                          isPending: false, reason: .none, reasonName: "", appliesAfterReconnect: false,
+                                                          isPending: false, reason: .none, appliesAfterReconnect: false,
                                                           badgeCount: 0, badgeMeaning: .none, hasShortcut: false))
         }
         #expect(gesture(.microphone, true) == .micOff && gesture(.microphone, false) == .micOn)
@@ -236,13 +236,6 @@ struct ControlsPoliciesTests {
         #expect(h.controls.tap(.microphone) == .dispatched)
         #expect(h.commands == [.toggleMicrophone])
 
-        let share = Harness(Self.joined(hasActiveRemoteScreenShare: true), width: .regular, height: .regular, isPhone: false) { shell in
-            CallControlsInputs.fromShell(shell, presenterName: "Avery")
-        }
-        #expect(share.model(.screenShare)?.reason == .remoteShareActive && share.model(.screenShare)?.reasonName == "Avery")
-        #expect(share.controls.tap(.screenShare) == .explained && share.commands.isEmpty)
-        #expect(share.explanations.first?.reasonName == "Avery" && share.explanations.first?.actionId == "")
-
         let audioOnly = Harness(Self.joined(isCameraOff: true, isAudioOnlyMode: true))
         #expect(audioOnly.model(.camera)?.reason == .audioOnly && audioOnly.model(.camera)?.isBlocked == true)
         #expect(audioOnly.controls.tap(.camera) == .explained && audioOnly.commands.isEmpty)
@@ -261,13 +254,13 @@ struct ControlsPoliciesTests {
     }
 
     @Test func explanationsReachTheStageToastLaneAsLocalNotices() throws {
-        let explanation = ControlExplanation(id: 7, kind: .screenShare, reason: .remoteShareActive, reasonName: "Avery", actionId: "")
+        let explanation = ControlExplanation(id: 7, kind: .screenShare, reason: .disabledByHost, actionId: "")
         let notice = ControlBarPolicy.explanationNotice(explanation)
         #expect(notice.kind == NoticeKind.blockedExplanation && notice.lane == .toast && notice.expiresAtMillis == 0)
-        #expect(notice.userId == "screenShare" && notice.detail == "remoteShareActive" && notice.name == "Avery" && notice.actions.isEmpty)
+        #expect(notice.userId == "screenShare" && notice.detail == "disabledByHost" && notice.actions.isEmpty)
         let back = try #require(ControlBarPolicy.explanation(fromNotice: notice))
-        #expect(back.kind == .screenShare && back.reason == .remoteShareActive && back.reasonName == "Avery" && back.actionId == "")
-        let audioOnly = ControlBarPolicy.explanationNotice(ControlExplanation(id: 8, kind: .camera, reason: .audioOnly, reasonName: "",
+        #expect(back.kind == .screenShare && back.reason == .disabledByHost && back.actionId == "")
+        let audioOnly = ControlBarPolicy.explanationNotice(ControlExplanation(id: 8, kind: .camera, reason: .audioOnly,
                                                                               actionId: NoticeAction.turnOffAudioOnly))
         #expect(audioOnly.actions.map { $0.id } == [NoticeAction.turnOffAudioOnly])
         #expect(ControlBarPolicy.explanation(fromNotice: audioOnly)?.actionId == NoticeAction.turnOffAudioOnly)
@@ -473,7 +466,7 @@ struct ControlsPoliciesTests {
         #expect(ControlsFixtureSession(state: .handRaising).controls.bar.control(.hand)?.isPending == true)
         #expect(ControlsFixtureSession(state: .cameraDenied).controls.bar.control(.camera)?.reason == .permissionDenied)
         #expect(ControlsFixtureSession(state: .hostDisabledMedia).controls.bar.control(.microphone)?.reason == .disabledByHost)
-        #expect(ControlsFixtureSession(state: .remoteShare).controls.bar.control(.screenShare)?.reasonName == "Avery")
+        #expect(ControlsFixtureSession(state: .remoteShare).controls.bar.control(.screenShare)?.isBlocked == false)
     }
 
     @Test func fixtureCountersFollowTheCells() {

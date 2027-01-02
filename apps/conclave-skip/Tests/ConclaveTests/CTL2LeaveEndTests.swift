@@ -326,7 +326,7 @@ struct CTL2LeaveEndTests {
         #expect(!LeaveControlPolicy.playsPrompt(previousId: 0, leave: hostControls, includesMoreInvoker: true))
 
         let leaveModel = CallControlModel(id: "leave", kind: .leave, isOn: false, visual: .on, isBlocked: false, isPending: false,
-                                          reason: .none, reasonName: "", appliesAfterReconnect: false, badgeCount: 0, badgeMeaning: .none,
+                                          reason: .none, appliesAfterReconnect: false, badgeCount: 0, badgeMeaning: .none,
                                           hasShortcut: true)
         #expect(ControlBarPolicy.gestureKind(leaveModel) == nil)
     }

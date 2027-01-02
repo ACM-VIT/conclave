@@ -17,7 +17,7 @@ enum CallControlVisual: String, CaseIterable, Equatable {
 }
 
 enum ControlBlockedReason: String, CaseIterable, Equatable {
-    case none, notJoined, reconnecting, offline, attendee, audioOnly, remoteShareActive, unsupported
+    case none, notJoined, reconnecting, offline, attendee, audioOnly, unsupported
     case hostOnly, leaving, disabledByHost, permissionDenied, permissionUndetermined, ending
     case audioInterrupted, onHold
 }
@@ -51,8 +51,6 @@ struct CallControlModel: Equatable, Identifiable {
     let isPending: Bool
 
     let reason: ControlBlockedReason
-
-    let reasonName: String
 
     let appliesAfterReconnect: Bool
 
@@ -140,7 +138,6 @@ struct ControlExplanation: Equatable {
     let id: Int
     let kind: CallControlKind
     let reason: ControlBlockedReason
-    let reasonName: String
     let actionId: String
 }
 
@@ -190,7 +187,7 @@ struct CallControlsInputs: Equatable {
 
     let currentPanel: String
 
-    let presenterName: String
+    let hasOtherPresenter: Bool
 
     let isMicDisabledByHost: Bool
     let isCameraDisabledByHost: Bool
@@ -237,7 +234,7 @@ struct CallControlsInputs: Equatable {
         roomLabel: String = "",
         roomId: String = "",
         currentPanel: String = "",
-        presenterName: String = "",
+        hasOtherPresenter: Bool = false,
         isMicDisabledByHost: Bool = false,
         isCameraDisabledByHost: Bool = false,
         isWebinarQaEnabled: Bool = false,
@@ -264,7 +261,7 @@ struct CallControlsInputs: Equatable {
         CallControlsInputs(callSession: callSession, rows: rows, phase: phase, notice: notice, isLocalHost: isLocalHost,
                            isWebinarAttendee: isWebinarAttendee, canEndForEveryone: canEndForEveryone,
                            confirmationId: confirmationId, confirmationInvoker: confirmationInvoker, roomLabel: roomLabel,
-                           roomId: roomId, currentPanel: currentPanel, presenterName: presenterName,
+                           roomId: roomId, currentPanel: currentPanel, hasOtherPresenter: hasOtherPresenter,
                            isMicDisabledByHost: isMicDisabledByHost, isCameraDisabledByHost: isCameraDisabledByHost,
                            isWebinarQaEnabled: isWebinarQaEnabled, webinarQaUnseen: webinarQaUnseen,
                            attendeeCanRaiseHand: attendeeCanRaiseHand,
@@ -279,7 +276,6 @@ struct CallControlsInputs: Equatable {
     @MainActor
     static func fromShell(
         _ shell: MeetingShellPresenter,
-        presenterName: String = "",
         isMicDisabledByHost: Bool = false,
         isCameraDisabledByHost: Bool = false,
         isWebinarQaEnabled: Bool = false,
@@ -309,7 +305,8 @@ struct CallControlsInputs: Equatable {
                     notice: session.notice, isLocalHost: session.isLocalHost, isWebinarAttendee: session.isWebinarAttendee,
                     canEndForEveryone: session.canEndForEveryone, confirmationId: confirmation?.id ?? 0,
                     confirmationInvoker: confirmation?.invoker ?? "", roomLabel: session.roomLabel,
-                    roomId: shell.entry.roomId, currentPanel: shell.panels.currentPanelName, presenterName: presenterName,
+                    roomId: shell.entry.roomId, currentPanel: shell.panels.currentPanelName,
+                    hasOtherPresenter: shell.currentInputs.presenter != nil,
                     isMicDisabledByHost: isMicDisabledByHost, isCameraDisabledByHost: isCameraDisabledByHost,
                     isWebinarQaEnabled: isWebinarQaEnabled, webinarQaUnseen: webinarQaUnseen,
                     attendeeCanRaiseHand: attendeeCanRaiseHand, isRoomLocked: isRoomLocked,
@@ -323,7 +320,7 @@ struct CallControlsInputs: Equatable {
 
     @MainActor
     func refreshed(from shell: MeetingShellPresenter) -> CallControlsInputs {
-        CallControlsInputs.fromShell(shell, presenterName: presenterName, isMicDisabledByHost: isMicDisabledByHost,
+        CallControlsInputs.fromShell(shell, isMicDisabledByHost: isMicDisabledByHost,
                                      isCameraDisabledByHost: isCameraDisabledByHost, isWebinarQaEnabled: isWebinarQaEnabled,
                                      webinarQaUnseen: webinarQaUnseen, attendeeCanRaiseHand: attendeeCanRaiseHand,
                                      isRoomLocked: isRoomLocked, isWebinarEnabled: isWebinarEnabled,

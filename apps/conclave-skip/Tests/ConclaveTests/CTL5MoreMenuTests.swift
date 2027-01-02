@@ -145,13 +145,14 @@ struct CTL5MoreMenuTests {
         #expect(ControlsFixtureSession(state: .guest).controls.more.isRecovering == false)
     }
 
-    @Test func aRemotePresenterNamesTheShareReason() {
-
+    @Test func moreAsksBeforeItPresentsInsteadOfSomebody() {
         let session = ControlsFixtureSession(state: .remoteShare)
         session.controls.setCompositionOverride(.compact)
-        let share = session.controls.more.item(.screenShare)
-        #expect(share?.reason == .remoteShareActive && share?.reasonName == "Avery" && share?.isEnabled == false)
-        #expect(session.controls.select(.screenShare) == .ignored && session.counters.toggleShare == 0)
+        #expect(session.controls.more.item(.screenShare)?.isEnabled == true)
+        #expect(session.controls.select(.screenShare) == .dispatched)
+        #expect(session.controls.shell.presentInstead?.displayName == "Avery" && session.counters.toggleShare == 0)
+        session.controls.shell.answerPresentInstead(true)
+        #expect(session.controls.shell.presentInstead == nil && session.counters.toggleShare == 1)
     }
 
     @Test func panelRowsPresentFromMoreOnceAndOnlyOnce() {
@@ -203,7 +204,7 @@ struct CTL5MoreMenuTests {
         #expect(h.controls.select(.lockMeeting) == .ignored)
 
         #expect(MoreMenuPolicy.handState(MoreItem(id: "hand", kind: .hand, isOn: false, isEnabled: false, isPending: true, reason: .none,
-                                                  reasonName: "", status: .pending, statusName: "", count: 0)) == .raising)
+                                                  status: .pending, statusName: "", count: 0)) == .raising)
     }
 
     @Test func copyLinkPostsTheToastOnlyWhereThePlatformAsks() {
@@ -245,10 +246,10 @@ struct CTL5MoreMenuTests {
             if let item = more.item(id) { #expect(!MoreMenuPolicy.actsAfterDismiss(item), "\(id.rawValue)") }
         }
         let share = MoreItem(id: "screenShare", kind: .screenShare, isOn: false, isEnabled: true, isPending: false, reason: .none,
-                             reasonName: "", status: .none, statusName: "", count: 0)
+                             status: .none, statusName: "", count: 0)
         #expect(MoreMenuPolicy.actsAfterDismiss(share))
         let stop = MoreItem(id: "screenShare", kind: .screenShare, isOn: true, isEnabled: true, isPending: false, reason: .none,
-                            reasonName: "", status: .sharing, statusName: "", count: 0)
+                            status: .sharing, statusName: "", count: 0)
         #expect(!MoreMenuPolicy.actsAfterDismiss(stop))
     }
 

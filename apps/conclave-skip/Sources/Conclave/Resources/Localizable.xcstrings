@@ -19,6 +19,10 @@
     "%@ is no longer a host." : {
       "extractionState" : "manual"
     },
+    "%@ is presenting." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "%@ Is Running" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -153,9 +157,6 @@
       "extractionState" : "manual"
     },
     "%@ is presenting now" : {
-      "extractionState" : "manual"
-    },
-    "%@ is presenting. Only one person can share at a time." : {
       "extractionState" : "manual"
     },
     "%@ is running" : {
@@ -4413,6 +4414,12 @@
       "extractionState" : "manual"
     },
     "Presence" : {
+      "extractionState" : "manual"
+    },
+    "Present" : {
+      "extractionState" : "manual"
+    },
+    "Present Instead?" : {
       "extractionState" : "manual"
     },
     "Presentation" : {

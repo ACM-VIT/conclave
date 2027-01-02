@@ -21,7 +21,6 @@ struct MoreItem: Equatable, Identifiable {
     let isPending: Bool
     let reason: ControlBlockedReason
 
-    let reasonName: String
     let status: MoreItemStatus
 
     let statusName: String
@@ -227,7 +226,6 @@ enum MoreMenuPolicy {
         }
         if let row = inputs.row(MeetingControlID.screenShare), row.isVisible,
            shows(MoreItemID.screenShare, onWideBar: true, composition: composition, overflowIds: overflowIds) {
-            let reason = ControlBarPolicy.controlReason(row.blockedReason)
             var status = MoreItemStatus.none
             if row.isPending {
                 status = MoreItemStatus.pending
@@ -235,8 +233,7 @@ enum MoreMenuPolicy {
                 status = MoreItemStatus.sharing
             }
             you.append(make(MoreItemID.screenShare, isOn: row.isOn, isEnabled: row.isEnabled && !row.isPending, isPending: row.isPending,
-                            reason: reason, reasonName: reason == ControlBlockedReason.remoteShareActive ? inputs.presenterName : "",
-                            status: status))
+                            reason: ControlBarPolicy.controlReason(row.blockedReason), status: status))
         }
         you.append(make(MoreItemID.captions, isOn: inputs.captionsOn, isEnabled: !leaving,
                         reason: leaving ? ControlBlockedReason.leaving : ControlBlockedReason.none,
@@ -503,9 +500,9 @@ enum MoreMenuPolicy {
     }
 
     private static func make(_ kind: MoreItemID, isOn: Bool = false, isEnabled: Bool = true, isPending: Bool = false,
-                             reason: ControlBlockedReason = ControlBlockedReason.none, reasonName: String = "",
+                             reason: ControlBlockedReason = ControlBlockedReason.none,
                              status: MoreItemStatus = MoreItemStatus.none, statusName: String = "", count: Int = 0) -> MoreItem {
         MoreItem(id: kind.rawValue, kind: kind, isOn: isOn, isEnabled: isEnabled, isPending: isPending, reason: reason,
-                 reasonName: reasonName, status: status, statusName: statusName, count: count)
+                 status: status, statusName: statusName, count: count)
     }
 }

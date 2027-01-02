@@ -77,15 +77,18 @@ struct ProducerAppData: Codable {
     let type: String
     let paused: Bool?
     let webcamReceiverCapacityTransition: WebcamReceiverCapacityTransition?
+    let takeOverFrom: String?
 
     init(
         type: String,
         paused: Bool?,
-        webcamReceiverCapacityTransition: WebcamReceiverCapacityTransition? = nil
+        webcamReceiverCapacityTransition: WebcamReceiverCapacityTransition? = nil,
+        takeOverFrom: String? = nil
     ) {
         self.type = type
         self.paused = paused
         self.webcamReceiverCapacityTransition = webcamReceiverCapacityTransition
+        self.takeOverFrom = takeOverFrom
     }
 }
 
@@ -954,6 +957,11 @@ struct RestartIceResponse: Codable {
 
 struct ProduceResponse: Codable {
     let producerId: String
+}
+
+struct ProduceRefusal: Codable {
+    let error: String
+    let presenter: PresenterName?
 }
 
 struct ConsumeResponse: Codable {

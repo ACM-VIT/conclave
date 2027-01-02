@@ -2452,6 +2452,7 @@ final class WebRTCClient: NSObject, ObservableObject {
                 type: type,
                 paused: details?.paused ?? false,
                 webcamReceiverCapacityTransition: details?.webcamReceiverCapacityTransition,
+                takeOverFrom: details?.takeOverFrom,
                 reservedProducerId: reservedId
             )
             guard generation == configurationGeneration, transport === sendTransport else {
@@ -6655,7 +6656,7 @@ extension WebRTCClient {
         set { objc_setAssociatedObject(self, &screenCapturerKey, newValue, .OBJC_ASSOCIATION_RETAIN) }
     }
 
-    func startScreenSharing() async throws {
+    func startScreenSharing(takeOverFrom: String? = nil) async throws {
         lastScreenProducerSignalingError = nil
         try await createSendTransportIfNeeded()
         guard let sendTransport = sendTransport else {
@@ -6673,7 +6674,7 @@ extension WebRTCClient {
         self.rtcScreenTrack = screenTrack
 
         do {
-            let appData = try encodeJSONString(ProducerAppData(type: ProducerType.screen.rawValue, paused: false))
+            let appData = try encodeJSONString(ProducerAppData(type: ProducerType.screen.rawValue, paused: false, takeOverFrom: takeOverFrom))
             let producedQuality = currentLocalBandwidthQuality
             let appliedProfile = lastAppliedLocalBandwidthSignature
             let producer = try await createScreenProducerOffMain(
