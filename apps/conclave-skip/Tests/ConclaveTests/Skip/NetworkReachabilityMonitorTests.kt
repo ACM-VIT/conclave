@@ -62,9 +62,10 @@ class NetworkReachabilityMonitorTests {
     @After
     fun stop() = monitor.stop()
 
-    private fun working(): NetworkCapabilities = ShadowNetworkCapabilities.newInstance().also {
+    private fun working(vararg transports: Int): NetworkCapabilities = ShadowNetworkCapabilities.newInstance().also {
         shadowOf(it).addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
         shadowOf(it).addCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        transports.forEach(shadowOf(it)::addTransportType)
     }
 
     private fun systemReports(info: NetworkInfo?) = shadowOf(manager).setActiveNetworkInfo(info)
@@ -104,6 +105,28 @@ class NetworkReachabilityMonitorTests {
 
         assertEquals(false, offline.last())
         assertEquals(1, recoveries)
+    }
+
+    @Test
+    fun aVpnThatMovesFromWifiToMobileDataRestartsTheCallsMediaOnce() {
+        val vpn = ShadowNetwork.newInstance(103)
+        fun over(vararg transports: Int) = tell {
+            it.onCapabilitiesChanged(vpn, working(NetworkCapabilities.TRANSPORT_VPN, *transports))
+        }
+        replay(vpn)
+        recoveries = 0
+
+        over(NetworkCapabilities.TRANSPORT_WIFI)
+        over(NetworkCapabilities.TRANSPORT_WIFI)
+        over()
+        over(NetworkCapabilities.TRANSPORT_WIFI)
+        assertEquals(0, recoveries)
+
+        over()
+        over(NetworkCapabilities.TRANSPORT_CELLULAR)
+        over(NetworkCapabilities.TRANSPORT_CELLULAR)
+        assertEquals(1, recoveries)
+        assertEquals(false, offline.last())
     }
 
     @Test
