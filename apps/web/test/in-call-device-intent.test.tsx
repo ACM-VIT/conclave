@@ -1771,6 +1771,68 @@ describe("a camera turned on just before the connection drops", () => {
   });
 });
 
+describe("a device that ends while the call is reconnecting", () => {
+  const dropLine = (rig: InCallRig) =>
+    act(async () => {
+      rig.socket.connected = false;
+      world.sfuJoined = false;
+      world.closeSfuProducerTransport();
+      rig.dispatch("disconnect", "transport close");
+    });
+  const loseDevicesWhileAway = async (options: JoinOptions = {}) => {
+    const rig = await join(options);
+    world.refusals.set("connect", 1);
+    await dropLine(rig);
+    expect(rig.rig().state.connectionState).not.toBe("joined");
+    await act(async () => loseDevices());
+    return rig;
+  };
+  const rejoined = (rig: InCallRig) =>
+    until("the rejoin", () => rig.rig().state.connectionState === "joined");
+
+  it.each([
+    ["the microphone and the camera", {}],
+    ["a noise cancelled microphone", { camera: false, noiseCancellation: true }],
+  ] as const)("is taken again after the rejoin, and the person's choice never changes: %s", async (_name, options) => {
+    const rig = await loseDevicesWhileAway(options);
+    expect(rig.rig().state.isMuted).toBe(false);
+    expect(rig.rig().state.isCameraOff).toBe("camera" in options);
+
+    await rejoined(rig);
+    await rig.settle();
+    expect(await sendingWithin(rig)).toEqual([]);
+    expect(rig.rig().state.isMuted).toBe(false);
+    expect(rig.rig().state.isCameraOff).toBe("camera" in options);
+    expect(rig.rig().state.mediaError).toBeNull();
+    expect(unwanted(world, rig.rig())).toEqual([]);
+  });
+
+  it("stays off when it was off before", async () => {
+    const rig = await loseDevicesWhileAway({ mic: false, camera: false });
+    await rejoined(rig);
+    await rig.settle();
+    expect(rig.rig().state.isMuted).toBe(true);
+    expect(rig.rig().state.isCameraOff).toBe(true);
+    expect(rig.rig().state.mediaError).toBeNull();
+    expect(unwanted(world, rig.rig())).toEqual([]);
+  });
+
+  it("says that the microphone is missing when it cannot be opened again", async () => {
+    world.captureRefusalName = "NotFoundError";
+    const rig = await join({ camera: false });
+    world.refusals.set("connect", 1);
+    await dropLine(rig);
+    world.refusals.set("getUserMedia", 50);
+    await act(async () => loseDevices());
+
+    await rejoined(rig);
+    await until("the message", () => rig.rig().state.mediaError !== null);
+    expect(rig.rig().state.mediaError).toMatchObject({ device: "microphone" });
+    expect(rig.rig().state.isMuted).toBe(true);
+    expect(unwanted(world, rig.rig())).toEqual([]);
+  });
+});
+
 describe("who presents after a rejoin", () => {
   const someonePresents = {
     producerId: "their-screen",
