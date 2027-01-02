@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  COMPANION_RAIL,
   PARTICIPANT_RAIL,
+  SHARE_HEADER_HEIGHT,
   STAGE_GAP,
   SIDE_BY_SIDE_PREFERRED_MAIN,
   STAGE_MAIN_MIN,
@@ -35,10 +35,15 @@ describe("chooseStageSplit", () => {
   });
 
   it("keeps the main surface at its minimum size whenever a rail is shown", () => {
-    for (const rail of [PARTICIPANT_RAIL, COMPANION_RAIL]) {
+    for (const aspect of [null, 9 / 16, 16 / 10, 16 / 9, 21 / 9]) {
+      const rail = PARTICIPANT_RAIL;
       for (let width = 120; width <= 1600; width += 13) {
         for (let height = 60; height <= 1000; height += 11) {
-          const split = chooseStageSplit({ width, height }, rail);
+          const split = chooseStageSplit(
+            { width, height },
+            rail,
+            aspect && { aspect, headerHeight: SHARE_HEADER_HEIGHT },
+          );
           const main = stageMainSize({ width, height }, split);
           if (split.mode === "main-only") {
             expect(main).toEqual({ width, height });
@@ -82,6 +87,12 @@ describe("chooseStageSplit", () => {
         expect(fitted(stageMainSize(size, split))).toBe(best);
       }
     }
+  });
+
+  it("keeps people beside a phone's tall screen where stacking them would shrink it", () => {
+    const tallScreen = { aspect: 9 / 16, headerHeight: SHARE_HEADER_HEIGHT };
+    expect(chooseStageSplit({ width: 600, height: 500 }, PARTICIPANT_RAIL, tallScreen).mode).toBe("side");
+    expect(chooseStageSplit({ width: 326, height: 676 }, PARTICIPANT_RAIL, tallScreen).mode).toBe("stack");
   });
 
   it("keeps a side rail before the stage is measured", () => {

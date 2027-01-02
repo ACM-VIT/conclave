@@ -6320,21 +6320,8 @@ final class MeetingViewModel {
 
         if didCloseMedia || !notification.closedProducers.isEmpty {
             state.errorMessage = adminMediaReason(notification.reason)
-
-            var postedKinds: [String] = []
-            for producer in notification.closedProducers {
-                var kind = ""
-                if producer.type == ProducerType.screen.rawValue {
-                    kind = StageEventKind.hostStoppedShare
-                } else if producer.kind == "audio" {
-                    kind = StageEventKind.hostMutedYou
-                } else if producer.kind == "video" {
-                    kind = StageEventKind.hostCameraOff
-                }
-                if !kind.isEmpty && !postedKinds.contains(kind) {
-                    postedKinds.append(kind)
-                    stage.post(StageEvent.make(kind: kind))
-                }
+            for event in MeetingNoticePolicy.events(forEnforcedMedia: notification) {
+                stage.post(event)
             }
         }
     }

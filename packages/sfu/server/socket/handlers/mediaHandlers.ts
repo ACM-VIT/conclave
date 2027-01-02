@@ -6,6 +6,7 @@ import {
   senderPacketCountsRequestSchema,
   type SenderPacketCountsAnswer,
 } from "@conclave/meeting-core/sender-packet-counts";
+import type { PresenterName } from "@conclave/meeting-core/public-name";
 import { TURNED_OFF_BY_HOST } from "@conclave/meeting-core/host-commands";
 import { readProducerPacketCounts } from "../../producerPacketCounts.js";
 import type {
@@ -16,6 +17,7 @@ import type {
   ConsumeResponse,
   ConsumerTelemetryNotification,
   ProduceData,
+  ProduceRefusal,
   ProduceResponse,
   ProducerInfo,
   SetConsumerPreferencesBatchData,
@@ -34,6 +36,7 @@ import {
   shouldExplicitlyRequestConsumerKeyFrame,
 } from "../../mediaPolicy.js";
 import { emitWebinarFeedChanged } from "../../webinarNotifications.js";
+import { closeClientProducers, toDisplayName } from "../../admin/controlPlane.js";
 import type { ConnectionContext } from "../context.js";
 import { RATE_LIMITS, takeToken } from "../rateLimit.js";
 import { respond } from "./ack.js";
@@ -63,6 +66,19 @@ class ConsumerGenerationDisplacedError extends Error {
     this.name = "ConsumerGenerationDisplacedError";
   }
 }
+
+const SCREEN_SHARE_TAKEN = "Screen is already being shared";
+
+const findOtherPresenter = (room: Room, client: Client): string | null => {
+  const shareId = room.screenShareProducerId;
+  const presenter = shareId ? room.getProducerInfoById(shareId)?.producerUserId : undefined;
+  return presenter && presenter !== client.id ? presenter : null;
+};
+
+const nameOf = (room: Room, userId: string): PresenterName => ({
+  userId,
+  displayName: toDisplayName(room, userId),
+});
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   Boolean(value && typeof value === "object" && !Array.isArray(value));
@@ -676,7 +692,7 @@ export const registerMediaHandlers = (context: ConnectionContext): void => {
     "produce",
     async (
       data: ProduceData,
-      callback: (response: ProduceResponse | { error: string; code?: string }) => void,
+      callback: (response: ProduceResponse | ProduceRefusal) => void,
     ) => {
       let capacityTransitionReservation:
         | WebcamReceiverCapacityTransitionReservation
@@ -792,14 +808,17 @@ export const registerMediaHandlers = (context: ConnectionContext): void => {
               room.getProducerInfoById(existingScreenShare);
             if (!existingScreenShareInfo) {
               room.clearScreenShareProducer(existingScreenShare);
-            } else if (existingScreenShareInfo.producerUserId !== currentClient.id) {
-              respond(callback, { error: "Screen is already being shared" });
-              return;
-            } else {
+            } else if (existingScreenShareInfo.producerUserId === currentClient.id) {
               room.replaceScreenShareProducerForUser(
                 existingScreenShare,
                 currentClient.id,
               );
+            } else if (existingScreenShareInfo.producerUserId !== appData.takeOverFrom) {
+              respond(callback, {
+                error: SCREEN_SHARE_TAKEN,
+                presenter: nameOf(room, existingScreenShareInfo.producerUserId),
+              });
+              return;
             }
           }
         } else if (isScreenShareAudio) {
@@ -898,25 +917,19 @@ export const registerMediaHandlers = (context: ConnectionContext): void => {
         // participant can have started sharing meanwhile (both passed the
         // check), or this user's screen video can have ended; re-check before
         // claiming the room's single share slot or advertising screen audio.
-        const screenShareConflictError = (() => {
-          if (isScreenShareVideo) {
-            const currentShareId = room.screenShareProducerId;
-            const currentShareInfo = currentShareId
-              ? room.getProducerInfoById(currentShareId)
-              : null;
-            return currentShareInfo &&
-              currentShareInfo.producerUserId !== currentClient.id
-              ? "Screen is already being shared"
-              : null;
+        const otherPresenter = isScreenShareVideo
+          ? findOtherPresenter(room, currentClient)
+          : null;
+        const screenShareConflict = (() => {
+          if (otherPresenter && (producer.closed || otherPresenter !== appData.takeOverFrom)) {
+            return { error: SCREEN_SHARE_TAKEN, presenter: nameOf(room, otherPresenter) };
           }
-          if (isScreenShareAudio) {
-            return currentClient.getProducer("video", "screen")
-              ? null
-              : "Screen share audio requires an active screen share";
+          if (isScreenShareAudio && !currentClient.getProducer("video", "screen")) {
+            return { error: "Screen share audio requires an active screen share" };
           }
           return null;
         })();
-        if (screenShareConflictError) {
+        if (screenShareConflict) {
           if (capacityTransitionReservation) {
             room.cancelWebcamReceiverCapacityTransition(
               capacityTransitionReservation,
@@ -926,7 +939,7 @@ export const registerMediaHandlers = (context: ConnectionContext): void => {
           try {
             producer.close();
           } catch {}
-          respond(callback, { error: screenShareConflictError });
+          respond(callback, screenShareConflict);
           return;
         }
 
@@ -1019,6 +1032,18 @@ export const registerMediaHandlers = (context: ConnectionContext): void => {
           });
         }
 
+        if (otherPresenter) {
+          const replacedBy = nameOf(room, currentClient.id);
+          closeClientProducers({
+            io,
+            state,
+            room,
+            userId: otherPresenter,
+            selector: { types: ["screen"] },
+            reason: `${replacedBy.displayName} is presenting now`,
+            replacedBy,
+          });
+        }
         if (isScreenShareVideo) {
           room.setScreenShareProducer(producer.id);
         }

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import GridLayout from "../src/app/components/GridLayout";
@@ -216,6 +216,7 @@ function Stage({
   isMobile: boolean;
 }) {
   const invite = useMeetingInvite(roomId, peers.length > 0);
+  const [viewSettings, setViewSettings] = useState(DEFAULT_MEET_VIEW_SETTINGS);
   const phase = showsGrid ? invite.phase : null;
   if (!showsGrid) return <p>Whiteboard</p>;
   return (
@@ -230,7 +231,8 @@ function Stage({
       isMirrorCamera={false}
       activeSpeakerId={null}
       getDisplayName={(id) => id}
-      viewSettings={{ ...DEFAULT_MEET_VIEW_SETTINGS, hideTilesWithoutVideo: false }}
+      viewSettings={viewSettings}
+      onViewSettingsChange={setViewSettings}
       isMobile={isMobile}
       soloInvite={
         phase ? (

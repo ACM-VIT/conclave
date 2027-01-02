@@ -12,7 +12,7 @@ import { config } from "../../config/config.js";
 import type { AdmissionScope } from "../../config/classes/AdmissionLedger.js";
 import type { HostBasis, Room, SettledWaitingRequest, WaitingRequest } from "../../config/classes/Room.js";
 import type { AppsAwarenessData } from "../../types.js";
-import { UNNAMED_PARTICIPANT } from "@conclave/meeting-core/public-name";
+import { UNNAMED_PARTICIPANT, type PresenterName } from "@conclave/meeting-core/public-name";
 import { z } from "zod";
 import { isGuestUserKey } from "../identity.js";
 import { cleanupRoom, getRoomChannelId, withDeadline } from "../rooms.js";
@@ -354,7 +354,7 @@ const toParticipantRole = (room: Room, client: Client): ParticipantRole => {
   return hostUserId === client.id ? "host" : "admin";
 };
 
-const toDisplayName = (room: Room, userId: string): string => {
+export const toDisplayName = (room: Room, userId: string): string => {
   return room.getDisplayNameForUser(userId) || UNNAMED_PARTICIPANT;
 };
 
@@ -753,6 +753,7 @@ export const closeClientProducers = (options: {
     types?: ProducerType[];
   };
   reason: string;
+  replacedBy?: PresenterName;
 }): {
   closedCount: number;
   closedProducers: Array<{
@@ -761,7 +762,7 @@ export const closeClientProducers = (options: {
     type: ProducerType;
   }>;
 } => {
-  const { io, state, room, userId, selector, reason } = options;
+  const { io, state, room, userId, selector, reason, replacedBy } = options;
   const target = room.getClient(userId);
   if (!target) {
     return { closedCount: 0, closedProducers: [] };
@@ -819,6 +820,7 @@ export const closeClientProducers = (options: {
       userId,
       action: "closed",
       reason,
+      ...(replacedBy ? { replacedBy } : {}),
       producers: closedProducers,
     });
   }

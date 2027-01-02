@@ -18,6 +18,7 @@ export interface ControlButtonProps {
   disabled?: boolean;
   loading?: boolean;
   pressed?: boolean;
+  expanded?: boolean;
   onClick?: () => void;
   className?: string;
 }
@@ -33,6 +34,7 @@ export function ControlButton({
   disabled,
   loading = false,
   pressed,
+  expanded,
   onClick,
   className = "",
 }: ControlButtonProps) {
@@ -46,6 +48,7 @@ export function ControlButton({
       title={title ?? label}
       aria-busy={loading || undefined}
       aria-pressed={pressed}
+      aria-expanded={expanded}
       disabled={disabled}
       onClick={onClick}
       className={

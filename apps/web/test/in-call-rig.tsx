@@ -8,6 +8,7 @@ import { useMeetSocket } from "../src/app/hooks/useMeetSocket";
 import { useMeetState } from "../src/app/hooks/useMeetState";
 import { TURNED_OFF_BY_HOST } from "@conclave/meeting-core/host-commands";
 import { EARLY_CONNECTION_REFUSED } from "@conclave/meeting-core/early-connection";
+import type { PresenterName } from "@conclave/meeting-core/public-name";
 import { createEarlyConnections } from "../src/app/lib/early-connection";
 import { captureGeneration, captureHeldCanvas } from "../src/app/lib/media-captures";
 import { DEFAULT_MEDIA_QUALITY_SETTINGS, type MediaQualitySettings } from "../src/app/lib/media-quality-settings";
@@ -59,6 +60,7 @@ export class World {
   routeRtpCapabilities: object | undefined = RTP_CAPABILITIES;
   reservedProducerIds: string[] = [];
   sfuProducerTransportId: string | null = null;
+  otherPresenter: PresenterName | null = null;
   isSharingTurnedOff = false;
   sfu = new Map<string, { transportId: string; kind: Kind; type: string; paused: boolean; closed: boolean }>();
   private count = 0;
@@ -618,11 +620,17 @@ const SFU_ACKS: Record<string, (payload: Record<string, unknown>, world: World) 
     const reserved = payload.producerId as string | undefined;
     if (reserved && !world.reservedProducerIds.includes(reserved)) return { error: "Unknown producer ID" };
     world.reservedProducerIds = world.reservedProducerIds.filter((id) => id !== reserved);
-    const producerId = reserved ?? world.nextId("producer");
-    const appData = (payload.appData ?? {}) as { type?: string; paused?: boolean };
+    const appData = (payload.appData ?? {}) as { type?: string; paused?: boolean; takeOverFrom?: string };
     if (appData.type === "screen" && world.isSharingTurnedOff) {
       return { error: "The host has blocked participants from sharing their screen", code: TURNED_OFF_BY_HOST };
     }
+    if (world.otherPresenter && appData.type === "screen" && payload.kind === "video") {
+      if (appData.takeOverFrom !== world.otherPresenter.userId) {
+        return { error: "Screen is already being shared", presenter: world.otherPresenter };
+      }
+      world.otherPresenter = null;
+    }
+    const producerId = reserved ?? world.nextId("producer");
     world.sfu.set(producerId, {
       transportId,
       kind: payload.kind as Kind,
@@ -833,12 +841,13 @@ export type InCallRigOptions = {
   picks?: Partial<Record<Kind, string>>;
   requestInviteCode?: (asked: { wasWrong: boolean }) => Promise<string | null>;
   refusesEarlySockets?: boolean;
+  audioOnly?: boolean;
 };
 export const VIEWER = { id: "viewer", name: "Viewer" };
 
 export const createInCallRig = async (
   world: World,
-  { noiseCancellation = false, picks = {}, requestInviteCode, refusesEarlySockets = false }: InCallRigOptions = {},
+  { noiseCancellation = false, picks = {}, requestInviteCode, refusesEarlySockets = false, audioOnly = false }: InCallRigOptions = {},
 ) => {
   const askToJoin = async (prepare: boolean) => {
     world.joinRequests.push({ prepare });
@@ -891,7 +900,7 @@ export const createInCallRig = async (
     const [selectedVideoInputDeviceId, setSelectedVideoInputDeviceId] = useState(picks.video);
     const [selectedAudioOutputDeviceId, setSelectedAudioOutputDeviceId] = useState<string>();
     const ensureProducerTransportRef = useRef<(() => Promise<unknown>) | null>(null);
-    const republishScreenShareRef = useRef(null);
+    const republishScreenShareRef = useRef<ReturnType<typeof useMeetSocket>["republishScreenShare"] | null>(null);
     const getVideoPublishTrackRef = useRef(null);
     const connectionQualityRef = useRef(null);
     const [mediaQualitySettings, setMediaQualitySettings] = useState(DEFAULT_MEDIA_QUALITY_SETTINGS);
@@ -993,7 +1002,7 @@ export const createInCallRig = async (
         activeVideoEffectsCount,
         connectionQualityRef,
         dataSaverMode: false,
-        audioOnlyMode: false,
+        audioOnlyMode: audioOnly,
         isTtsDisabled: false,
         updateVideoQualityRef: media.updateVideoQualityRef,
         requestMediaPermissions: media.requestMediaPermissions,
@@ -1019,7 +1028,8 @@ export const createInCallRig = async (
 
     useEffect(() => {
       ensureProducerTransportRef.current = socketApi.ensureProducerTransport as () => Promise<unknown>;
-    }, [socketApi.ensureProducerTransport]);
+      republishScreenShareRef.current = socketApi.republishScreenShare;
+    }, [socketApi.ensureProducerTransport, socketApi.republishScreenShare]);
 
     rig = {
       refs,
