@@ -1,7 +1,7 @@
 import { readAiEnvironment } from "@conclave/ai/models";
 import { parseGuestJoinClaims } from "@conclave/meeting-core/guest-join-claims";
 import { joinTransportsRequestSchema } from "@conclave/meeting-core/join-transports";
-import { ASKED_TOO_OFTEN_ERROR } from "@conclave/meeting-core/waiting-room";
+import { ASKED_TOO_OFTEN_ERROR, KEPT_OUT_ERROR } from "@conclave/meeting-core/waiting-room";
 import { Admin } from "../../../config/classes/Admin.js";
 import { Client } from "../../../config/classes/Client.js";
 import type { Room, WaitingRequest } from "../../../config/classes/Room.js";
@@ -1071,7 +1071,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
           room.isBlocked(userKey, guestProof, guestLink)
         ) {
           Logger.info(`Blocked identity ${userId} denied access to room ${roomId}`);
-          respond(callback, { error: "You are not allowed to join this meeting." });
+          respond(callback, { error: KEPT_OUT_ERROR });
           return;
         }
 
@@ -1336,6 +1336,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
             isReactionsDisabled: room.isReactionsDisabled,
             isParticipantUnmuteAllowed: room.isParticipantUnmuteAllowed,
             isParticipantVideoAllowed: room.isParticipantVideoAllowed,
+            isParticipantScreenShareAllowed: room.isParticipantScreenShareAllowed,
             meetingRequiresInviteCode: room.requiresMeetingInviteCode,
             webcamCodecPolicy: room.webcamCodecPolicy,
           });
@@ -1497,6 +1498,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
           (hasPeers && adminsChanged ? io.to(roomChannelId) : socket).emit("adminUsersChanged", {
             roomId,
             hostUserIds,
+            ownerUserIds: room.getOwnerUserIds(),
           });
         }
 
@@ -1618,6 +1620,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
         socket.emit("participantMediaPermissionsChanged", {
           unmuteAllowed: context.currentRoom.isParticipantUnmuteAllowed,
           videoAllowed: context.currentRoom.isParticipantVideoAllowed,
+          screenShareAllowed: context.currentRoom.isParticipantScreenShareAllowed,
           roomId: context.currentRoom.id,
         });
 
@@ -1710,6 +1713,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
           isParticipantUnmuteAllowed:
             context.currentRoom.isParticipantUnmuteAllowed,
           isParticipantVideoAllowed: context.currentRoom.isParticipantVideoAllowed,
+          isParticipantScreenShareAllowed: context.currentRoom.isParticipantScreenShareAllowed,
           meetingRequiresInviteCode: context.currentRoom.requiresMeetingInviteCode,
           webinarRole: seatRole,
           isWebinarEnabled: webinarSnapshot.enabled,

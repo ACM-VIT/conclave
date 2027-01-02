@@ -396,6 +396,7 @@ export class Room {
   private _reactionsDisabled: boolean = false;
   private _participantUnmuteAllowed: boolean = true;
   private _participantVideoAllowed: boolean = true;
+  private _participantScreenShareAllowed: boolean = true;
   private _meetingInviteCodeHash: string | null = null;
   private _meetingInviteCodeVersion = "";
   public readonly apps: RoomApps;
@@ -1454,11 +1455,28 @@ export class Room {
     return linked;
   }
 
+  takeRequestsNeedingNoHost(usesWaitingRoom: boolean): WaitingRequest[] {
+    if (this.isLocked) return [];
+    const released = [...this.pendingClients.values()].filter(
+      ({ userKey }) =>
+        !this.needsReadmission(userKey) &&
+        !(this.noGuests && isGuestUserKey(userKey)) &&
+        (!usesWaitingRoom || this.isAllowed(userKey)),
+    );
+    for (const { userKey } of released) {
+      this.lobbyOutcomes.set(userKey, "admitted");
+      this.removePendingClient(userKey);
+    }
+    return released;
+  }
+
   /** A host turned away the request `userKey` made to be let in. */
   denyWaitingRequest(userKey: string): void {
-    const at = this.tick();
-    for (const principal of this.refusalPrincipalsOf(userKey)) {
-      this.admissions.deny(principal, at);
+    if (!this.isInCharge(userKey, "removal")) {
+      const at = this.tick();
+      for (const principal of this.refusalPrincipalsOf(userKey)) {
+        this.admissions.deny(principal, at);
+      }
     }
     if (this.pendingClients.has(userKey)) {
       this.lobbyOutcomes.set(userKey, "rejected");
@@ -3089,6 +3107,14 @@ export class Room {
     this._participantVideoAllowed = allowed;
   }
 
+  get isParticipantScreenShareAllowed(): boolean {
+    return this._participantScreenShareAllowed;
+  }
+
+  setParticipantScreenShareAllowed(allowed: boolean): void {
+    this._participantScreenShareAllowed = allowed;
+  }
+
   get requiresMeetingInviteCode(): boolean {
     return Boolean(this._meetingInviteCodeHash);
   }
@@ -3156,6 +3182,21 @@ export class Room {
       }
     }
     return userIds;
+  }
+
+  get keyInCharge(): string | null {
+    return this.ownerEmail ?? this.primaryHostUserKey;
+  }
+
+  isInCharge(userKey: string, reach: Reach = "rights"): boolean {
+    return this.keyInCharge !== null && this.isSamePerson(this.keyInCharge, userKey, reach);
+  }
+
+  getOwnerUserIds(): string[] {
+    return this.getAdminUserIds().filter((userId) => {
+      const userKey = this.userKeysById.get(userId);
+      return userKey !== undefined && this.isInCharge(userKey);
+    });
   }
 
   get adminUserKeys(): ReadonlySet<string> {
@@ -3242,6 +3283,7 @@ export class Room {
     const roomId = this.id;
     const hostUserId = this.getHostUserId();
     const hostUserIds = this.getAdminUserIds();
+    const ownerUserIds = this.getOwnerUserIds();
     for (const seat of change.promoted ?? []) {
       seat.socket.emit("hostAssigned", { roomId, hostUserId: hostUserId ?? seat.id });
     }
@@ -3250,7 +3292,7 @@ export class Room {
     }
     for (const client of this.clients.values()) {
       client.socket.emit("hostChanged", { roomId, hostUserId });
-      client.socket.emit("adminUsersChanged", { roomId, hostUserIds });
+      client.socket.emit("adminUsersChanged", { roomId, hostUserIds, ownerUserIds });
     }
   }
 

@@ -5,6 +5,9 @@ export const ROOM_LEASE_UNCONFIRMED_ERROR =
 export const WAITING_REQUEST_GONE_ERROR = "User not found in waiting room";
 export const STAY_OVER_ERROR = "They left since you asked.";
 
+export const HAS_TO_ASK_TO_JOIN = "HAS_TO_ASK_TO_JOIN";
+export const TURNED_OFF_BY_HOST = "TURNED_OFF_BY_HOST";
+
 const userKeys = z.union([z.string(), z.array(z.string())]);
 const target = z.looseObject({ userId: z.string() });
 const flag = <Name extends string>(name: Name) => z.looseObject({ [name]: z.boolean() } as Record<Name, z.ZodBoolean>);
@@ -19,7 +22,7 @@ const closing = z.looseObject({
 
 /** What a host command carries before its ack, one schema per command. */
 export const HOST_COMMAND_PAYLOADS = {
-  kickUser: target.extend({ stayId: z.string().optional() }),
+  kickUser: target.extend({ stayId: z.string().optional(), keepOut: z.boolean().optional() }),
   closeRemoteProducer: z.looseObject({ producerId: z.string() }),
   "admin:closeUserMedia": z.looseObject({
     userId: z.string(),
@@ -32,6 +35,7 @@ export const HOST_COMMAND_PAYLOADS = {
   "admin:stopUserScreenShare": target,
   "admin:muteUserAudio": target,
   promoteHost: target,
+  demoteHost: target,
   "admin:transferHost": target,
   "admin:allowUsers": z.looseObject({
     userKeys: userKeys.nullish(),
@@ -61,6 +65,7 @@ export const HOST_COMMAND_PAYLOADS = {
   setParticipantMediaPermissions: z.looseObject({
     unmuteAllowed: z.boolean().nullish(),
     videoAllowed: z.boolean().nullish(),
+    screenShareAllowed: z.boolean().nullish(),
   }),
   "admin:setPolicies": z.looseObject({
     locked: z.boolean().nullish(),
@@ -72,6 +77,7 @@ export const HOST_COMMAND_PAYLOADS = {
     reactionsDisabled: z.boolean().nullish(),
     participantUnmuteAllowed: z.boolean().nullish(),
     participantVideoAllowed: z.boolean().nullish(),
+    participantScreenShareAllowed: z.boolean().nullish(),
   }),
   "admin:broadcastNotice": z.looseObject({
     message: z.string().nullish(),

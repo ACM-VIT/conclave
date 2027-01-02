@@ -144,7 +144,7 @@ describe("the card that removes someone", () => {
       button("Remove")!.click();
       button("Remove")!.click();
     });
-    expect(removals).toEqual([{ userId: "sam#1", stayId: "first stay of sam#1" }]);
+    expect(removals).toEqual([{ userId: "sam#1", stayId: "first stay of sam#1", keepOut: true }]);
     expect(container.textContent).toContain("Removed Sam Smith.");
     expect(button("Remove")).toBeUndefined();
   });
@@ -228,7 +228,7 @@ describe("the card that removes someone", () => {
     await render();
     answerRemoval = (answer) => answer({ error: STAY_OVER_ERROR });
     await press("Remove");
-    expect(removals).toEqual([{ userId: "sam#1", stayId: "first stay of sam#1" }]);
+    expect(removals).toEqual([{ userId: "sam#1", stayId: "first stay of sam#1", keepOut: true }]);
     expect(container.textContent).toContain("Couldn’t remove Sam. They left since you asked.");
     expect(button("Remove")).toBeUndefined();
   });

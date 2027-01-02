@@ -1,6 +1,7 @@
 import type { MediaKind } from "mediasoup/types";
 import { Admin } from "../../../config/classes/Admin.js";
 import type { ProducerType } from "../../../config/classes/Client.js";
+import type { Room } from "../../../config/classes/Room.js";
 import type { RedirectData } from "../../../types.js";
 import { Logger } from "../../../utilities/loggers.js";
 import { canonicalizeClientId } from "../../clientIds.js";
@@ -22,6 +23,7 @@ import {
   rejectWaitingGuest,
   kickClient,
   rejectAllPendingUsers,
+  takeHostAway,
   toPendingUserSnapshots,
   toRoomSnapshot,
 } from "../../admin/controlPlane.js";
@@ -29,7 +31,10 @@ import {
   decisionRecordFull,
   includesSuperAdminUserKey,
   isSuperAdminClient,
-  NO_ONE_ADMITTED_ERROR,
+  NO_ONE_ADMITTED,
+  OWNER_DEMOTION_ERROR,
+  OWNER_REMOVAL_ERROR,
+  OWNER_TRANSFER_ERROR,
   SUPER_ADMIN_REMOVAL_ERROR,
 } from "../../admin/moderation.js";
 import {
@@ -162,6 +167,21 @@ const ensureAdminRoom = (
 
   return { room, adminId: currentClient.id };
 };
+
+const answersToNobody = ({ room, adminId }: { room: Room; adminId: string }): boolean => {
+  const ownKey = room.userKeysById.get(adminId);
+  return (
+    (ownKey !== undefined && room.isInCharge(ownKey)) ||
+    isSuperAdminClient(room.getClient(adminId))
+  );
+};
+
+const reachesTheOwner = (
+  guard: { room: Room; adminId: string },
+  userKeys: readonly (string | undefined)[],
+): boolean =>
+  !answersToNobody(guard) &&
+  userKeys.some((userKey) => userKey !== undefined && guard.room.isInCharge(userKey, "removal"));
 
 const toBulkMediaOptions = (
   value: unknown,
@@ -376,7 +396,7 @@ export const bindAdminListenersOncePerSocket = (
     return socket.on(command, leased);
   }) as (command: HostCommand, handler: (...args: never[]) => unknown) => unknown;
 
-  onHostAction("kickUser", ({ userId: targetId, stayId }: { userId: string; stayId?: string }, cb?: AdminAck) => {
+  onHostAction("kickUser", ({ userId: targetId, stayId, keepOut }: { userId: string; stayId?: string; keepOut?: boolean }, cb?: AdminAck) => {
     const guard = ensureAdminRoom(context);
     if ("error" in guard) {
       respond(cb, guard);
@@ -403,20 +423,28 @@ export const bindAdminListenersOncePerSocket = (
       return;
     }
 
+    if (reachesTheOwner(guard, [targetKey])) {
+      respond(cb, { error: OWNER_REMOVAL_ERROR });
+      return;
+    }
+
     if (isSuperAdminClient(guard.room.getClient(normalizedTargetId))) {
       Logger.warn(`Admin ${guard.adminId} attempted to kick super admin ${normalizedTargetId} in room ${guard.room.id}`);
       respond(cb, { error: SUPER_ADMIN_REMOVAL_ERROR });
       return;
     }
 
-    const kicked = kickClient(guard.room, normalizedTargetId, "Removed by host", {
-      io,
-      state,
-    });
+    const reason = "Removed by host";
+    const isHere = guard.room.getClient(normalizedTargetId) !== undefined;
+    const kicked =
+      keepOut && isHere && targetKey !== undefined
+        ? blockUserKey(guard.room, targetKey, { reason, kickPresent: true, io, state }).kickedUserIds
+        : kickClient(guard.room, normalizedTargetId, reason, { io, state });
     if (kicked.length === 0) {
       respond(cb, { error: "User not found" });
       return;
     }
+    if (keepOut) emitPendingUsersSnapshot(guard.room);
 
     Logger.warn(`Admin ${guard.adminId} kicked ${normalizedTargetId} in room ${guard.room.id}`);
     respond(cb, { success: true });
@@ -747,6 +775,35 @@ export const bindAdminListenersOncePerSocket = (
     });
   });
 
+  onHostAction("demoteHost", ({ userId: targetId }: { userId: string }, cb?: AdminAck) => {
+    const guard = ensureAdminRoom(context);
+    if ("error" in guard) {
+      respond(cb, guard);
+      return;
+    }
+    const { room, adminId } = guard;
+    const normalizedTargetId = normalizeUserId(targetId);
+    const target = normalizedTargetId ? room.getClient(normalizedTargetId) : undefined;
+    const targetKey = target && room.userKeysById.get(target.id);
+    if (!target || !targetKey) {
+      respond(cb, { error: "User not found" });
+      return;
+    }
+    const ownKey = room.userKeysById.get(adminId);
+    if (ownKey !== undefined && room.isSamePerson(ownKey, targetKey, "rights")) {
+      respond(cb, { error: "You can't take host away from yourself." });
+      return;
+    }
+    if (room.isInCharge(targetKey) || isSuperAdminClient(target)) {
+      respond(cb, { error: OWNER_DEMOTION_ERROR });
+      return;
+    }
+
+    takeHostAway(room, targetKey);
+    Logger.info(`Host privileges taken away in room ${room.id}: ${adminId} -> ${target.id}`);
+    respond(cb, { success: true, hostUserIds: room.getAdminUserIds() });
+  });
+
   onHostAction("admin:transferHost", ({ userId: targetId }: { userId: string }, cb?: AdminAck) => {
     const guard = ensureAdminRoom(context);
     if ("error" in guard) {
@@ -773,6 +830,11 @@ export const bindAdminListenersOncePerSocket = (
     const targetUserKey = currentRoom.userKeysById.get(normalizedTargetId);
     if (!targetUserKey) {
       respond(cb, { error: "User identity not found" });
+      return;
+    }
+
+    if (currentRoom.keyInCharge !== null && !answersToNobody(guard)) {
+      respond(cb, { error: OWNER_TRANSFER_ERROR });
       return;
     }
 
@@ -920,7 +982,7 @@ export const bindAdminListenersOncePerSocket = (
 
       respond(cb, {
         ...(allowed.length === 0
-          ? { success: false, error: NO_ONE_ADMITTED_ERROR }
+          ? NO_ONE_ADMITTED
           : { success: true }),
         allowed,
         refused,
@@ -962,6 +1024,11 @@ export const bindAdminListenersOncePerSocket = (
       }
       if (userKeys.length === 0) {
         respond(cb, { error: "At least one user key is required" });
+        return;
+      }
+
+      if (reachesTheOwner(guard, userKeys)) {
+        respond(cb, { error: OWNER_REMOVAL_ERROR });
         return;
       }
 
@@ -1036,6 +1103,7 @@ export const bindAdminListenersOncePerSocket = (
       for (const userKey of userKeys) {
         guard.room.unblockUser(userKey);
       }
+      emitPendingUsersSnapshot(guard.room);
 
       respond(cb, {
         success: true,
@@ -1067,6 +1135,11 @@ export const bindAdminListenersOncePerSocket = (
       }
       if (userKeys.length === 0) {
         respond(cb, { error: "At least one user key is required" });
+        return;
+      }
+
+      if (reachesTheOwner(guard, userKeys)) {
+        respond(cb, { error: OWNER_REMOVAL_ERROR });
         return;
       }
 
@@ -1103,6 +1176,10 @@ export const bindAdminListenersOncePerSocket = (
       }
       if (!normalizedRoomId) {
         respond(cb, { error: "Invalid target room ID" });
+        return;
+      }
+      if (reachesTheOwner(guard, [guard.room.userKeysById.get(normalizedTargetId)])) {
+        respond(cb, { error: OWNER_REMOVAL_ERROR });
         return;
       }
       const targetClient = guard.room.getClient(normalizedTargetId);
@@ -1406,7 +1483,7 @@ export const bindAdminListenersOncePerSocket = (
   onHostAction(
     "setParticipantMediaPermissions",
     (
-      data: { unmuteAllowed?: boolean; videoAllowed?: boolean },
+      data: { unmuteAllowed?: boolean; videoAllowed?: boolean; screenShareAllowed?: boolean },
       cb?: AdminAck,
     ) => {
       const guard = ensureAdminRoom(context);
@@ -1420,7 +1497,9 @@ export const bindAdminListenersOncePerSocket = (
           : undefined;
       const videoAllowed =
         typeof data?.videoAllowed === "boolean" ? data.videoAllowed : undefined;
-      if (unmuteAllowed === undefined && videoAllowed === undefined) {
+      const screenShareAllowed =
+        typeof data?.screenShareAllowed === "boolean" ? data.screenShareAllowed : undefined;
+      if ([unmuteAllowed, videoAllowed, screenShareAllowed].every((each) => each === undefined)) {
         respond(cb, { error: "Invalid participant media permissions" });
         return;
       }
@@ -1428,12 +1507,14 @@ export const bindAdminListenersOncePerSocket = (
       const update = applyRoomPolicyUpdate(io, state, guard.room, {
         participantUnmuteAllowed: unmuteAllowed,
         participantVideoAllowed: videoAllowed,
+        participantScreenShareAllowed: screenShareAllowed,
       });
       respond(cb, {
         success: true,
         changed: update.changed,
         unmuteAllowed: guard.room.isParticipantUnmuteAllowed,
         videoAllowed: guard.room.isParticipantVideoAllowed,
+        screenShareAllowed: guard.room.isParticipantScreenShareAllowed,
       });
     },
   );
@@ -1451,6 +1532,7 @@ export const bindAdminListenersOncePerSocket = (
         reactionsDisabled?: boolean;
         participantUnmuteAllowed?: boolean;
         participantVideoAllowed?: boolean;
+        participantScreenShareAllowed?: boolean;
       },
       cb?: AdminAck,
     ) => {
@@ -1485,6 +1567,10 @@ export const bindAdminListenersOncePerSocket = (
           typeof data?.participantVideoAllowed === "boolean"
             ? data.participantVideoAllowed
             : undefined,
+        participantScreenShareAllowed:
+          typeof data?.participantScreenShareAllowed === "boolean"
+            ? data.participantScreenShareAllowed
+            : undefined,
       });
 
       respond(cb, {
@@ -1500,6 +1586,7 @@ export const bindAdminListenersOncePerSocket = (
           reactionsDisabled: guard.room.isReactionsDisabled,
           participantUnmuteAllowed: guard.room.isParticipantUnmuteAllowed,
           participantVideoAllowed: guard.room.isParticipantVideoAllowed,
+          participantScreenShareAllowed: guard.room.isParticipantScreenShareAllowed,
         },
       });
     },
