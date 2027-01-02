@@ -13,6 +13,7 @@ import {
   Headphones,
   Loader2,
   MessageCircleQuestion,
+  Mic,
   MonitorPlay,
   VolumeX,
 } from "lucide-react";
@@ -141,6 +142,8 @@ import {
 import { useCameraAccessBlocked } from "../hooks/useCameraAccessBlocked";
 import { useIsCallStruggling } from "../hooks/useFrozenVideo";
 import { useStableSpeakerId } from "../hooks/useStableSpeakerId";
+import type { MutedTalkNote } from "../hooks/useMutedTalkNote";
+import type { SilentMicrophone } from "../hooks/useSilentMicrophone";
 import {
   type VideoEffectsState,
 } from "../lib/video-effects";
@@ -227,6 +230,8 @@ interface MeetsMainContentProps {
   isCameraHeldBack?: boolean;
   isMuted: boolean;
   isMicrophoneStarting: boolean;
+  mutedTalkNote: MutedTalkNote;
+  silentMicrophone: SilentMicrophone;
   isHandRaised: boolean;
   participants: Map<string, Participant>;
   isMirrorCamera: boolean;
@@ -280,6 +285,7 @@ interface MeetsMainContentProps {
   sendChat: (content: string, options?: SendChatMessageOptions) => Promise<void>;
   askAssistant: (content: string) => Promise<AssistantOutcome>;
   confirmAiUse: ConfirmAiUse;
+  connectedDeviceNotice: ReactNode;
   liveNotesNotice: ReactNode;
   voiceAssistantNotice: ReactNode;
   sendChatGif: (gif: ChatGifAttachment) => void;
@@ -511,6 +517,8 @@ export default function MeetsMainContent({
   isCameraHeldBack = false,
   isMuted,
   isMicrophoneStarting,
+  mutedTalkNote,
+  silentMicrophone,
   isHandRaised,
   participants,
   isMirrorCamera,
@@ -562,6 +570,7 @@ export default function MeetsMainContent({
   sendChat,
   askAssistant,
   confirmAiUse,
+  connectedDeviceNotice,
   liveNotesNotice,
   voiceAssistantNotice,
   sendChatGif,
@@ -928,6 +937,7 @@ export default function MeetsMainContent({
   const [isVideoEffectsOpen, setIsVideoEffectsOpen] = useState(false);
   const [isViewPanelOpen, setIsViewPanelOpen] = useState(false);
   const [isDeviceSettingsOpen, setIsDeviceSettingsOpen] = useState(false);
+  const [settingsInitialTab, setSettingsInitialTab] = useState<"video" | "audio">("video");
   const [isTranscriptOpen, setIsTranscriptOpen] = useState(false);
   const [isAiPanelOpen, setIsAiPanelOpen] = useState(false);
   const [transcriptInitialTab, setTranscriptInitialTab] = useState<
@@ -1530,12 +1540,9 @@ export default function MeetsMainContent({
     setIsViewPanelOpen(false);
   }, []);
 
-  const handleToggleDeviceSettings = useCallback(() => {
-    const opening = !isDeviceSettingsOpen;
-    if (opening && isChatOpenRef.current) {
-      toggleChat();
-    }
-    if (opening) {
+  const openDeviceSettings = useCallback(
+    (tab: "video" | "audio") => {
+      if (isChatOpenRef.current) toggleChat();
       setIsParticipantsOpen(false);
       setIsHostControlsOpen(false);
       setIsVideoEffectsOpen(false);
@@ -1543,9 +1550,16 @@ export default function MeetsMainContent({
       setIsTranscriptOpen(false);
       setIsAiPanelOpen(false);
       setActivityPanel(null);
-    }
-    setIsDeviceSettingsOpen(opening);
-  }, [isDeviceSettingsOpen, setIsParticipantsOpen, toggleChat]);
+      setSettingsInitialTab(tab);
+      setIsDeviceSettingsOpen(true);
+    },
+    [setIsParticipantsOpen, toggleChat],
+  );
+
+  const handleToggleDeviceSettings = useCallback(() => {
+    if (isDeviceSettingsOpen) setIsDeviceSettingsOpen(false);
+    else openDeviceSettings("video");
+  }, [isDeviceSettingsOpen, openDeviceSettings]);
 
   const handleCloseDeviceSettings = useCallback(() => {
     setIsDeviceSettingsOpen(false);
@@ -2063,6 +2077,7 @@ export default function MeetsMainContent({
     isMuted,
     isMicrophoneUnmuteDisabled: isParticipantMicrophoneActivationBlocked,
     isMicrophoneStarting,
+    mutedTalkNote,
     isCameraOff,
     isCameraEnableDisabled: isParticipantCameraActivationBlocked,
     isAudioOnly: viewSettings.audioOnlyMode,
@@ -2218,6 +2233,17 @@ export default function MeetsMainContent({
             isSecondDevice={entry.isSecondDevice}
             onDismiss={entry.onSecondDeviceNoticeDismiss}
           />
+          <InCallNotice show={silentMicrophone.isShown && !isDeviceSettingsOpen}>
+            <InCallNoticeCard
+              tone="warning"
+              icon={Mic}
+              title="No sound from your microphone"
+              actionLabel="Change"
+              onAction={() => openDeviceSettings("audio")}
+              onDismiss={silentMicrophone.dismiss}
+            />
+          </InCallNotice>
+          <InCallNotice show={Boolean(connectedDeviceNotice)}>{connectedDeviceNotice}</InCallNotice>
           <InCallNotice show={!isWebinarAttendee && participantAudioBlocked}>
             <InCallNoticeCard
               tone="warning"
@@ -3006,6 +3032,7 @@ export default function MeetsMainContent({
                 connectionStats,
                 isCameraPermissionBlocked,
                 onOpenEffects: isCameraPermissionBlocked ? undefined : handleToggleVideoEffects,
+                initialTab: settingsInitialTab,
                 onClose: handleCloseDeviceSettings,
               }
             : null

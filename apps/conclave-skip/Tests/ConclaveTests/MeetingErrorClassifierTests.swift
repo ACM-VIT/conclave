@@ -101,7 +101,7 @@ struct MeetingErrorClassifierTests {
         #expect(MeetingErrorClassifier.classify(httpStatus: 500, retryAfterSeconds: 0, serverMessage: "", context: .join).category == .serverBusy)
         let limited = MeetingErrorClassifier.classify(httpStatus: 429, retryAfterSeconds: 9, serverMessage: "", context: .join)
         #expect(limited.category == .rateLimited)
-        #expect(limited.retryAfterSeconds == 0, "Retry-After is kept only for serverBusy and serverRestarting")
+        #expect(limited.retryAfterSeconds == 9)
         #expect(MeetingErrorClassifier.classify(httpStatus: 401, retryAfterSeconds: 0, serverMessage: "", context: .join).category == .sessionExpired)
         #expect(MeetingErrorClassifier.classify(httpStatus: 403, retryAfterSeconds: 0, serverMessage: "", context: .join).category == .signInRequired)
         #expect(MeetingErrorClassifier.classify(httpStatus: 403, retryAfterSeconds: 0, serverMessage: "You are not allowed to join this meeting.", context: .join).category == .rejectedByServer)

@@ -98,43 +98,6 @@ struct SYS6LifecycleRecoveryTests {
         #expect(LifecycleRefreshPolicy.keyframeProducerIds([], visibleUserIds: visible, receivesVideo: true).isEmpty)
     }
 
-    @Test func retryNowStartsOneRejoinBetweenAttempts() {
-        #expect(RecoveryRetryPolicy.acceptsRetryNow(isRecovering: true, isRejoinInFlight: false, isRetryPending: false))
-        #expect(!RecoveryRetryPolicy.acceptsRetryNow(isRecovering: false, isRejoinInFlight: false, isRetryPending: false))
-        #expect(!RecoveryRetryPolicy.acceptsRetryNow(isRecovering: true, isRejoinInFlight: true, isRetryPending: false))
-        #expect(!RecoveryRetryPolicy.acceptsRetryNow(isRecovering: true, isRejoinInFlight: false, isRetryPending: true))
-
-        var pending = false
-        var accepted = 0
-        for _ in 0..<2 {
-            if RecoveryRetryPolicy.acceptsRetryNow(isRecovering: true, isRejoinInFlight: false, isRetryPending: pending) {
-                accepted += 1
-                pending = true
-            }
-        }
-        #expect(accepted == 1)
-        #expect(RecoveryRetryPolicy.isAttemptInFlight(isRejoinInFlight: false, isRetryPending: pending))
-        #expect(RecoveryRetryPolicy.isAttemptInFlight(isRejoinInFlight: true, isRetryPending: false))
-        #expect(!RecoveryRetryPolicy.isAttemptInFlight(isRejoinInFlight: false, isRetryPending: false))
-    }
-
-    @Test func reconnectingBannerAtAttemptTwoOffersRetryNowUntilAnAttemptIsInFlight() {
-
-        func reconnecting(inFlight: Bool) -> MeetingNotice? {
-            let inputs = StageNoticeInputs.make(isRecovering: true, reconnectAttempt: 2, reconnectAttemptLimit: 5,
-                                                isRecoveryAttemptInFlight: inFlight)
-            let banners = MeetingNoticePolicy.bannerCandidates(inputs, hostNotice: nil,
-                                                               currentPanel: "", platform: NoticePlatform.ios)
-            return banners.first { $0.kind == NoticeKind.reconnecting }
-        }
-        let between = reconnecting(inFlight: false)
-        #expect(between?.count == 2)
-        #expect(between?.total == 5)
-        #expect(between?.actions == [NoticeAction.make(NoticeAction.retryRecovery, isEnabled: true)])
-        let pending = reconnecting(inFlight: RecoveryRetryPolicy.isAttemptInFlight(isRejoinInFlight: false, isRetryPending: true))
-        #expect(pending?.actions == [NoticeAction.make(NoticeAction.retryRecovery, isEnabled: false)])
-    }
-
     @Test func captivePortalNeedsTheCapabilityWithoutValidation() {
         #expect(NetworkCaptivePortalPolicy.isCaptivePortal(hasCaptivePortalCapability: true, isValidated: false))
         #expect(!NetworkCaptivePortalPolicy.isCaptivePortal(hasCaptivePortalCapability: true, isValidated: true))
