@@ -3,6 +3,8 @@ import type { Room } from "../config/classes/Room.js";
 import { forceCloseRoom, isCurrentRoom, noteMeetingOver } from "./rooms.js";
 import type { SfuState } from "./state.js";
 
+export const DEFAULT_END_ROOM_MESSAGE = "This meeting has been ended by the host.";
+
 export const endRoomForEveryone = (
   io: SocketIOServer,
   state: SfuState,

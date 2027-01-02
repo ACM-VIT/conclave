@@ -1,8 +1,7 @@
 import type { Client } from "../../../config/classes/Client.js";
 import type { Room } from "../../../config/classes/Room.js";
 import type { ChatHistorySnapshot, ChatMessage } from "../../../types.js";
-
-const readsPublicChat = (client: Client): boolean => !client.isObserver;
+import { isOnStage } from "../stageChannel.js";
 
 const asReadBy =
   (client: Client) =>
@@ -10,7 +9,7 @@ const asReadBy =
     sendId && message.userId === client.id ? { ...message, sendId } : message;
 
 export const emitChatHistorySnapshot = (client: Client, room: Room): void => {
-  if (!readsPublicChat(client)) return;
+  if (!isOnStage(client)) return;
   client.socket.emit("chatHistorySnapshot", {
     messages: room.getChatHistorySnapshot().map(asReadBy(client)),
     roomId: room.id,

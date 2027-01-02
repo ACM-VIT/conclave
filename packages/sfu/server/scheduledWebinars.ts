@@ -268,6 +268,8 @@ export const buildScheduledWebinar = (
   return { webinar, inviteCodeHash };
 };
 
+export const WEBINAR_CONCLUDED = "This webinar has already concluded.";
+
 export const isConcludedWebinar = (webinar: ScheduledWebinar): boolean =>
   webinar.status === "ended" || webinar.status === "cancelled";
 
@@ -277,7 +279,7 @@ export const applyScheduledWebinarUpdate = (
   context: WebinarSlugContext & { now: number },
 ): { webinar: ScheduledWebinar; inviteCodeHashChange: { value: string | null } | null } => {
   if (isConcludedWebinar(existing)) {
-    throw new InvalidInput("This webinar has already concluded.");
+    throw new InvalidInput(WEBINAR_CONCLUDED);
   }
   const next: ScheduledWebinar = { ...existing, coHosts: [...existing.coHosts] };
   let inviteCodeHashChange: { value: string | null } | null = null;
@@ -460,6 +462,7 @@ export const resolveScheduledWebinarAttendeeEntry = (
   const isOpen =
     canonicalizeClientId(webinar.clientId) === canonicalizeClientId(clientId) &&
     !isConcludedWebinar(webinar) &&
+    !webinar.isTurnedOff &&
     (webinar.status === "live" || isWithinEarlyEntryWindow(webinar, now));
   return { kind: isOpen ? "open" : "closed", webinar };
 };
@@ -544,5 +547,6 @@ export const normalizeStoredWebinar = (raw: unknown): ScheduledWebinar | null =>
       typeof record.coHostInviteTokenHash === "string" ? record.coHostInviteTokenHash : null,
     coHostInviteTokenCreatedAt: storedTimestampOrNull(record.coHostInviteTokenCreatedAt) || null,
     inviteCodeHash: typeof record.inviteCodeHash === "string" ? record.inviteCodeHash : null,
+    ...(record.isTurnedOff === true ? { isTurnedOff: true } : {}),
   };
 };

@@ -97,14 +97,14 @@ describe("scheduled webinar room config", async () => {
     expect(config.locked).toBe(true);
   });
 
-  it("locks the room when the schedule ends and reopens it if the schedule is reopened", async () => {
+  it("closes and locks the room when the schedule ends and reopens it if the schedule is reopened", async () => {
     const state = makeState();
     const webinar = scheduledWebinar();
     const config = await publishWebinar(state, webinar);
 
     webinar.status = "ended";
     await publishWebinar(state, webinar);
-    expect(config).toMatchObject({ enabled: true, locked: true });
+    expect(config).toMatchObject({ enabled: false, locked: true });
 
     webinar.status = "live";
     await publishWebinar(state, webinar);

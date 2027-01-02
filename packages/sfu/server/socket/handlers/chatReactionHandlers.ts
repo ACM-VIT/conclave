@@ -8,6 +8,7 @@ import { Admin } from "../../../config/classes/Admin.js";
 import type { ConnectionContext } from "../context.js";
 import { respond } from "./ack.js";
 import { RATE_LIMITS, takeToken } from "../rateLimit.js";
+import { stageChannelOf } from "../stageChannel.js";
 
 type ChatReactResponse =
   | { success: true; reactions: ChatMessageReaction[] }
@@ -89,7 +90,7 @@ export const registerChatReactionHandlers = (
         };
 
         socket
-          .to(context.currentRoom.channelId)
+          .to(stageChannelOf(context.currentRoom.channelId))
           .emit("chat:reactionChanged", notification);
         respond(callback, { success: true, reactions: result.reactions });
       } catch (error) {

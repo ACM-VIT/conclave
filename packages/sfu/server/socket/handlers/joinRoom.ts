@@ -79,7 +79,7 @@ import {
 import {
   attendeeRoomIdOf,
   deferWebinarRoomNotice,
-  hasConcludedSchedule,
+  isWebinarRunningHere,
   notifyRoomConfig,
   readWebinarScheduleForJoin,
   refreshWebinarRoomConfig,
@@ -114,9 +114,11 @@ import { emitToHost } from "../../admin/hostOnlyEvents.js";
 import { getSocketAuthUser } from "../auth.js";
 import type { ConnectionContext } from "../context.js";
 import { attachLegacyQaFeed } from "../../apps/authority/legacyWebinarQa.js";
+import { viewerKeyOf } from "../../webinarAudience.js";
 import { respond } from "./ack.js";
 import { emitChatHistorySnapshot } from "./chatHistory.js";
 import { emitGameSnapshot } from "./gameHandlers.js";
+import { joinRoomChannels, leaveRoomChannels } from "../stageChannel.js";
 import { openJoinTransports } from "./transportHandlers.js";
 import {
   clearBrowserState,
@@ -366,8 +368,26 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
           return;
         }
 
+        const viewerKey = viewerKeyOf(clientId, requestedRoomId, seatIdOf(userKey, identity.sessionId));
+        let changedWebinarConfig: string | undefined;
+        const deferWebinarNotice = (channelId: string) => {
+          changedWebinarConfig = channelId;
+          deferWebinarRoomNotice(state, channelId);
+        };
+        const announceChangedWebinar = () => {
+          if (changedWebinarConfig && takeDeferredWebinarRoomNotice(state, changedWebinarConfig)) {
+            notifyRoomConfig(state, () => io)(changedWebinarConfig);
+          }
+        };
+
         const refuseWebinarNotLive = async (scheduled?: ScheduledWebinar): Promise<void> => {
           const error = "Webinar is not live.";
+          announceChangedWebinar();
+          const stopped = state.putOutViewers.noticeFor(viewerKey);
+          if (stopped) {
+            respond(callback, { error, roomEnded: stopped });
+            return;
+          }
           const lookup = () => state.roomEndings.forWebinar(requestedRoomId, clientId);
           if (scheduled) {
             state.roomEndings.webinarClaimed(
@@ -385,11 +405,6 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
         endJoinTurn = await takeJoinTurn(state, seatIdOf(userKey, identity.sessionId));
         if (overtaken()) return;
         let roomId = requestedRoomId;
-        let changedWebinarConfig: string | undefined;
-        const deferWebinarNotice = (channelId: string) => {
-          changedWebinarConfig = channelId;
-          deferWebinarRoomNotice(state, channelId);
-        };
         let scheduledWebinarForAttendee: ReturnType<
           typeof resolveScheduledWebinarAttendeeEntry
         >["webinar"] = null;
@@ -400,7 +415,8 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
               const result = resolveScheduledWebinarAttendeeEntry(schedule?.value ?? null, clientId);
               return {
                 result,
-                publish: isLatestJoin() && socket.connected && result.kind === "open",
+                publish: isLatestJoin() && socket.connected &&
+                  (result.kind === "open" || (schedule !== null && isWebinarRunningHere(state, schedule.value))),
               };
             },
           );
@@ -500,11 +516,10 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
         }
         // A host invite ("bring on stage") lets an attendee identity rejoin as
         // a full participant; the promotion registry lives on the live room.
-        // Honored only while webinar mode is on, so a stale invite can never
-        // bypass an ordinary meeting's lock or invite code later.
+        const isOnStage = knownRoom?.getClient(userId)?.isWebinarAttendee === false;
         let isWebinarPromotedJoin =
           !isWebinarAttendeeJoin &&
-          Boolean(preexistingWebinarConfig?.enabled) &&
+          (preexistingWebinarConfig?.enabled === true || isOnStage) &&
           Boolean(
             state.rooms
               .get(resolvedChannelId)
@@ -957,7 +972,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
 
           const peers = io.to(roomChannelId);
           const replacedBy = isWebinarAttendeeJoin ? undefined : userId;
-          vacateSeat({ state, room, userId: targetUserId, peers, replacedBy });
+          vacateSeat({ state, room, userId: targetUserId, sender: io, replacedBy });
           if (client.socket.id !== socket.id) {
             if (wasAbsent) {
               client.socket.conn.close(true);
@@ -972,7 +987,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
 
         if (isWebinarAttendeeJoin) {
           if (!webinarConfig.enabled) {
-            respond(callback, { error: "Webinar is not enabled." });
+            await refuseWebinarNotLive(scheduledWebinarForAttendee ?? undefined);
             return;
           }
 
@@ -1024,7 +1039,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
             }
           }
 
-          if (webinarConfig.locked && (!isAlreadyLetIn || hasConcludedSchedule(webinarConfig))) {
+          if (webinarConfig.locked && !isAlreadyLetIn) {
             respond(callback, { error: "Webinar is locked." });
             return;
           }
@@ -1286,9 +1301,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
         }
 
         if (!existingWebinarConfig) state.webinarConfigs.set(roomChannelId, webinarConfig);
-        if (changedWebinarConfig && takeDeferredWebinarRoomNotice(state, changedWebinarConfig)) {
-          notifyRoomConfig(state, () => io)(changedWebinarConfig);
-        }
+        announceChangedWebinar();
         context.currentUserKey = userKey;
         guestClaim.clearUnheldBinding?.();
         for (const key of formerWaits.keys()) room.removePendingClient(key);
@@ -1404,7 +1417,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
             state,
             room: previousRoom,
             userId: previousClientId,
-            peers: previousPeers,
+            leaving: socket,
           });
           ensureHost(io, state, previousRoom, previousPeers);
 
@@ -1427,6 +1440,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
             stayId: existingClient?.stayId,
             socket,
             mode: "webinar_attendee",
+            viewerKey,
             mediaCapabilities: data?.mediaCapabilities,
           });
         } else {
@@ -1442,7 +1456,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
           forceDisplayName: hasDisplayNameOverride,
           guestProof: guestClaim.bindTo,
         });
-        const joiningChannel = socket.join(roomChannelId);
+        const joiningChannel = joinRoomChannels(socket, context.currentClient, roomChannelId);
         context.currentRoom.addClient(context.currentClient);
         for (const kind of new Set(replacedSeats.flatMap((seat) => seat.turnedOffByHost.kinds))) {
           turnOff(room, context.currentClient, kind);
@@ -1496,7 +1510,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
         // the identity checks above and this seat, so a second join under the
         // same user key is always judged against the seat.
         if (previousRoomToLeave) {
-          await socket.leave(previousRoomToLeave.channelId);
+          await leaveRoomChannels(socket, previousRoomToLeave.channelId);
           cleanupRoom(state, previousRoomToLeave);
           if (stopped()) return;
         }

@@ -68,6 +68,31 @@ export class RoomEndings {
   }
 }
 
+type PutOut = { notice: RoomEndedNotification; viewers: Set<string>; timer: NodeJS.Timeout };
+
+export class PutOutViewers {
+  private readonly rooms = new Map<string, PutOut>();
+
+  remember(channelId: string, notice: RoomEndedNotification, viewers: readonly string[]): void {
+    const earlier = this.rooms.get(channelId)?.viewers ?? [];
+    this.forgetRoom(channelId);
+    const timer = setTimeout(() => this.forgetRoom(channelId), ROOM_RECOVERY_PASS_TTL_MS).unref();
+    this.rooms.set(channelId, { notice, viewers: new Set([...earlier, ...viewers]), timer });
+  }
+
+  noticeFor(viewer: string): RoomEndedNotification | null {
+    for (const { notice, viewers } of this.rooms.values()) {
+      if (viewers.has(viewer)) return notice;
+    }
+    return null;
+  }
+
+  forgetRoom(channelId: string): void {
+    clearTimeout(this.rooms.get(channelId)?.timer);
+    this.rooms.delete(channelId);
+  }
+}
+
 export class WebinarLinks extends Map<string, WebinarLinkTarget> {
   constructor(private readonly endings: RoomEndings) {
     super();

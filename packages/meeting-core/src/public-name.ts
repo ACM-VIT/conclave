@@ -1,6 +1,7 @@
 const EMAIL_ADDRESS = /[^\s@]@[^\s@]+\.[^\s@]/;
 
 export const UNNAMED_PARTICIPANT = "Participant";
+export const UNNAMED_GUEST = "Guest";
 
 export interface PresenterName {
   userId: string;

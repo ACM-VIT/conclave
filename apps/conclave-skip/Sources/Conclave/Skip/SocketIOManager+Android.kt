@@ -497,7 +497,8 @@ internal class SocketIOManager {
                 if (redirectUrl != null) {
                     throw JoinRoomRedirectException(errorMessage, redirectUrl)
                 }
-                throw JoinRefusal(message = errorMessage, hasEnded = errorObject?.optJSONObject("roomEnded") != null)
+                val ending = errorObject?.optJSONObject("roomEnded")
+                throw JoinRefusal(message = errorMessage, endNotice = ending?.let { stringField(it, "message") ?: errorMessage })
             }
 
             val (rtpCapabilitiesJson, response) = withContext(Dispatchers.Default) {

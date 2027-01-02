@@ -100,7 +100,6 @@ export function useMeetState({ initialRoomId, deviceIntents }: UseMeetStateOptio
   const [webinarRole, setWebinarRole] = useState<
     "attendee" | "participant" | "host" | null
   >(null);
-  const [webinarLink, setWebinarLink] = useState<string | null>(null);
   const [webinarSpeakerUserId, setWebinarSpeakerUserId] = useState<string | null>(
     null,
   );
@@ -195,8 +194,6 @@ export function useMeetState({ initialRoomId, deviceIntents }: UseMeetStateOptio
     setWebinarConfig,
     webinarRole,
     setWebinarRole,
-    webinarLink,
-    setWebinarLink,
     webinarSpeakerUserId,
     webinarQaEntries,
     setWebinarQaEntries,

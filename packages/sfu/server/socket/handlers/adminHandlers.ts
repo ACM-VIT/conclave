@@ -44,7 +44,7 @@ import {
   ROOM_LEASE_UNCONFIRMED_ERROR,
   withSharedWriteScope,
 } from "../../rooms.js";
-import { endRoomForEveryone } from "../../endRoom.js";
+import { DEFAULT_END_ROOM_MESSAGE, endRoomForEveryone } from "../../endRoom.js";
 import { getSocketAuthUser } from "../auth.js";
 import type { ConnectionContext } from "../context.js";
 import {
@@ -58,8 +58,6 @@ import { respond } from "./ack.js";
 
 export const INVALID_HOST_COMMAND_ERROR = "That request was not valid.";
 
-const DEFAULT_END_ROOM_MESSAGE =
-  "This meeting has been ended by the host.";
 const MAX_END_ROOM_DELAY_MS = 30000;
 const LEAVE_ON_THEIR_OWN_MS = 400;
 const MAX_USER_ID_LENGTH = 512;

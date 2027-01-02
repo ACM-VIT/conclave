@@ -21,6 +21,7 @@ export interface ClientOptions {
   stayId?: string;
   socket: Socket;
   mode?: ClientMode;
+  viewerKey?: string;
   mediaCapabilities?: ClientMediaCapabilities;
 }
 
@@ -106,6 +107,7 @@ export class Client {
   public readonly stayId: string;
   public readonly socket: Socket;
   public readonly mode: ClientMode;
+  public readonly viewerKey: string | null;
   public mediaCapabilities: NormalizedWebcamCodecCapabilities | null;
 
   public producerTransport: WebRtcTransport | null = null;
@@ -142,6 +144,7 @@ export class Client {
     } else {
       this.mode = "participant";
     }
+    this.viewerKey = options.viewerKey ?? null;
     this.mediaCapabilities = normalizeClientMediaCapabilities(
       options.mediaCapabilities,
     );

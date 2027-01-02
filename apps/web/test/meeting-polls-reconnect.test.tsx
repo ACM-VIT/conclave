@@ -39,14 +39,12 @@ const latest = () => renders[renders.length - 1];
 function Probe({
   isJoined,
   connectionState,
-  isWebinarAttendee,
 }: {
   isJoined: boolean;
   connectionState: ConnectionState;
-  isWebinarAttendee: boolean;
 }) {
   const hold = useReconnectHold({ isJoined, connectionState });
-  const polls = useMeetingPolls({ hold, isWebinarAttendee });
+  const polls = useMeetingPolls({ hold });
   current = polls;
   renders.push({
     isAvailable: polls.isAvailable,
@@ -62,18 +60,16 @@ const mount = async ({
   connectionState = connected ? "joined" : "reconnecting",
   socketOpen = connected,
   isJoined = true,
-  isWebinarAttendee = false,
 }: {
   connected?: boolean;
   connectionState?: ConnectionState;
   socketOpen?: boolean;
   isJoined?: boolean;
-  isWebinarAttendee?: boolean;
 } = {}) => {
   await act(async () =>
     root.render(
       <AuthorityProvider socket={socketOpen ? socket : null} joined={connectionState === "joined"}>
-        <Probe isJoined={isJoined} connectionState={connectionState} isWebinarAttendee={isWebinarAttendee} />
+        <Probe isJoined={isJoined} connectionState={connectionState} />
       </AuthorityProvider>,
     ),
   );
@@ -187,16 +183,6 @@ it("lets polls go when the person leaves the meeting while the connection is dow
   await mount({ connected: false, isJoined: false });
 
   expect(latest()).toEqual({ isAvailable: false, ids: [], canManage: false, canVote: false });
-});
-
-it("lets polls go when the person becomes a webinar attendee while the connection is down", async () => {
-  await mount();
-  await offer();
-  await sendView();
-
-  await mount({ connected: false, isWebinarAttendee: true });
-
-  expect(latest().isAvailable).toBe(false);
 });
 
 it("shows no polls while a new view comes in parts, and keeps the host's composer", async () => {

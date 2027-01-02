@@ -176,6 +176,7 @@ import { resolveEffectiveCameraPublishSettings } from "./lib/media-quality-setti
 import { isSelfViewMirrored, writeMirrorMyVideo } from "./lib/mirror-my-video";
 import { findScreenShareBlock } from "./lib/screen-share-block";
 import { ServerError } from "./lib/server-error";
+import { readStoredGuest, storeGuest } from "./lib/stored-guest";
 import {
   clearMediaDeviceError,
   isSystemUserId,
@@ -230,7 +231,6 @@ const MEDIA_BLOCKED_ALERT: MeetError = {
   message: NETWORK_BLOCKED_MESSAGE,
   recoverable: true,
 };
-const GUEST_USER_STORAGE_KEY = "conclave:guest-user";
 const DEBUG_VIDEO_EFFECTS_STORAGE_KEY = "conclave:debug-video-effects";
 const VIDEO_EFFECTS_STORAGE_KEY = "conclave:video-effects";
 
@@ -537,12 +537,12 @@ export default function MeetsClient({
     if (guestStorageReady || typeof window === "undefined") return;
     if (isAuthSessionPending) return;
     if (!user && !authSessionUser?.id) {
-      const storedGuestRaw = window.localStorage.getItem(GUEST_USER_STORAGE_KEY);
+      const storedGuestRaw = readStoredGuest();
       const storedGuest = parseGuestUser(storedGuestRaw);
       if (storedGuest) {
         setCurrentUser(storedGuest);
       } else if (storedGuestRaw) {
-        window.localStorage.removeItem(GUEST_USER_STORAGE_KEY);
+        storeGuest(null);
       }
     }
     setGuestStorageReady(true);
@@ -550,26 +550,14 @@ export default function MeetsClient({
 
   useEffect(() => {
     if (!guestStorageReady || typeof window === "undefined") return;
-    if (isGuestUser(currentUser)) {
-      window.localStorage.setItem(
-        GUEST_USER_STORAGE_KEY,
-        JSON.stringify(currentUser),
-      );
-      return;
-    }
-    window.localStorage.removeItem(GUEST_USER_STORAGE_KEY);
+    storeGuest(isGuestUser(currentUser) ? currentUser : null);
   }, [currentUser, guestStorageReady]);
-
-  const clearGuestStorage = useCallback(() => {
-    if (typeof window === "undefined") return;
-    window.localStorage.removeItem(GUEST_USER_STORAGE_KEY);
-  }, []);
 
   useEffect(() => {
     if (!user?.id) return;
     const nextUser = normalizeSessionUser(user);
     if (!nextUser) return;
-    clearGuestStorage();
+    storeGuest(null);
     setCurrentUser((current) => {
       if (
         current?.id === nextUser.id &&
@@ -581,14 +569,14 @@ export default function MeetsClient({
       return nextUser;
     });
     setCurrentIsAdmin(isAdmin);
-  }, [clearGuestStorage, isAdmin, user]);
+  }, [isAdmin, user]);
 
   useEffect(() => {
     const nextUser = authSessionUser
       ? normalizeSessionUser(authSessionUser)
       : undefined;
     if (!nextUser) return;
-    clearGuestStorage();
+    storeGuest(null);
     setCurrentUser((current) => {
       if (
         current?.id === nextUser.id &&
@@ -604,7 +592,6 @@ export default function MeetsClient({
     authSessionUser?.email,
     authSessionUser?.id,
     authSessionUser?.name,
-    clearGuestStorage,
     isAdmin,
   ]);
 
@@ -689,8 +676,6 @@ export default function MeetsClient({
     setWebinarConfig,
     webinarRole,
     setWebinarRole,
-    webinarLink,
-    setWebinarLink,
     webinarSpeakerUserId,
     setWebinarSpeakerUserId,
     webinarQaEntries,
@@ -2539,6 +2524,7 @@ export default function MeetsClient({
     adoptJoinIdentity,
     getJoinInfo,
     joinMode,
+    isIdentityReady: guestStorageReady,
     requestInviteCode,
     displayNameInput,
     localStream,
@@ -3771,7 +3757,6 @@ export default function MeetsClient({
         webinarConfig={webinarConfig}
         webinarRole={webinarRole}
         webinarSpeakerUserId={webinarSpeakerUserId}
-        webinarLink={webinarLink}
         webinar={webinar}
         webinarQaEntries={webinarQaEntries}
         webinarQaListFromThisConnection={webinarQaListFromThisConnection}
@@ -3799,7 +3784,6 @@ export default function MeetsClient({
         onDemoteWebinarParticipant={
           canModerateMeeting ? socket.demoteWebinarParticipant : undefined
         }
-        onSetWebinarLink={setWebinarLink}
         onGetMeetingConfig={
           canModerateMeeting ? socket.getMeetingConfig : undefined
         }

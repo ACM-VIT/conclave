@@ -566,7 +566,7 @@ final class SocketIOManager {
                 if let redirectUrl = normalizedJoinRedirectURL(errorAck.redirectUrl) {
                     throw JoinRoomRedirectAck(message: errorMessage, redirectUrl: redirectUrl)
                 }
-                throw JoinRefusal(message: errorMessage, hasEnded: errorAck.roomEnded != nil)
+                throw JoinRefusal(message: errorMessage, endNotice: errorAck.roomEnded.map { $0.message ?? errorMessage })
             }
 
             let response = try JSONDecoder().decode(JoinRoomResponse.self, from: data)
