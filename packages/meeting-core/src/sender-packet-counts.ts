@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const SENDER_PACKET_COUNTS_MAX_CONSUMERS = 16;
+export const SENDER_PACKET_COUNTS_MAX_CONSUMERS = 256;
 
 export const senderPacketCountsRequestSchema = z.strictObject({
   consumerIds: z

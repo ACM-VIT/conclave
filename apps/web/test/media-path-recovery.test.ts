@@ -837,12 +837,12 @@ describe("signs of life from a static screen share", () => {
 });
 
 describe("telling a colleague who sends nothing apart from packets that never arrive", () => {
-  it("asks for at most as many consumers as one request may name, and never for none", () => {
-    const ids = Array.from({ length: 20 }, (_, index) => `consumer-${index}`);
+  it("asks for everybody it waits for at once, each of them once, and never for none", () => {
+    const ids = Array.from({ length: 200 }, (_, index) => `consumer-${index}`);
 
     expect(senderPacketCountsRequestFor([])).toBeNull();
     expect(senderPacketCountsRequestFor(["s"])).toEqual({ consumerIds: ["s"] });
-    expect(senderPacketCountsRequestFor(ids)).toEqual({ consumerIds: ids.slice(0, 16) });
+    expect(senderPacketCountsRequestFor(ids)).toEqual({ consumerIds: ids });
     expect(senderPacketCountsRequestFor([""])).toBeNull();
     expect(senderPacketCountsRequestFor(["s", "t", "s"])).toEqual({ consumerIds: ["s", "t"] });
   });

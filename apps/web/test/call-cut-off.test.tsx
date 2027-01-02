@@ -472,3 +472,13 @@ describe("a call that moved to another server while the join route is slow", () 
     expect(call.joinRequests.length).toBeLessThanOrEqual(3);
   });
 });
+
+describe("a large call in which the one person who talks is far down the list", () => {
+  it("notices that their sound does not arrive", async () => {
+    const call = await inCall({ publish: true, remoteProducers: 24 });
+    call.silenceRemotes(23);
+    call.mediaFlows = false;
+    const transport = call.recv!;
+    await secondsUntil(call, () => transport.restartIceCalls > 0, 60_000);
+  });
+});
