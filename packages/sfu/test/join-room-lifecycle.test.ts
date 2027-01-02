@@ -71,7 +71,7 @@ const makeState = (workers: Worker[] = []): SfuState => {
 const broadcast = vi.fn();
 const disconnectRoom = vi.fn();
 const io = {
-  to: () => ({ emit: broadcast }),
+  to: () => ({ emit: broadcast, except: () => ({ emit: broadcast }) }),
   in: () => ({ disconnectSockets: disconnectRoom }),
 } as unknown as SocketIOServer;
 

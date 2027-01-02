@@ -304,6 +304,22 @@ describe("a scheduled webinar that is over", () => {
   });
 });
 
+describe("the link the host makes in place of the old one", () => {
+  it("reaches the hosts and nobody else", async () => {
+    const { sfu, host, slug } = await webinar({ publicAccess: true });
+    const lee = await speak(sfu, host, account("Lee"));
+    const ben = await watch(sfu, slug, "Ben");
+
+    const replaced = await host.ask("webinar:rotateLink");
+
+    expect(await host.heard("webinar:configChanged")).toMatchObject({ linkSlug: replaced.slug });
+    for (const { seat } of [lee, ben]) {
+      expect(await seat.heard("webinar:configChanged")).toMatchObject({ enabled: true, linkSlug: null, link: null });
+      expect(seat.person.received.map(({ text }) => text).join()).not.toContain(replaced.slug);
+    }
+  });
+});
+
 describe("the link of a webinar that is turned off and on again", () => {
   it("lets in the people who already have it, until the host replaces it", async () => {
     const { sfu, host, slug } = await webinar({ publicAccess: true });

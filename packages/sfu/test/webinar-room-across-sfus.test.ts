@@ -225,7 +225,7 @@ describe("hosts connected to the SFU that hosts a webinar's room", () => {
     expect(told).toEqual([channelId]);
   });
 
-  it("get the room's new webinar settings as webinar:configChanged and its cap as webinar:attendeeCountChanged", async () => {
+  it("get the room's new webinar settings with the link, which everybody else gets without it", async () => {
     const data = createMemoryData();
     const hosting = sfuOn(data, "hosting");
     const webinar = await created(hosting, { linkSlug: "shared-code" });
@@ -237,19 +237,25 @@ describe("hosts connected to the SFU that hosts a webinar's room", () => {
       clients: new Map(),
       getWebinarAttendeeCount: () => 0,
       getWebinarHandQueue: () => [],
-      getAdmins: () => [],
+      getAdmins: () => [{ isObserver: false, socket: { id: "host-tab", emit: toldTo("the host") } }],
     } as unknown as Room);
-    const emitted: Array<{ channel: string; event: string; snapshot: { linkSlug?: string | null } }> = [];
+    const emitted: Array<{ to: string; event: string; snapshot: { linkSlug?: string | null } }> = [];
+    function toldTo(to: string) {
+      return (event: string, snapshot: { linkSlug?: string | null }) => emitted.push({ to, event, snapshot });
+    }
     const io = {
       to: (channel: string) => ({
-        emit: (event: string, snapshot: { linkSlug?: string | null }) => emitted.push({ channel, event, snapshot }),
+        emit: toldTo(channel),
+        except: (sockets: string[]) => ({ emit: toldTo(`${channel} but ${sockets.join()}`) }),
       }),
     } as unknown as SocketIOServer;
 
     notifyRoomConfig(hosting, () => io)(channelId);
     expect(emitted).toMatchObject([
-      { channel: channelId, event: "webinar:configChanged", snapshot: { linkSlug: "shared-code" } },
-      { channel: channelId, event: "webinar:attendeeCountChanged" },
+      { to: `${channelId} but host-tab`, event: "webinar:configChanged", snapshot: { linkSlug: null, link: null } },
+      { to: "the host", event: "webinar:configChanged", snapshot: { linkSlug: "shared-code" } },
+      { to: channelId, event: "webinar:attendeeCountChanged" },
+      { to: "the host", event: "webinar:handQueueChanged" },
     ]);
   });
 });
@@ -258,9 +264,8 @@ type Emitted = { event: string; payload: string };
 
 const recordingIo = () => {
   const emitted: Emitted[] = [];
-  const io = {
-    to: () => ({ emit: (event: string, payload: unknown) => emitted.push({ event, payload: JSON.stringify(payload) }) }),
-  } as unknown as SocketIOServer;
+  const emit = (event: string, payload: unknown) => emitted.push({ event, payload: JSON.stringify(payload) });
+  const io = { to: () => ({ emit, except: () => ({ emit }) }) } as unknown as SocketIOServer;
   policySink.current = emitted;
   return { io, emitted };
 };
@@ -522,7 +527,13 @@ const eventsOnHostingSfu = async (change: RoomChange, where: "local" | "remote")
     clients: new Map(),
     getWebinarAttendeeCount: () => 0,
     getWebinarHandQueue: () => [],
-    getAdmins: () => [],
+    getAdmins: () => [{
+      isObserver: false,
+      socket: {
+        id: "host-tab",
+        emit: (event: string, payload: unknown) => emitted.push({ event: `host ${event}`, payload: JSON.stringify(payload) }),
+      },
+    }],
   } as unknown as Room);
   await change(where === "local" ? hostingApi : otherApi, webinar, where);
   await advanceScheduledWebinars(hosting, Date.now(), notices);
@@ -544,13 +555,15 @@ describe("a webinar change made through this SFU and the same change made throug
       expect(local.map((entry) => entry.event)).toEqual([
         "authority:policyChanged",
         "webinar:configChanged",
+        "host webinar:configChanged",
         "webinar:attendeeCountChanged",
+        "host webinar:handQueueChanged",
       ]);
     }
   });
 
   it("show hosts the new link code either way", async () => {
-    const local = (await eventsOnHostingSfu(roomChanges[0][1], "local")).find((entry) => entry.event === "webinar:configChanged");
+    const local = (await eventsOnHostingSfu(roomChanges[0][1], "local")).find((entry) => entry.event === "host webinar:configChanged");
     expect(JSON.parse(local?.payload ?? "null")).toMatchObject({ linkSlug: "second-<sfu>" });
   });
 });

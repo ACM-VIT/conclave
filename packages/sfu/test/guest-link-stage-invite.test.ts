@@ -15,7 +15,7 @@ import { seed } from "./support/controlPlane.js";
 type Handler = (...args: never[]) => void | Promise<void>;
 
 const broadcast = vi.fn();
-const io = { to: () => ({ emit: broadcast }) } as unknown as SocketIOServer;
+const io = { to: () => ({ emit: broadcast, except: () => ({ emit: broadcast }) }) } as unknown as SocketIOServer;
 
 const makeState = (): SfuState => {
   const state = createSfuState({
@@ -276,7 +276,7 @@ describe("a join whose guest link cannot commit", () => {
           await advanceScheduledWebinars(state, Date.now(), notify);
           await advanceScheduledWebinars(state, Date.now(), notify);
           expect(broadcast.mock.calls).toEqual([
-            ["webinar:configChanged", expect.objectContaining({ linkSlug: "scheduled-launch" })],
+            ["webinar:configChanged", expect.objectContaining({ enabled: true, linkSlug: null })],
           ]);
         }
 
