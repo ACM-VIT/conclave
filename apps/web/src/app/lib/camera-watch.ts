@@ -17,6 +17,7 @@ export type WatchedCall = {
   isOpeningElsewhere: () => boolean;
   letGo: (stopped: MediaStreamTrack | null) => void;
   open: () => Promise<MediaStreamTrack>;
+  isStillWanted: (track: MediaStreamTrack) => boolean;
   discard: (track: MediaStreamTrack) => void;
   take: (track: MediaStreamTrack) => void;
   onOpenFailed: (error: unknown) => void;
@@ -144,6 +145,10 @@ export const createCameraWatch = (call: WatchedCall): CameraWatch => {
   };
 
   const handleOutage = (current: Outage, now: number) => {
+    if (current.opened && !call.isStillWanted(current.opened.track)) {
+      discardOpened(current);
+      current.nextTryMs = now;
+    }
     const { opened } = current;
     if (opened) {
       look(opened, now);

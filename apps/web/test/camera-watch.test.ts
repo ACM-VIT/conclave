@@ -85,6 +85,7 @@ beforeEach(() => {
         openings.push(opening);
         onOpen(opening);
       }),
+    isStillWanted: () => true,
     discard: (track) => track.stop(),
     take: (track) => {
       onStage = track as unknown as Camera;

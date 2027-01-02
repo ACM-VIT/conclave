@@ -173,6 +173,20 @@ describe("somebody whose connection drops", () => {
     expect(await headcount(sfu)).toBe(2);
   });
 
+  it("keeps their seat for as long as their media arrives on a closed connection, and two minutes more", async () => {
+    const { sfu, amara, omar } = await callOfTwo();
+    await shareScreen(omar);
+    const mediaArrives = sendsMedia(sfu, seatId("omar", "tab-1"));
+    dies(omar);
+    await pass(130_000);
+    expect(told(amara, "participantConnectionState", "producerClosed", "userLeft")).toEqual([]);
+    mediaArrives(false);
+    await pass(110_000);
+    expect(told(amara, "userLeft")).toEqual([]);
+    await pass(15_000);
+    expect((await amara.heard("userLeft")).userId).toBe(seatId("omar", "tab-1"));
+  });
+
   it("learns of an ended share by being disconnected, on a stalled connection as on a lost one", async () => {
     const { sfu, amara, omar } = await callOfTwo();
     const producerId = await shareScreen(omar);

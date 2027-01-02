@@ -176,7 +176,7 @@ export function useMeetChat({
   const isChatOpenRef = useRef(false);
   const chatMessagesRef = useRef<ChatMessage[]>([]);
   const clearedMessageIdsRef = useRef<Set<string>>(new Set());
-  const deliveredMessagesRef = useRef<Map<string, ChatMessage>>(new Map());
+  const pendingSendsRef = useRef<Map<string, ChatMessage | null>>(new Map());
   const currentMeetingRef = useRef(new AbortController());
   const assistantApiKeyRef = useRef("");
   const assistantModelChosenRef = useRef(false);
@@ -717,6 +717,7 @@ export function useMeetChat({
       currentMeetingRef.current.abort();
       currentMeetingRef.current = new AbortController();
       clearedMessageIdsRef.current.clear();
+      pendingSendsRef.current.clear();
       cancelAssistantApiKeyPrompt();
     },
     [cancelAssistantApiKeyPrompt, isInMeeting, roomId],
@@ -828,7 +829,9 @@ export function useMeetChat({
   const applyChatHistory = useCallback(
     (history: ChatMessage[]) => {
       for (const message of history) {
-        if (message.sendId) deliveredMessagesRef.current.set(message.sendId, message);
+        if (message.sendId && pendingSendsRef.current.has(message.sendId)) {
+          pendingSendsRef.current.set(message.sendId, message);
+        }
       }
       setChatMessages((current) =>
         mergeChatHistory(current, history, clearedMessageIdsRef.current),
@@ -880,22 +883,33 @@ export function useMeetChat({
         suppressEmbeds,
       );
       setChatMessages((prev) => [...prev, optimisticMessage]);
+      pendingSendsRef.current.set(optimisticMessage.id, null);
 
       return new Promise((resolve) => {
+        const settleSend = (): ChatMessage | null => {
+          const delivered = pendingSendsRef.current.get(optimisticMessage.id) ?? null;
+          pendingSendsRef.current.delete(optimisticMessage.id);
+          return delivered;
+        };
+        const failSend = (notice: string, sendId?: string) => {
+          setChatMessages((prev) =>
+            prev.filter((message) => message.id !== optimisticMessage.id),
+          );
+          if (!meeting.aborted && !clearedMessageIdsRef.current.has(optimisticMessage.id)) {
+            appendLocalMessage(notice, sendId);
+          }
+          resolve(null);
+        };
         const loseMessage = () => {
-          const delivered = deliveredMessagesRef.current.get(optimisticMessage.id);
+          const delivered = settleSend();
           if (delivered) {
             resolve(delivered);
             return;
           }
-          setChatMessages((prev) =>
-            prev.filter((message) => message.id !== optimisticMessage.id),
-          );
-          appendLocalMessage(
+          failSend(
             `This message may not have been sent: "${messageContent}"`,
             optimisticMessage.id,
           );
-          resolve(null);
         };
         emitWithAckTimeout(
           socket,
@@ -916,13 +930,10 @@ export function useMeetChat({
               | { success: boolean; message?: ChatMessage }
               | { error: string },
           ) => {
+            settleSend();
             if ("error" in response) {
               logCallError("[Meets] Chat error", response.error);
-              setChatMessages((prev) =>
-                prev.filter((message) => message.id !== optimisticMessage.id),
-              );
-              appendLocalMessage(response.error);
-              resolve(null);
+              failSend(response.error);
               return;
             }
             if (response.message) {

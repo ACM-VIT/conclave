@@ -184,6 +184,67 @@ describe("two hosts who change the webinar at once", () => {
     expect(await ada.ask("webinar:getConfig")).toMatchObject({ enabled: false });
   });
 
+  it("keep an ordinary call closed when the one who pressed On stops being a host before it is saved", async () => {
+    const stores = durable();
+    const { through, hold } = holdable();
+    const sfu = await startSfu({
+      ...stores,
+      recovery: { ...stores.recovery, write: (...record) => through(() => stores.recovery.write(...record)) },
+    });
+    const ada = await hostOf(sfu, ROOM);
+    const { seat: max, userId } = await speak(sfu, ada, account("Max"));
+    await ada.ask("promoteHost", { userId });
+    const save = hold();
+    const turnedOn = max.tell("webinar:updateConfig", { enabled: true, inviteCode: CODE, linkSlug: "open-doors" });
+    await save.waiting;
+    const demoting = ada.ask("demoteHost", { userId });
+    await vi.waitFor(() => expect(max.ask("webinar:getConfig")).rejects.toThrow("Only admins"));
+    save.open();
+    await demoting;
+
+    expect(await turnedOn).toEqual({ error: "Only admins can manage webinar settings" });
+    const settings = await ada.ask("webinar:getConfig");
+    expect(settings).toMatchObject({ enabled: false });
+    expect(JSON.stringify(settings)).not.toContain("open-doors");
+  });
+
+  it.each([
+    ["it is saved", false],
+    ["the store loses the answer to a save it made", true],
+  ])("keep a scheduled webinar closed when the one who pressed On stops being a host before %s", async (_, isAnswerLost) => {
+    const stores = durable();
+    const { through, hold } = holdable();
+    let losesAnswer = false;
+    const sfu = await startSfu(withSchedule(stores, (command) => through(async () => {
+      const saved = await stores.schedule.commit(command);
+      if (!losesAnswer) return saved;
+      losesAnswer = false;
+      throw new Error("the answer was lost");
+    })));
+    const { id, roomId, linkSlug } = await scheduled(stores, { coHosts: [{ email: "max@example.test" }] });
+    const ada = await hostOf(sfu, roomId);
+    await turn(ada, false);
+    const { who, sessionId } = account("Max");
+    const max = await sit(sfu, who, { roomId, sessionId });
+    await max.join();
+    const { userId } = (await max.ask("sendChat", { content: "Hello" })).message;
+    const save = hold(1);
+    const turnedOn = max.tell("webinar:updateConfig", { enabled: true });
+    await save.waiting;
+    const demoting = ada.ask("demoteHost", { userId });
+    await vi.waitFor(() => expect(max.ask("webinar:getConfig")).rejects.toThrow("Only admins"));
+    losesAnswer = isAnswerLost;
+    save.open();
+    await demoting;
+
+    expect(await turnedOn).toEqual({ error: "Only admins can manage webinar settings" });
+    expect(await ada.ask("webinar:getConfig")).toMatchObject({ enabled: false });
+    expect((await watch(sfu, linkSlug, "Ben")).answer).toMatchObject(NOT_LIVE);
+    expect(await stores.schedule.read(webinarById(id))).toMatchObject({ isTurnedOff: true });
+    await turn(ada, true);
+    expect((await watch(sfu, linkSlug, "Ben")).answer).toMatchObject(WATCHING);
+  });
+
   it("leave it on when On was pressed last, here and on the next SFU", async () => {
     const stores = durable();
     const { through, hold } = holdable();
