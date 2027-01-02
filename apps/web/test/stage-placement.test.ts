@@ -336,8 +336,8 @@ describe("people beside a shared screen", () => {
       const whole = { width: Math.min(size.width, size.height * (16 / 9)) };
 
       expect(layout.main.kind).toBe("presentation");
-      expect(layout.rail[0].kind).toBe("local");
-      expect(layout.hints.visibleRemoteIds.length).toBeGreaterThan(0);
+      expect(layout.rail[0].kind === "local").toBe(layout.split.mode === "side" || others <= 2);
+      expect(layout.hints.visibleRemoteIds.length).toBeGreaterThanOrEqual(Math.min(others, 2));
       expect(layout.hints.visibleRemoteIds.length + layout.hints.hiddenIds.length).toBe(others);
       expect(layout.rects.overflow !== null).toBe(layout.hints.hiddenIds.length > 0);
       expect(new Set(people.map(({ width, height }) => `${width}x${height}`)).size).toBe(1);
@@ -351,6 +351,13 @@ describe("people beside a shared screen", () => {
 
     expect(layout.rail.map((tile) => tile.kind)).toEqual(["remote"]);
     expect(layout.rects.overflow).not.toBeNull();
+  });
+
+  it("does not hide anybody to make room for your own picture", () => {
+    const layout = resolve(SCENARIOS[1], { width: 1216, height: 430 }, { mode: "tile", corner: "bottom-right" });
+
+    expect(layout.hints.visibleRemoteIds).toEqual(["bob", "carol", "dave"]);
+    expect(layout.rects.overflow).toBeNull();
   });
 });
 

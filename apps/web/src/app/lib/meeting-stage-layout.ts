@@ -135,11 +135,13 @@ function placeStageTiles(
       gap: STAGE_GAP,
     });
   const requiredCount = Number(Boolean(requiredRailTile));
-  const freeSlots = Math.min(fitRail(requiredCount).slotCount, railBudget) - requiredCount;
+  const beside = fitRail(requiredCount + 1);
+  const hasRoomForSelf = Math.min(beside.slotCount, railBudget) > requiredCount &&
+    beside.remoteCapacity >= Math.min(candidates.length, SELF_TILE_NEIGHBOURS);
   const localInRail = railAvailable &&
     tileSelfView &&
     !placedTiles.some((tile) => tile?.kind === "local") &&
-    (!isMeasured(size) || freeSlots > Math.min(candidates.length, SELF_TILE_NEIGHBOURS));
+    (!isMeasured(size) || hasRoomForSelf);
   const fixedCount = requiredCount + Number(localInRail);
   const capacity = fitRail(fixedCount);
   const rail: MeetingStageTile[] = [
