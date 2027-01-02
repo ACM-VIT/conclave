@@ -14,6 +14,7 @@ import {
   MessageCircleQuestion,
   Mic,
   MonitorPlay,
+  Video,
   VolumeX,
 } from "lucide-react";
 import type { Socket } from "socket.io-client";
@@ -148,6 +149,7 @@ import { useIsCallStruggling } from "../hooks/useFrozenVideo";
 import { useStableSpeakerId } from "../hooks/useStableSpeakerId";
 import type { MutedTalkNote } from "../hooks/useMutedTalkNote";
 import type { SilentMicrophone } from "../hooks/useSilentMicrophone";
+import { NO_PICTURE_FROM_CAMERA, type StoppedCamera } from "../hooks/useStoppedCamera";
 import {
   type VideoEffectsState,
 } from "../lib/video-effects";
@@ -238,6 +240,7 @@ interface MeetsMainContentProps {
   isMicrophoneStarting: boolean;
   mutedTalkNote: MutedTalkNote;
   silentMicrophone: SilentMicrophone;
+  stoppedCamera: StoppedCamera;
   isHandRaised: boolean;
   participants: Map<string, Participant>;
   isMirrorCamera: boolean;
@@ -526,6 +529,7 @@ export default function MeetsMainContent({
   isMicrophoneStarting,
   mutedTalkNote,
   silentMicrophone,
+  stoppedCamera,
   isHandRaised,
   participants,
   isMirrorCamera,
@@ -2274,6 +2278,16 @@ export default function MeetsMainContent({
               actionLabel="Change"
               onAction={() => openDeviceSettings("audio")}
               onDismiss={silentMicrophone.dismiss}
+            />
+          </InCallNotice>
+          <InCallNotice show={stoppedCamera.isShown && !isDeviceSettingsOpen}>
+            <InCallNoticeCard
+              tone="warning"
+              icon={Video}
+              title={NO_PICTURE_FROM_CAMERA}
+              actionLabel={stoppedCamera.hasOtherCamera ? "Change" : "Try again"}
+              onAction={stoppedCamera.hasOtherCamera ? () => openDeviceSettings("video") : stoppedCamera.tryAgain}
+              onDismiss={stoppedCamera.dismiss}
             />
           </InCallNotice>
           <InCallNotice show={Boolean(connectedDeviceNotice)}>{connectedDeviceNotice}</InCallNotice>

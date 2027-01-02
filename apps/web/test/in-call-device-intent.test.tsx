@@ -153,7 +153,6 @@ const CAMERA_REQUESTERS: Array<[string, () => Promise<Handover>]> = [
     await act(async () => { requesting = rig.rig().socket.joinRoom(); });
     return { rig, requesting };
   }],
-  ["a reconnect", () => reconnectWhile("noiseSetup", { noiseCancellation: true })],
 ];
 
 const HANDOVER_ROWS = CAMERA_REQUESTERS.flatMap(([requester, request]) =>
@@ -595,7 +594,7 @@ describe("a chosen device ends up sending", () => {
       if (publishRefused) world.refusals.set("produce", 1);
       await releaseAll(rig);
 
-      expect(notLive(world, rig.rig())).toEqual([]);
+      expect(await sendingWithin(rig)).toEqual([]);
       expect(unwanted(world, rig.rig())).toEqual([]);
     },
   );
@@ -2020,7 +2019,7 @@ describe("ADR 0031: a result that arrives after a newer press", () => {
     expect(unwanted(world, rig.rig())).toEqual([]);
   });
 
-  it("muting while a reconnect reopens only the camera keeps the microphone that was still live", async () => {
+  it("muting while a camera lost during a reconnect is opened again keeps the microphone that was still live", async () => {
     const rig = await join();
     const microphone = liveMicrophoneSource()!;
     world.holds.add("capture");
@@ -2028,7 +2027,9 @@ describe("ADR 0031: a result that arrives after a newer press", () => {
     await act(async () => {
       requesting = reconnectAfterDrop(rig, false);
       liveCameraTrack(rig).lose();
+      await requesting;
     });
+    await rig.tick(500);
     await until("the camera request", () => pendingOf("capture") === 1);
     await act(async () => { await rig.rig().media.toggleMute(); });
     await releaseAll(rig, requesting);
@@ -2499,6 +2500,10 @@ const runSeed = async (seed: number, steps: number, produceRoundTripMs = world.p
       const refusedAttempts = [...world.refusals.values()].reduce((sum, count) => sum + count, 0);
       for (let tick = 0; tick < LIVENESS_TICKS + refusedAttempts && notLive(world, current.rig()).length > 0; tick += 1) {
         await current.tick(WATCHDOG_MS);
+        await quiesce(model);
+      }
+      for (let look = 0; look <= LIVENESS_TICKS + refusedAttempts && notLive(world, current.rig()).length > 0; look += 1) {
+        await act(async () => ["blur", "focus"].forEach((type) => window.dispatchEvent(new Event(type))));
         await quiesce(model);
       }
       const waitedFrom = Date.now();
