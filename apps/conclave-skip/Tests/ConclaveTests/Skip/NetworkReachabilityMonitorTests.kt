@@ -16,9 +16,24 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowConnectivityManager
 import org.robolectric.shadows.ShadowNetwork
 import org.robolectric.shadows.ShadowNetworkCapabilities
 import org.robolectric.util.ReflectionHelpers
+
+@Implements(ConnectivityManager::class)
+class ConnectivityThatTakesNoCallbacks : ShadowConnectivityManager() {
+    var takesCallbacks = true
+
+    @Implementation
+    override fun registerDefaultNetworkCallback(callback: ConnectivityManager.NetworkCallback) {
+        check(takesCallbacks) { "too many callbacks" }
+        super.registerDefaultNetworkCallback(callback)
+    }
+}
 
 @RunWith(RobolectricTestRunner::class)
 @Config(manifest = Config.NONE, sdk = [28, 33])
@@ -109,7 +124,7 @@ class NetworkReachabilityMonitorTests {
         systemReports(wifiInfo)
 
         monitor.refresh()
-        shadowOf(Looper.getMainLooper()).idle()
+        replay(wifi)
         assertEquals(false, offline.last())
 
         old.onLost(wifi)
@@ -134,6 +149,75 @@ class NetworkReachabilityMonitorTests {
         replay(wifi)
 
         assertEquals(0, recoveries)
+    }
+
+    @Test
+    @Config(sdk = [33])
+    fun openingTheAppOnANetworkThatIsStillBlockedNeverSaysOnline() {
+        tell { it.onBlockedStatusChanged(wifi, true) }
+        offline.clear()
+
+        monitor.refresh()
+        shadowOf(Looper.getMainLooper()).idle()
+        replay(wifi, blocked = true)
+
+        assertEquals(listOf(true), offline)
+        assertEquals(0, recoveries)
+    }
+
+    @Test
+    fun aNetworkMissingForAMomentAsTheAppOpensDoesNotRestartTheCallsMedia() {
+        systemReports(null)
+        monitor.refresh()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(true, offline.last())
+        systemReports(wifiInfo)
+
+        replay(wifi)
+
+        assertEquals(false, offline.last())
+        assertEquals(0, recoveries)
+    }
+
+    @Test
+    fun anotherNetworkThatArrivesAsTheAppOpensRestartsTheCallsMediaOnce() {
+        systemReports(null)
+        monitor.refresh()
+        shadowOf(Looper.getMainLooper()).idle()
+
+        replay(mobile)
+
+        assertEquals(false, offline.last())
+        assertEquals(1, recoveries)
+    }
+
+    @Test
+    fun theFirstNetworkAfterAStartWithoutOneIsAChange() {
+        monitor.stop()
+        systemReports(null)
+        monitor.start()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(true, offline.last())
+
+        replay(wifi)
+
+        assertEquals(false, offline.last())
+        assertEquals(1, recoveries)
+    }
+
+    @Test
+    @Config(shadows = [ConnectivityThatTakesNoCallbacks::class])
+    fun whenAndroidTakesNoCallbackTheNetworkIsReadOnce() {
+        systemReports(null)
+        tell { it.onLost(wifi) }
+        assertEquals(true, offline.last())
+        systemReports(wifiInfo)
+        Shadow.extract<ConnectivityThatTakesNoCallbacks>(manager).takesCallbacks = false
+
+        monitor.refresh()
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertEquals(false, offline.last())
     }
 
     @Test

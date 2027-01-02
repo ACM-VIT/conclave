@@ -15,13 +15,14 @@ A tester lost calls on Android in three ways (2027-01 user sweep, findings andro
 
 1. **`VideoTrackLedger` owns the life of every video track.** Sinks go on and come off only through it, under one lock per track. Who is about to close a consumer or a transport calls `end` first. That takes every sink off while the native track still lives, and marks the track as over. A later `detach` or `attach` does nothing. When the library closed a transport by itself, the track is already gone, so `recordClosed` marks it without a native call.
 2. **The call service is `START_NOT_STICKY`.** A call lives in the process and cannot come back without it. A service that is started without a call ends itself and takes its notification away. One rule at the end of `onStartCommand` ends the service: when no call runs, it stops the start it was just handed, by its id. Leaving a call while sharing the screen queues a stop and a stop of the share, and the next call can already wait behind both. Android ignores a stop that names an older start, so the next call keeps its service. Only swiping the app away stops the service whatever is queued.
-3. **The network monitor believes what Android delivers.** One callback object keeps the network, its capabilities and the blocked state from its own arguments, and reports when all three are known. Android 9 has no blocked state, so there two are enough. Each time the app comes to the front the callback is registered again, which makes Android send the present state. Answers for an older registration are dropped.
+3. **The network monitor believes what Android delivers.** One callback object keeps the network, its capabilities and the blocked state from its own arguments, and reports when all three are known. Android 9 has no blocked state, so there two are enough. Each time the app comes to the front the callback is registered again, which makes Android send the present state. Answers for an older registration are dropped. Nothing is reported before Android answers, because `activeNetwork` does not say whether a network is blocked. Two cases have no answer and are read once: there is no active network, or Android refused the callback. A missing network read on a return keeps the last path, so the same network afterwards does not restart the media.
 
 ## Consequences
 
 - A blocked network counts as offline. In a call this does not happen in the background, because the call service keeps the network.
 - Code that adds a sink to a track without the ledger brings the crash back.
-- The registration on return costs two system calls. The same network reported twice does not restart the media.
+- The registration on return costs two system calls.
+- A network that Android reports as lost or blocked and then gives back does restart the media.
 
 ## Alternatives considered
 

@@ -134,13 +134,13 @@ internal class NetworkReachabilityMonitor {
 
     internal fun start() {
         startSystemPressureListeners()
-        if (watch == null) watchDefaultNetwork()
+        if (watch == null) watchDefaultNetwork(isReturn = false)
     }
 
     internal fun refresh() {
         val previous = watch ?: return
         unregister(previous)
-        watchDefaultNetwork()
+        watchDefaultNetwork(isReturn = true)
     }
 
     internal fun stop() {
@@ -152,15 +152,20 @@ internal class NetworkReachabilityMonitor {
     }
 
     @SuppressLint("MissingPermission")
-    private fun watchDefaultNetwork() {
+    private fun watchDefaultNetwork(isReturn: Boolean) {
         val next = DefaultNetworkWatch()
         watch = next
         val active = connectivityManager.activeNetwork
-        publish(next, NetworkReading(active, active?.let(connectivityManager::getNetworkCapabilities), isBlocked = false))
+        if (active == null) {
+            publish(next, NetworkReading(network = null, capabilities = null, isBlocked = false), keepsPath = isReturn)
+        }
         try {
             connectivityManager.registerDefaultNetworkCallback(next)
         } catch (error: Throwable) {
             debugLog("[Network] Failed to register reachability callback: ${error}")
+            if (active != null) {
+                publish(next, NetworkReading(active, connectivityManager.getNetworkCapabilities(active), isBlocked = false))
+            }
         }
     }
 
@@ -168,13 +173,14 @@ internal class NetworkReachabilityMonitor {
         runCatching { connectivityManager.unregisterNetworkCallback(previous) }
     }
 
-    private fun publish(source: DefaultNetworkWatch, reading: NetworkReading) {
+    private fun publish(source: DefaultNetworkWatch, reading: NetworkReading, keepsPath: Boolean = false) {
         val systemDataSaver = isSystemDataSaverOn { reading.isMetered }
         mainHandler.post {
             if (watch !== source) return@post
             val isOffline = reading.isOffline
             logQualityHintIfNeeded(reading.qualityHint, isOffline)
-            val pathChanged = pathChangeTracker.record(usablePathId = if (isOffline) null else reading.network?.toString())
+            val pathChanged = !keepsPath &&
+                pathChangeTracker.record(usablePathId = if (isOffline) null else reading.network?.toString())
             onStatusChanged?.invoke(isOffline)
             if (pathChanged) onUsablePathChanged?.invoke()
             onQualityHintChanged?.invoke(reading.qualityHint.quality)
