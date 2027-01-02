@@ -9573,7 +9573,7 @@ export function useVideoEffects({
       retainedLocalOutputCleanupRef.current = cleanupResources;
     }
     processedVideoTrackRef.current = track;
-    setProcessedTrackReady(true);
+    setProcessedTrackReady(false);
     setStatus("loading");
     setProcessedTrack((current) => {
       if (!current || current === track) return track;

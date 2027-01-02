@@ -21,6 +21,7 @@ While a background is on, only the processed track is sent. `getVideoPublishTrac
 - **The own tile says it.** After a second without a processed track it shows "Others can't see you", the same notice as for an upload that is too weak ([ADR 0038](0038-the-camera-pauses-when-the-upload-cannot-carry-speech.md)).
 - **A picture that is not there runs as strong blur.** That is an upload that is not read yet, a picture that failed to load, and one that takes longer than five seconds. `useEffectsToRun` decides it in one place, for the call and the join card. The chosen picture stays chosen and replaces the blur when it is there. A failed picture or read is asked for again after 2, 4, 8 seconds and so on, up to a minute.
 - **Until the person is cut out, the whole picture is blurred.** The effects never draw the room itself while a background is on.
+- **An output is ready only while the effects draw the live camera into it.** When somebody changes the camera, the others keep the last picture until the new one is there. That last picture does not count as ready, so a new camera whose effects fail is noticed.
 - **When the effects fail** the camera turns off and a notice says why. "Try again" turns it on again.
 - **Filters, lighting and framing still fall back to the camera.** They change how somebody looks and hide nothing.
 

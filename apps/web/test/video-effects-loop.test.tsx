@@ -71,16 +71,17 @@ let isReady: boolean;
 
 const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 
-const camera = new Stream() as unknown as MediaStream;
+const newCamera = () => new Stream() as unknown as MediaStream;
+const camera = newCamera();
 const processed = { current: null as MediaStreamTrack | null };
 
-function Camera({ effects }: { effects: VideoEffectsState }) {
-  isReady = useVideoEffects({ sourceStream: camera, effects, processedVideoTrackRef: processed }).processedTrackReady;
+function Camera({ effects, source }: { effects: VideoEffectsState; source: MediaStream }) {
+  isReady = useVideoEffects({ sourceStream: source, effects, processedVideoTrackRef: processed }).processedTrackReady;
   return null;
 }
 
-const choose = async (effects: Partial<VideoEffectsState>) => {
-  await act(async () => root.render(<Camera effects={{ ...DEFAULT_VIDEO_EFFECTS, ...effects }} />));
+const choose = async (effects: Partial<VideoEffectsState>, source = camera) => {
+  await act(async () => root.render(<Camera effects={{ ...DEFAULT_VIDEO_EFFECTS, ...effects }} source={source} />));
   await wait(3000);
 };
 
@@ -150,4 +151,21 @@ it("does not go back to the room when a background chosen in the call never gets
   await choose({ studioLighting: true, background: "blur-strong" });
   await wait(6000);
   expect(lastDrawn.get(outgoing)).not.toBeInstanceOf(HTMLVideoElement);
+});
+
+it("keeps the last picture through a camera switch and is ready again only with the new camera", async () => {
+  const effects = { studioLighting: true };
+  await choose(effects);
+  const last = processed.current;
+
+  Object.defineProperty(HTMLCanvasElement.prototype, "captureStream", { configurable: true, value: () => new Stream([]) });
+  await choose(effects, newCamera());
+  expect(isReady).toBe(false);
+  expect(processed.current).toBe(last);
+  expect(last?.readyState).toBe("live");
+
+  Object.defineProperty(HTMLCanvasElement.prototype, "captureStream", { configurable: true, value: () => new Stream() });
+  await choose(effects, newCamera());
+  expect(isReady).toBe(true);
+  expect(processed.current).not.toBe(last);
 });
