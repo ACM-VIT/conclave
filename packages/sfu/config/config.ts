@@ -437,7 +437,7 @@ export const config = {
   socket: {
     pingIntervalMs: toNumber(
       process.env.SFU_SOCKET_PING_INTERVAL_MS,
-      25000,
+      5000,
       { min: 1000 },
     ),
     pingTimeoutMs: toNumber(process.env.SFU_SOCKET_PING_TIMEOUT_MS, 60000, {

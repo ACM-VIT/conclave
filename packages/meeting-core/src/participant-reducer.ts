@@ -13,6 +13,7 @@ export type ParticipantAction =
       reviveIfPresent?: boolean;
     }
   | { type: "REMOVE_PARTICIPANT"; userId: string }
+  | { type: "REPLACE_PARTICIPANT"; userId: string; replacedBy: string }
   | { type: "MARK_LEAVING"; userId: string }
   | {
       type: "UPDATE_STREAM";
@@ -114,6 +115,22 @@ export function participantReducer(
       if (!state.has(action.userId)) return state;
       const next = new Map(state);
       next.delete(action.userId);
+      return next;
+    }
+    case "REPLACE_PARTICIPANT": {
+      const replaced = state.get(action.userId);
+      if (!replaced) return state;
+      const seated = state.get(action.replacedBy);
+      const successor: Participant = {
+        ...(seated ?? createParticipantWithoutMedia(action.replacedBy)),
+        replaces: [...(seated?.replaces ?? []), ...(replaced.replaces ?? []), action.userId],
+      };
+      const standsAt = seated ? action.replacedBy : action.userId;
+      const next = new Map<string, Participant>();
+      for (const [userId, participant] of state) {
+        if (userId === standsAt) next.set(successor.userId, successor);
+        else if (userId !== action.userId) next.set(userId, participant);
+      }
       return next;
     }
     case "MARK_LEAVING": {
@@ -247,10 +264,6 @@ export function participantReducer(
       if (!participant && !action.status) return state;
 
       const previous = participant?.connectionStatus;
-      const previousGraceMs =
-        previous?.state === "reconnecting" ? previous.graceMs : undefined;
-      const nextGraceMs =
-        action.status?.state === "reconnecting" ? action.status.graceMs : undefined;
       const previousDowntimeMs =
         previous?.state === "reconnected" ? previous.downtimeMs : undefined;
       const nextDowntimeMs =
@@ -260,7 +273,6 @@ export function participantReducer(
       if (
         previous?.state === action.status?.state &&
         previous?.reason === action.status?.reason &&
-        previousGraceMs === nextGraceMs &&
         previousDowntimeMs === nextDowntimeMs
       ) {
         return state;
