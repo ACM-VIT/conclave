@@ -276,6 +276,8 @@ struct StageNoticeInputs: Equatable {
     let knockSoundOn: Bool
     let handSoundOn: Bool
 
+    var isAnyoneAsking: Bool { isHost && !pendingUserIds.isEmpty }
+
     static func make(callSession: Int = 0, isAttendee: Bool = false, isHost: Bool = false, localUserId: String = "",
                      participantCount: Int = 1, hasInitialPresenceSnapshot: Bool = true, isOffline: Bool = false,
                      isCaptivePortal: Bool = false, isRecovering: Bool = false, isResumingFromBackground: Bool = false,

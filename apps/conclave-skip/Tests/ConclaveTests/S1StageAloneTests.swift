@@ -216,6 +216,27 @@ struct S1StageAloneTests {
         #expect(stage.alone?.phase == .nobodyYet)
     }
 
+    @Test func whoeverIsLetInDoesNotBringTheInviteBackOnTheWay() {
+        func waiting(_ ids: [String]) -> StageNoticeInputs {
+            StageNoticeInputs.make(callSession: 1, isHost: true, localUserId: StageFixtureScript.localUserId, participantCount: 1,
+                                   hasInitialPresenceSnapshot: true, pendingUserIds: ids, pendingFirstName: ids.isEmpty ? "" : "Sam")
+        }
+        let stage = presenter(solo(cameraOn: true))
+        stage.applyNotices(waiting([]))
+        #expect(stage.notices.banner?.kind == NoticeKind.invite)
+        stage.applyNotices(waiting(["sam", "kim"]))
+        #expect(stage.notices.banner?.kind == NoticeKind.knock)
+
+        stage.applyNotices(waiting([]))
+        #expect(stage.notices.banner == nil)
+        stage.apply(solo(cameraOn: true))
+        #expect(stage.notices.banner == nil)
+
+        stage.apply(StageFixtureScript.base(count: 2, localCameraOn: true))
+        stage.apply(solo(cameraOn: true))
+        #expect(stage.notices.banner?.detail == StageAlonePhase.everyoneLeft.rawValue)
+    }
+
     private func webinarHost(cameraOn: Bool, viewers: Int, viewerLink: String = "https://conclave.acmvit.in/w/launch") -> StageInputs {
         StageFixtureScript.copy(solo(cameraOn: cameraOn), isWebinarEnabled: true, viewerLink: viewerLink, viewerCount: viewers)
     }
