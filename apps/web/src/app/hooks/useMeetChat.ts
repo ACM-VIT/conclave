@@ -716,6 +716,7 @@ export function useMeetChat({
     () => () => {
       currentMeetingRef.current.abort();
       currentMeetingRef.current = new AbortController();
+      clearedMessageIdsRef.current.clear();
       cancelAssistantApiKeyPrompt();
     },
     [cancelAssistantApiKeyPrompt, isInMeeting, roomId],

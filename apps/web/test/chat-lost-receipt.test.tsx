@@ -24,10 +24,10 @@ const socketRef = {
   } as unknown as Socket,
 };
 
-function Call() {
+function Call({ roomId = "room" }: { roomId?: string }) {
   chat = useMeetChat({
     socketRef,
-    roomId: "room",
+    roomId,
     isInMeeting: true,
     currentUserId: "omar",
     confirmAiUse: async () => true,
@@ -93,4 +93,12 @@ it("keeps a cleared warning away", async () => {
   await write("/clear");
   await reconnect();
   expect(shown()).toEqual([]);
+});
+
+it("brings a cleared chat back with a new join of the meeting", async () => {
+  await write("/clear");
+  await act(async () => root.render(<Call roomId="another-room" />));
+  await act(async () => root.render(<Call />));
+  await reconnect();
+  expect(shown()).toEqual(["I am at the station"]);
 });
