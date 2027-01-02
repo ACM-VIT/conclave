@@ -460,3 +460,15 @@ describe("who presents after a rejoin", () => {
     expect(call.presentedShareId).toBeNull();
   });
 });
+
+describe("a call that moved to another server while the join route is slow", () => {
+  it("learns the new address although the saved one keeps refusing", async () => {
+    const call = await inCall();
+    call.answerDelayMs = 7_000;
+    call.deadServers.add(call.sfuUrl);
+    call.sfuUrl = "http://spare.rig.test";
+    await call.dropSocket();
+    expect(await secondsUntil(call, () => Boolean(call.socket?.connected), 60_000)).toBeLessThanOrEqual(15);
+    expect(call.joinRequests.length).toBeLessThanOrEqual(3);
+  });
+});

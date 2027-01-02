@@ -50,6 +50,7 @@ import {
   openSfuSocket,
   openSfuSocketAfterOutage,
 } from "../lib/sfu-socket";
+import { createJoinLookup, type JoinLookup } from "../lib/join-lookup";
 import {
   awaitConfirmation,
   isLoadedFor,
@@ -8200,6 +8201,7 @@ export function useMeetSocket({
         sfuUrlOverride?: string;
         /** Set by a reconnect. The first join always asks the join route. */
         reconnectJoinInfo?: "held-first" | "fresh-first";
+        joinLookup?: JoinLookup<JoinInfo>;
       },
     ): Promise<Socket> => {
       const connectionGeneration = reconnectGenerationRef.current;
@@ -8283,35 +8285,42 @@ export function useMeetSocket({
             lastJoinInfoSourceRef.current =
               !cachedToken && joinInfoPlan.source === "held" ? "held" : "fresh";
             const fallback = joinInfoPlan.source === "fresh" ? joinInfoPlan.fallback : null;
-            const routeRequest = new AbortController();
-            const giveUpOnRoute = () => routeRequest.abort();
-            request.signal.addEventListener("abort", giveUpOnRoute, { once: true });
-            if (fallback) setTimeout(giveUpOnRoute, JOIN_ROUTE_PATIENCE_MS);
+            const joinLookup = options?.joinLookup ?? createJoinLookup<JoinInfo>();
+            request.signal.addEventListener("abort", joinLookup.drop, { once: true });
+            const askJoinRoute = async (): Promise<JoinInfo> => {
+              const answer = await joinLookup
+                .ask(
+                  (signal) =>
+                    getJoinInfo(roomIdForJoin, sessionIdRef.current, {
+                      user,
+                      isHost: isAdmin,
+                      joinMode,
+                      signal,
+                    }),
+                  fallback ? JOIN_ROUTE_PATIENCE_MS : null,
+                )
+                .catch((error: unknown) => {
+                  if (
+                    !fallback ||
+                    request.signal.aborted ||
+                    getReconnectFailureKind(error) !== "transient"
+                  ) {
+                    throw error;
+                  }
+                  console.warn("[Meets] Join route unreachable:", error);
+                  return null;
+                });
+              if (answer) return answer;
+              if (!fallback) throw new Error("The join route gave no answer");
+              console.warn("[Meets] Reconnecting with the held SFU token.");
+              lastJoinInfoSourceRef.current = "held";
+              return fallback;
+            };
             const tokenPromise = cachedToken
               ? Promise.resolve(cachedToken)
               : joinInfoPlan.source === "held"
                 ? Promise.resolve(joinInfoPlan.joinInfo)
-                : getJoinInfo(roomIdForJoin, sessionIdRef.current, {
-                    user,
-                    isHost: isAdmin,
-                    joinMode,
-                    signal: routeRequest.signal,
-                  }).catch((error: unknown) => {
-                    if (
-                      !fallback ||
-                      request.signal.aborted ||
-                      (!routeRequest.signal.aborted &&
-                        getReconnectFailureKind(error) !== "transient")
-                    ) {
-                      throw error;
-                    }
-                    console.warn(
-                      "[Meets] Join route unreachable; reconnecting with the held SFU token:",
-                      error,
-                    );
-                    lastJoinInfoSourceRef.current = "held";
-                    return fallback;
-                  });
+                : askJoinRoute();
 
             const [joinInfo, { io }] = await Promise.all([
               tokenPromise,
@@ -9970,6 +9979,8 @@ export function useMeetSocket({
             });
             setConnectionState("error");
             reject(toError(err));
+          } finally {
+            if (connectionRequestRef.current === request) connectionRequestRef.current = null;
           }
         })();
       });
@@ -10218,6 +10229,7 @@ export function useMeetSocket({
     let attemptState = freshReconnectAttemptState(options);
     let rejoined = false;
     let signalingIntact = false;
+    const joinLookup = createJoinLookup<JoinInfo>();
     const applyRequestedRelayPolicy = (budget: RelayRefreshBudget) => {
       const relayOnly = resolveRebuildRelayOnly({
         requested: attemptState.relayOnlyRequest !== null,
@@ -10406,7 +10418,7 @@ export function useMeetSocket({
               ? "fresh-first"
               : "held-first";
             attemptState.heldJoinInfoTried = true;
-            await connectSocket(reconnectRoomId, { reconnectJoinInfo });
+            await connectSocket(reconnectRoomId, { reconnectJoinInfo, joinLookup });
             attemptState.refreshIceServers = false;
           } else {
             setMeetError(null);
@@ -10455,6 +10467,7 @@ export function useMeetSocket({
             await connectSocket(reconnectRoomId, {
               sfuUrlOverride: joinError.redirectUrl,
               reconnectJoinInfo: "fresh-first",
+              joinLookup,
             });
             if (intentionalDisconnectRef.current) return;
             joinResult = await joinRoomInternal(reconnectRoomId, stream, joinOptions, "before-the-call");
@@ -10598,6 +10611,7 @@ export function useMeetSocket({
         recoverable: true,
       });
     } finally {
+      joinLookup.drop();
       noteEscalation("escalation-settled");
       if (reconnectGeneration === reconnectGenerationRef.current) {
         reconnectInFlightRef.current = false;
