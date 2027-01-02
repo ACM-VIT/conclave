@@ -223,10 +223,9 @@ struct ConclaveControlSurface: ViewModifier {
                     }
                 }
                 .overlay { ConclaveControlStroke(token: glass ? nil : spec.strokeToken, shape: shape) }
-                .opacity(glass ? 1 : dimming(spec))
+                .opacity(glass ? spec.opacity : dimming(spec))
                 .glassEffect(glass ? .regular.interactive(spec.isInteractive) : .identity, in: ConclaveControlOutline(shape: shape))
                 .overlay { ConclaveControlStroke(token: glass ? spec.strokeToken : nil, shape: shape) }
-                .opacity(glass ? spec.opacity : 1)
         } else {
             opaque(content, ConclaveControlSurfaceMapping.spec(state, context: context, glassAvailable: false,
                                                                reduceTransparency: reduceTransparency, forceOpaque: forceOpaque,
