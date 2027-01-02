@@ -1775,6 +1775,7 @@ export function useMeetSocket({
     if (timeout !== null) window.clearTimeout(timeout);
     relayRefreshRef.current = { chain: null, timeout: null, inFlight: false };
   }, []);
+  useEffect(() => stopRelayRefresh, [stopRelayRefresh]);
 
   const relayUsableNow = useCallback(
     () =>

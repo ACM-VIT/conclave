@@ -482,3 +482,16 @@ describe("a large call in which the one person who talks is far down the list", 
     await secondsUntil(call, () => transport.restartIceCalls > 0, 60_000);
   });
 });
+
+describe("a page that is gone", () => {
+  it("does not go on asking for TURN credentials", async () => {
+    const call = await inCall({ publish: true, ttlSeconds: 15 });
+    call.provider = "down";
+    call.cut({ line: false });
+    await secondsUntil(call, () => call.joinRequests.length > 4, 60_000);
+    await call.closePage();
+    const before = call.joinRequests.length;
+    await call.advance(120_000);
+    expect(call.joinRequests.length - before).toBeLessThanOrEqual(1);
+  });
+});
