@@ -77,6 +77,7 @@ struct ParticipantTile: View {
     let renderers: StageRendererProvider
 
     @State private var menuFlips = 0
+    @State private var isBackOnline = false
 
     @State private var zoom = ShareZoomState()
     @State private var voteCasts = 0
@@ -116,7 +117,7 @@ struct ParticipantTile: View {
                            showsHandBadge: !model.isLocal,
                            overlayInsets: EdgeInsets(top: CGFloat(insets.top), leading: CGFloat(insets.leading),
                                                     bottom: CGFloat(insets.bottom), trailing: CGFloat(insets.trailing)),
-                           isBare: slot.role == .share) {
+                           isBare: slot.role == .share, isBackOnline: isBackOnline) {
             ShareZoomContainer(zoom: zoom, isZoomable: zoomable, slotId: slot.id, stage: stage) {
                 RendererSlotView(slotId: slot.id, userId: slot.userId, isLocal: model.isLocal, isShare: isShare, fit: slot.fit,
                                  binding: binding, stage: stage, renderers: renderers)
@@ -145,7 +146,7 @@ struct ParticipantTile: View {
             }
         }
         .overlay { CameraPausedCaption(slot: slot, entry: entry, stage: stage, isShare: isShare) }
-        .overlay { TileReconnectDetail(entry: entry, isShare: isShare) }
+        .modifier(TileReconnectWatch(model: entry.model, isShare: isShare, isBackOnline: $isBackOnline))
         .overlay { OneOnOneCameraOffCaption(slot: slot, entry: entry, stage: stage, isShare: isShare) }
         .overlay(alignment: .topTrailing) { TileUnpinTarget(slot: slot, entry: entry, stage: stage, isShare: isShare) }
         .overlay { OwnTileFlipControl(slot: slot, entry: entry, stage: stage, isShare: isShare, insets: insets) }
@@ -348,34 +349,21 @@ struct OneOnOneCameraOffCaption: View {
     static let avatarHalf = CGFloat(TileChromePolicy.avatarSize(.spotlight) / 2.0)
 }
 
-struct TileReconnectDetail: View {
-    let entry: TileChromeEntry
+struct TileReconnectWatch: ViewModifier {
+    let model: TileChromeModel
     let isShare: Bool
-    @State private var backOnline = false
+    @Binding var isBackOnline: Bool
     @State private var wasReconnecting = false
     @State private var hasRun = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    var body: some View {
-        let model = entry.model
+    func body(content: Content) -> some View {
         let reconnecting = model.isReconnecting && !model.isLocal && !isShare
-        ZStack {
-            if reconnecting {
-                TileReconnectReason(text: TileReconnectText.reason(model.reconnectReason))
-            } else if backOnline {
-                TileStatusPill(text: ConclaveStrings.text("Back Online"))
-            }
-        }
-        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-        .animation(ConclaveMotion.fade(ConclaveMotion.fast, reduceMotion: reduceMotion), value: backOnline)
-        .task(id: reconnecting) {
+        content.task(id: reconnecting) {
             let firstRun = !hasRun
             hasRun = true
             if reconnecting {
                 wasReconnecting = true
-                backOnline = false
+                isBackOnline = false
                 if !firstRun {
                     TileReconnectText.announce([model.displayName, ConclaveStrings.text("Reconnecting"),
                                                 TileReconnectText.reason(model.reconnectReason)])
@@ -384,11 +372,11 @@ struct TileReconnectDetail: View {
             }
             guard wasReconnecting else { return }
             wasReconnecting = false
-            backOnline = true
+            isBackOnline = true
             TileReconnectText.announce([model.displayName, ConclaveStrings.text("Back Online")])
             try? await Task.sleep(for: .milliseconds(Int(TileFeaturePolicy.backOnlineMillis)))
             if Task.isCancelled { return }
-            backOnline = false
+            isBackOnline = false
         }
     }
 }
@@ -409,40 +397,6 @@ enum TileReconnectText {
             words.append(part)
         }
         AccessibilityNotification.Announcement(words.joined(separator: ", ")).post()
-    }
-}
-
-private struct TileReconnectReason: View {
-    let text: String
-
-    @ScaledMetric(relativeTo: .footnote) private var pillHalfHeight: CGFloat = 13
-
-    var body: some View {
-        Color.clear
-            .overlay(alignment: .center) {
-                Text(text)
-                    .font(.caption2)
-                    .foregroundStyle(HostingTheme.token(DesignTokens.iosInCallText))
-                    .lineLimit(1)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 2)
-                    .background(HostingTheme.inCallLabelScrim, in: Capsule())
-                    .alignmentGuide(VerticalAlignment.center) { _ in -(pillHalfHeight + 4) }
-            }
-    }
-}
-
-private struct TileStatusPill: View {
-    let text: String
-
-    var body: some View {
-        Text(text)
-            .font(.footnote)
-            .foregroundStyle(HostingTheme.token(DesignTokens.iosInCallText))
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(HostingTheme.inCallLabelScrim, in: Capsule())
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

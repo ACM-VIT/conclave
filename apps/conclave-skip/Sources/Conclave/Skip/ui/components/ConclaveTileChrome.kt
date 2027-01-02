@@ -73,6 +73,7 @@ internal fun ConclaveTileChrome(
     isSolo: Boolean = false, showsHandBadge: Boolean = true,
     overlayInsets: PaddingValues = PaddingValues(0.dp),
     bare: Boolean = false,
+    isBackOnline: Boolean = false,
     renderer: @Composable () -> Unit,
 ) {
     val shape = RoundedCornerShape(if (bare) 0.dp else cornerRadius)
@@ -123,7 +124,7 @@ internal fun ConclaveTileChrome(
             }
             if (bare) return@Box
             Box(Modifier.fillMaxSize().padding(overlayInsets)) {
-                TileOverlays(model, speaking, variant, density, !isSolo || !model.isCameraOff, showsHandBadge, selfViewAccessory)
+                TileOverlays(model, speaking, variant, density, !isSolo || !model.isCameraOff, showsHandBadge, isBackOnline, selfViewAccessory)
             }
             if (variant == ConclaveTileVariant.SelfView) {
                 Box(Modifier.fillMaxSize().border(1.dp, ext.border, shape))
@@ -195,12 +196,13 @@ private fun SpeakingStroke(speaking: TileSpeakingState, cornerRadius: Dp) {
 
 @Composable
 private fun TileOverlays(model: TileChromeModel, speaking: TileSpeakingState, variant: ConclaveTileVariant, density: TileChromeDensity,
-                         showsName: Boolean, showsHandBadge: Boolean, selfViewAccessory: @Composable () -> Unit) {
+                         showsName: Boolean, showsHandBadge: Boolean, isBackOnline: Boolean,
+                         selfViewAccessory: @Composable () -> Unit) {
     val badge = TileChromePolicy.badgeSize(density).dp
     val inset = if (density == TileChromeDensity.dense) 4.dp else 8.dp
     Box(Modifier.fillMaxSize().padding(inset)) {
         if (variant == ConclaveTileVariant.Grid && showsName) {
-            TileNamePill(model, speaking, density, Modifier.align(Alignment.BottomStart))
+            TileNamePill(model, speaking, density, isBackOnline, Modifier.align(Alignment.BottomStart))
         }
         Row(Modifier.align(Alignment.TopStart), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             if (model.isHandRaised && showsHandBadge) ConclaveTileBadge(ConclaveTileBadgeKind.handRaised, badge)
@@ -211,12 +213,6 @@ private fun TileOverlays(model: TileChromeModel, speaking: TileSpeakingState, va
             for (index in 0 until trailing.count) {
                 ConclaveTileBadge(trailing[index], badge)
             }
-        }
-        if (model.isReconnecting) {
-            val ext = LocalConclaveExtendedColors.current
-            ConclaveText(conclaveString("ds_state_reconnecting"), line = "tile.reconnecting", style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.align(Alignment.Center).clip(CircleShape).background(ext.labelScrim).padding(horizontal = 8.dp, vertical = 4.dp))
         }
         if (variant == ConclaveTileVariant.SelfView) {
             Box(Modifier.align(Alignment.BottomEnd)) { selfViewAccessory() }
@@ -235,16 +231,22 @@ private fun MutedBadge(size: Dp) {
 }
 
 @Composable
-private fun TileNamePill(model: TileChromeModel, speaking: TileSpeakingState, density: TileChromeDensity, modifier: Modifier) {
+private fun TileNamePill(model: TileChromeModel, speaking: TileSpeakingState, density: TileChromeDensity, isBackOnline: Boolean,
+                         modifier: Modifier) {
     val ext = LocalConclaveExtendedColors.current
     val scheme = MaterialTheme.colorScheme
     Surface(modifier = modifier, shape = CircleShape, color = ext.labelScrim, contentColor = scheme.onSurface) {
         Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            val style = if (density == TileChromeDensity.dense) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium
+            if (model.isReconnecting || isBackOnline) {
+                ConclaveText(conclaveString(if (model.isReconnecting) "ds_state_reconnecting" else "ds_state_back_online"),
+                    line = "tile.${model.userId}.line", style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                return@Row
+            }
             if (model.isMuted) Icon(ConclaveIcons.MicOffFill1, contentDescription = null, modifier = Modifier.size(16.dp), tint = scheme.onSurface)
             ConclaveText(if (model.isLocal) conclaveString("ds_you") else model.displayName, line = "tile.${model.userId}.name",
-                style = if (density == TileChromeDensity.dense) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (model.isVoiceAgent) {
                 ConclaveText(conclaveString("ds_tag_ai"), line = "tile.${model.userId}.ai",
                     style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)

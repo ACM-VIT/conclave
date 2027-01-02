@@ -29,6 +29,7 @@ struct ConclaveTileChrome<Renderer: View, SelfViewAccessory: View>: View {
     let showsHandBadge: Bool
     let overlayInsets: EdgeInsets
     let isBare: Bool
+    let isBackOnline: Bool
     @ViewBuilder let renderer: () -> Renderer
     @ViewBuilder let selfViewAccessory: () -> SelfViewAccessory
 
@@ -36,7 +37,7 @@ struct ConclaveTileChrome<Renderer: View, SelfViewAccessory: View>: View {
          isSpotlight: Bool = false, cornerRadius: CGFloat = CGFloat(DesignTokens.radiusTile),
          actions: [ConclaveTileAction] = [], identifier: String, accessibilityName: String? = nil,
          isSolo: Bool = false, showsHandBadge: Bool = true,
-         overlayInsets: EdgeInsets = EdgeInsets(), isBare: Bool = false,
+         overlayInsets: EdgeInsets = EdgeInsets(), isBare: Bool = false, isBackOnline: Bool = false,
          @ViewBuilder renderer: @escaping () -> Renderer,
          @ViewBuilder selfViewAccessory: @escaping () -> SelfViewAccessory) {
         self.model = model
@@ -51,6 +52,7 @@ struct ConclaveTileChrome<Renderer: View, SelfViewAccessory: View>: View {
         self.showsHandBadge = showsHandBadge
         self.overlayInsets = overlayInsets
         self.isBare = isBare
+        self.isBackOnline = isBackOnline
         self.renderer = renderer
         self.selfViewAccessory = selfViewAccessory
     }
@@ -69,6 +71,7 @@ struct ConclaveTileChrome<Renderer: View, SelfViewAccessory: View>: View {
                 if !isBare {
                     TileOverlays(model: model, speaking: speaking, variant: variant, density: density,
                                  showsName: !isSolo || !model.isCameraOff, showsHandBadge: showsHandBadge,
+                                 isBackOnline: isBackOnline,
                                  selfViewAccessory: selfViewAccessory)
                         .padding(overlayInsets)
                         .padding(insetSpeakingRing ? CGFloat(DesignTokens.space8) : 0)
@@ -124,6 +127,11 @@ enum ConclaveTileText {
         if model.isVoiceAgent { return model.displayName + ", " + ConclaveStrings.text("AI") }
         if model.isHost { return model.displayName + ", " + ConclaveTag.title(.host) }
         return model.displayName
+    }
+
+    static func line(_ model: TileChromeModel, isBackOnline: Bool) -> String? {
+        if model.isReconnecting { return ConclaveStrings.text("Reconnecting") }
+        return isBackOnline ? ConclaveStrings.text("Back Online") : nil
     }
 
     static func state(_ kind: TileChromeStateKind) -> String {
@@ -230,6 +238,7 @@ private struct TileOverlays<SelfViewAccessory: View>: View {
     let density: TileChromeDensity
     let showsName: Bool
     let showsHandBadge: Bool
+    let isBackOnline: Bool
     let selfViewAccessory: () -> SelfViewAccessory
 
     var body: some View {
@@ -238,7 +247,7 @@ private struct TileOverlays<SelfViewAccessory: View>: View {
         ZStack {
             Color.clear
             if variant == .grid && showsName {
-                TileNamePill(model: model, speaking: speaking, density: density)
+                TileNamePill(model: model, speaking: speaking, density: density, isBackOnline: isBackOnline)
                     .padding(inset)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
             }
@@ -259,14 +268,6 @@ private struct TileOverlays<SelfViewAccessory: View>: View {
             }
             .padding(inset)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-            if model.isReconnecting {
-                Text(ConclaveStrings.text("Reconnecting"))
-                    .font(.footnote)
-                    .foregroundStyle(HostingTheme.token(DesignTokens.iosInCallText))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(HostingTheme.inCallLabelScrim, in: Capsule())
-            }
             if variant == .selfView {
                 selfViewAccessory()
                     .padding(inset)
@@ -295,20 +296,16 @@ private struct TileNamePill: View {
     let model: TileChromeModel
     let speaking: TileSpeakingState
     let density: TileChromeDensity
+    let isBackOnline: Bool
 
     var body: some View {
         HStack(spacing: 4) {
-            if model.isMuted {
-                Image(systemName: ConclaveSymbols.micSlashFill)
-                    .accessibilityHidden(true)
-            }
-            Text(model.isLocal ? ConclaveStrings.text("You") : model.displayName)
-                .lineLimit(1)
-            if !model.isMuted { PillWaveform(state: speaking) }
-            if model.isVoiceAgent {
-                Text(ConclaveStrings.text("AI"))
-                    .fontWeight(.semibold)
-                    .foregroundStyle(HostingTheme.inCallTextSecondary)
+            if let line = ConclaveTileText.line(model, isBackOnline: isBackOnline) {
+                Text(line)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            } else {
+                person
             }
         }
         .font(density == .dense ? .caption2 : .footnote)
@@ -316,6 +313,22 @@ private struct TileNamePill: View {
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
         .background(HostingTheme.inCallLabelScrim, in: Capsule())
+    }
+
+    @ViewBuilder
+    private var person: some View {
+        if model.isMuted {
+            Image(systemName: ConclaveSymbols.micSlashFill)
+                .accessibilityHidden(true)
+        }
+        Text(model.isLocal ? ConclaveStrings.text("You") : model.displayName)
+            .lineLimit(1)
+        if !model.isMuted { PillWaveform(state: speaking) }
+        if model.isVoiceAgent {
+            Text(ConclaveStrings.text("AI"))
+                .fontWeight(.semibold)
+                .foregroundStyle(HostingTheme.inCallTextSecondary)
+        }
     }
 }
 
