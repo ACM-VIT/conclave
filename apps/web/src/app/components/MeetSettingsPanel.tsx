@@ -14,6 +14,7 @@ import {
   MessageSquare,
   MessageSquareLock,
   Mic,
+  Monitor,
   Presentation,
   ShieldBan,
   Smile,
@@ -80,6 +81,8 @@ interface MeetSettingsPanelProps {
   onToggleParticipantUnmuteAllowed?: () => void;
   isParticipantVideoAllowed: boolean;
   onToggleParticipantVideoAllowed?: () => void;
+  isParticipantScreenShareAllowed: boolean;
+  onToggleParticipantScreenShareAllowed?: () => void;
   meetingConfig: MeetingConfigSnapshot;
   onGetMeetingConfig?: () => Promise<MeetingConfigSnapshot | null>;
   onUpdateMeetingConfig?: (
@@ -687,6 +690,12 @@ function ControlsPage({
           label="Turn on video"
           isOn={host.isParticipantVideoAllowed}
           onToggle={host.onToggleParticipantVideoAllowed}
+        />
+        <SwitchRow
+          icon={Monitor}
+          label="Share their screen"
+          isOn={host.isParticipantScreenShareAllowed}
+          onToggle={host.onToggleParticipantScreenShareAllowed}
         />
         <SwitchRow icon={MessageSquareLock} label="Chat" isOn={!host.isChatLocked} onToggle={host.onToggleChatLock} />
         <SwitchRow icon={MessageSquare} label="Message privately" isOn={host.isDmEnabled} onToggle={host.onToggleDmEnabled} />

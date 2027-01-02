@@ -79,6 +79,7 @@ export const SFU_EVENTS = {
     rejectUser: "rejectUser",
     kickUser: "kickUser",
     promoteHost: "promoteHost",
+    demoteHost: "demoteHost",
     redirectUser: "redirectUser",
     muteAll: "muteAll",
 

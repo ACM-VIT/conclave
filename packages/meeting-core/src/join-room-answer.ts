@@ -12,6 +12,7 @@ export interface JoinRoomAnswerFields {
   isReactionsDisabled?: boolean;
   isParticipantUnmuteAllowed?: boolean;
   isParticipantVideoAllowed?: boolean;
+  isParticipantScreenShareAllowed?: boolean;
   meetingRequiresInviteCode?: boolean;
   webinarRole?: "attendee" | "participant" | "host";
   isWebinarEnabled?: boolean;

@@ -1,5 +1,6 @@
 import jwt from "jsonwebtoken";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { HAS_TO_ASK_TO_JOIN } from "@conclave/meeting-core/host-commands";
 import { config } from "../config/config.js";
 import {
   closeRecordedCalls,
@@ -31,6 +32,26 @@ const ada = (sfu: Sfu, options: Partial<Parameters<typeof sit>[2]> = {}) =>
   sit(sfu, person("Ada", ADA), { roomId: ROOM, sessionId: "tab-ada", opens: true, ...options });
 const ben = (sfu: Sfu, sessionId = "tab-ben", options: Partial<Parameters<typeof sit>[2]> = {}) =>
   sit(sfu, person("Ben", BEN), { roomId: ROOM, sessionId, ...options });
+
+const passOf = (name: string, tab: string) => ({
+  userId: `guest-gp_${name}.${tab}`,
+  guestProof: `proof-of-${name}`,
+  guestRoom: ROOM,
+});
+const gale = (sfu: Sfu, options: Partial<Parameters<typeof sit>[2]> = {}) =>
+  sit(sfu, person("Gale"), { roomId: ROOM, sessionId: "tab-gale", claims: passOf("gale", "one"), ...options });
+
+const guestsCall = async (sfu: Sfu) => {
+  const host = await gale(sfu, { opens: true });
+  await host.join();
+  const admit = (userId: string) => host.ask("admitUser", { userId });
+  const cohost = await ben(sfu);
+  await letIn(host, cohost, admit);
+  const cohostId = await idOf(cohost);
+  await host.ask("promoteHost", { userId: cohostId });
+  await cohost.heard("hostAssigned");
+  return { host, cohost, admit, hostId: await idOf(host), cohostId };
+};
 
 const callOfTwo = async (sfu: Sfu) => {
   const host = await ada(sfu);
@@ -116,6 +137,27 @@ describe("what a host decides about a person by their ID", () => {
     expect((await back.join()).status).toBe("waiting");
   });
 
+  it("keeps a removed person out, whatever the host opens, until a host lets them back in", async () => {
+    const sfu = await startSfu();
+    const { host, member, memberId } = await callOfTwo(sfu);
+    const joinAgain = async (tab: string) =>
+      (await ben(sfu, tab)).tell("joinRoom", { roomId: ROOM, sessionId: tab });
+
+    await host.ask("kickUser", { userId: memberId, keepOut: true });
+    await member.heard("kicked");
+    await host.heard("pendingUsersSnapshot", (sent) => sent.users.length === 0);
+    expect((await joinAgain("second")).error).toMatch(/not allowed/);
+    await host.ask("lockRoom", { locked: false });
+    await host.ask("setNoGuests", { noGuests: true });
+    await host.ask("setNoGuests", { noGuests: false });
+    expect((await joinAgain("third")).error).toMatch(/not allowed/);
+    expect(host.events.filter((each) => each.event === "userRequestedJoin")).toHaveLength(1);
+
+    await host.ask("lockRoom", { locked: true });
+    await host.ask("admin:allowUsers", { userKeys: [personOf(memberId)] });
+    expect((await (await ben(sfu, "fourth")).join()).status).toBe("joined");
+  });
+
   it("lets in an address the host typed before that person came, until the host takes it back", async () => {
     const sfu = await startSfu();
     const host = await ada(sfu);
@@ -129,6 +171,15 @@ describe("what a host decides about a person by their ID", () => {
     await host.ask("admin:revokeAllowedUsers", { userKeys: allowed });
     member.leave();
     expect((await (await ben(sfu)).join()).status).toBe("waiting");
+  });
+
+  it("tells a host that a guest who never came here has to ask to join", async () => {
+    const host = await ada(await startSfu());
+    await host.join();
+    expect(await host.tell("admin:allowUsers", { userKeys: ["guest-gp_nobody.one"] })).toMatchObject({
+      success: false,
+      code: HAS_TO_ASK_TO_JOIN,
+    });
   });
 
   it("lets nobody but a current host remove someone", async () => {
@@ -146,6 +197,163 @@ describe("what a host decides about a person by their ID", () => {
       error: "Admin privileges required",
     });
     expect(await idOf(host)).toBe(hostId);
+  });
+
+  it("leaves the owner in the meeting and a host, whatever another host sends", async () => {
+    const sfu = await startSfu();
+    const { host, member, hostId, memberId } = await callOfTwo(sfu);
+    await host.ask("promoteHost", { userId: memberId });
+    await member.heard("hostAssigned");
+    const owner = personOf(hostId);
+
+    for (const [command, payload] of [
+      ["kickUser", { userId: hostId }],
+      ["admin:blockUsers", { userKeys: [owner] }],
+      ["admin:revokeAllowedUsers", { userKeys: [owner] }],
+      ["redirectUser", { userId: hostId, newRoomId: "qrs-tuvw-xyz" }],
+      ["demoteHost", { userId: hostId }],
+      ["admin:transferHost", { userId: memberId }],
+    ] as const) {
+      expect((await member.tell(command, payload)).error, command).toMatch(/owner/);
+    }
+
+    expect(await host.ask("lockRoom", { locked: false })).toMatchObject({ success: true });
+    host.leave();
+    const back = await ada(sfu, { opens: false });
+    const { status, hostUserIds } = await back.join();
+    expect(status).toBe("joined");
+    expect(hostUserIds).toContain(hostId);
+  });
+
+  it("keeps a guest who opened the meeting in charge of it while they are away", async () => {
+    const sfu = await startSfu();
+    const { host, cohost, admit, hostId, cohostId } = await guestsCall(sfu);
+    const eve = await sit(sfu, person("Eve", EVE), { roomId: ROOM, sessionId: "tab-eve" });
+    await letIn(host, eve, admit);
+    const eveId = await idOf(eve);
+    host.leave();
+    await cohost.heard("userLeft", (sent) => sent.userId === hostId);
+
+    for (const userId of [cohostId, eveId]) {
+      expect((await cohost.tell("admin:transferHost", { userId })).error).toMatch(/owner/);
+    }
+    expect((await cohost.tell("admin:blockUsers", { userKeys: [personOf(hostId)] })).error).toMatch(/owner/);
+
+    const back = await gale(sfu);
+    expect(await back.join()).toMatchObject({ status: "joined", hostUserId: hostId });
+    expect((await cohost.tell("kickUser", { userId: hostId })).error).toMatch(/owner/);
+    await back.ask("demoteHost", { userId: cohostId });
+    await cohost.heard("hostRemoved");
+  });
+
+  it("keeps the meeting for the owner of its code, who has not come yet", async () => {
+    const sfu = await startSfu();
+    const owner = await ada(sfu, { claims: { createsCode: true } });
+    await owner.join();
+    owner.leave();
+    await vi.waitFor(() => expect(sfu.state.rooms.size).toBe(0));
+    const early = await ben(sfu, "tab-ben", { opens: true });
+    await early.join();
+    const earlyId = await idOf(early);
+
+    for (const [command, payload] of [
+      ["admin:blockUsers", { userKeys: [ADA] }],
+      ["admin:revokeAllowedUsers", { userKeys: [ADA] }],
+      ["admin:transferHost", { userId: earlyId }],
+    ] as const) {
+      expect((await early.tell(command, payload)).error, command).toMatch(/owner/);
+    }
+
+    const back = await ada(sfu, { opens: false });
+    const { status, hostUserId } = await back.join();
+    expect(status).toBe("joined");
+    expect(hostUserId).toBe(await idOf(back));
+  });
+
+  it("does not let another host reach the person in charge through a second tab of theirs", async () => {
+    const sfu = await startSfu();
+    const { host, cohost, admit, hostId } = await guestsCall(sfu);
+    const secondTab = await gale(sfu, {
+      sessionId: "tab-old",
+      claims: { userId: "guest-tab-old", guestProof: passOf("gale", "one").guestProof },
+    });
+    await letIn(host, secondTab, admit);
+    const secondId = await idOf(secondTab);
+
+    for (const [command, payload] of [
+      ["kickUser", { userId: secondId }],
+      ["kickUser", { userId: secondId, keepOut: true }],
+      ["admin:blockUsers", { userKeys: [personOf(secondId)] }],
+      ["admin:revokeAllowedUsers", { userKeys: [personOf(secondId)] }],
+    ] as const) {
+      expect((await cohost.tell(command, payload)).error, command).toMatch(/owner/);
+    }
+    expect(await idOf(host)).toBe(hostId);
+  });
+
+  it("keeps the person in charge in charge after another host turns away an old tab of theirs", async () => {
+    const sfu = await startSfu();
+    const { host, cohost, hostId } = await guestsCall(sfu);
+    const oldTab = await gale(sfu, {
+      sessionId: "tab-old",
+      claims: { userId: "guest-tab-old", guestProof: passOf("gale", "one").guestProof },
+    });
+    expect((await oldTab.join()).status).toBe("waiting");
+    const { userId } = await cohost.heard("userRequestedJoin", (sent) => sent.userId.includes("tab-old"));
+    await cohost.ask("rejectUser", { userId });
+    await oldTab.heard("joinRejected");
+
+    host.leave();
+    await cohost.heard("userLeft", (sent) => sent.userId === hostId);
+    expect(await (await gale(sfu)).join()).toMatchObject({ status: "joined", hostUserId: hostId });
+  });
+
+  it("lets a host by configuration hand a guest's meeting to somebody else", async () => {
+    const sfu = await startSfu();
+    const { cohost, hostId, cohostId } = await guestsCall(sfu);
+    const operator = await sit(sfu, person("Eve", EVE), {
+      roomId: ROOM,
+      sessionId: "tab-eve",
+      claims: { isSuperAdmin: true },
+    });
+    await operator.join();
+
+    await operator.ask("admin:transferHost", { userId: cohostId });
+    await cohost.heard("hostChanged", (sent) => sent.hostUserId === cohostId);
+    await cohost.ask("demoteHost", { userId: hostId });
+  });
+
+  it("makes a host a participant again at once, who stays in and may be made host again", async () => {
+    const sfu = await startSfu();
+    const { host, member, hostId, memberId } = await callOfTwo(sfu);
+    await host.ask("promoteHost", { userId: memberId });
+    await member.heard("hostAssigned");
+
+    await host.ask("demoteHost", { userId: memberId });
+    expect((await member.tell("lockRoom", { locked: false })).error).toBe("Admin privileges required");
+    await member.heard("hostRemoved");
+    await host.heard("adminUsersChanged", (sent) => String(sent.hostUserIds) === hostId);
+
+    member.leave();
+    const back = await ben(sfu);
+    expect(await back.join()).toMatchObject({ status: "joined", hostUserIds: [hostId] });
+    await host.ask("promoteHost", { userId: memberId });
+    await back.heard("hostAssigned");
+  });
+
+  it("passes to somebody with an account when the only host leaves, though a guest came first", async () => {
+    const sfu = await startSfu();
+    const host = await ada(sfu);
+    await host.join();
+    const admit = (userId: string) => host.ask("admitUser", { userId });
+    const guest = await sit(sfu, person("Gale"), { roomId: ROOM, sessionId: "tab-gale" });
+    await letIn(host, guest, admit);
+    const member = await ben(sfu);
+    await letIn(host, member, admit);
+    const memberId = await idOf(member);
+
+    host.leave();
+    await guest.heard("adminUsersChanged", (sent) => String(sent.hostUserIds) === memberId);
   });
 
   it("removes only the stay the host was shown, when the same tab leaves and comes back", async () => {

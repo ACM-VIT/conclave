@@ -1,5 +1,9 @@
 import { ALREADY_IN_CALL_ERROR, type OwnSeats } from "@conclave/meeting-core/own-seats";
-import { ASKED_TOO_OFTEN_ERROR, type WaitingRoomStatus } from "@conclave/meeting-core/waiting-room";
+import {
+  ASKED_TOO_OFTEN_ERROR,
+  KEPT_OUT_ERROR,
+  type WaitingRoomStatus,
+} from "@conclave/meeting-core/waiting-room";
 import { isInTransit, isKnocking } from "./knocking";
 import type { SetupNotice } from "./setup-notice";
 import type { ConnectionState, MeetError } from "./types";
@@ -39,6 +43,7 @@ export const declinedReason = (hostName: string | null): string =>
 
 const failureReason = (error: MeetError | null): string => {
   if (!error) return CHECK_CONNECTION;
+  if (error.message === KEPT_OUT_ERROR) return "A host has to let you back in.";
   if (error.causes) return mediaErrorAdvice(error) ?? "Check your camera and mic.";
   switch (error.code) {
     case "PERMISSION_DENIED":

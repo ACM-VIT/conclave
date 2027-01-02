@@ -71,7 +71,7 @@ export const removeFromCall = (
       .timeout(REMOVE_ACK_TIMEOUT_MS)
       .emit(
         "kickUser",
-        { userId, stayId },
+        { userId, stayId, keepOut: true },
         (timeoutError: Error | null, response: unknown) => {
           resolve(
             timeoutError

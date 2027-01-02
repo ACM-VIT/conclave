@@ -48,6 +48,7 @@ const show = (props: Partial<PanelProps> = {}) =>
         isReactionsDisabled={false}
         isParticipantUnmuteAllowed
         isParticipantVideoAllowed
+        isParticipantScreenShareAllowed
         meetingConfig={{ requiresInviteCode: false }}
         webinarConfig={WEBINAR}
         onClose={() => {}}

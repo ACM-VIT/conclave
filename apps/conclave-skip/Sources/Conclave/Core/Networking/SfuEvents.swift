@@ -57,6 +57,7 @@ enum SfuClientEvent: String {
     case rejectUser = "rejectUser"
     case kickUser = "kickUser"
     case promoteHost = "promoteHost"
+    case demoteHost = "demoteHost"
     case redirectUser = "redirectUser"
     case muteAll = "muteAll"
     case browserLaunch = "browser:launch"

@@ -293,6 +293,7 @@ describe("kick and admission", () => {
 
   it("revokes a kicked host's retained host rights and stage invite", () => {
     const h = makeHarness({ targetClaims: {}, targetAdmin: true });
+    h.room.ownerEmail = "owner@example.com";
     h.room.grantHost("admin@example.com", "promoted");
     h.room.makePrimaryHost("admin@example.com");
     h.room.promoteWebinarUserKey("admin@example.com");

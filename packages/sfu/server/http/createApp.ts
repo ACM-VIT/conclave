@@ -47,7 +47,7 @@ import {
   decisionRecordFull,
   includesSuperAdminUserKey,
   isSuperAdminClient,
-  NO_ONE_ADMITTED_ERROR,
+  NO_ONE_ADMITTED,
   SUPER_ADMIN_REMOVAL_ERROR,
 } from "../admin/moderation.js";
 import { recordAdminAudit } from "../admin/adminAudit.js";
@@ -1226,6 +1226,7 @@ export const createSfuApp = ({
       reactionsDisabled: readBoolean(body, "reactionsDisabled"),
       participantUnmuteAllowed: readBoolean(body, "participantUnmuteAllowed"),
       participantVideoAllowed: readBoolean(body, "participantVideoAllowed"),
+      participantScreenShareAllowed: readBoolean(body, "participantScreenShareAllowed"),
     };
 
     const hasUpdates = Object.values(update).some((value) => value !== undefined);
@@ -1440,7 +1441,7 @@ export const createSfuApp = ({
 
     res.status(allowed.length === 0 ? 409 : 200).json({
       ...(allowed.length === 0
-        ? { success: false, error: NO_ONE_ADMITTED_ERROR }
+        ? NO_ONE_ADMITTED
         : { success: true }),
       roomId: lookup.room.id,
       allowed,
@@ -1572,6 +1573,7 @@ export const createSfuApp = ({
     for (const userKey of userKeys) {
       lookup.room.unblockUser(userKey);
     }
+    emitPendingUsersSnapshot(lookup.room);
 
     res.json({
       success: true,
@@ -1668,6 +1670,7 @@ export const createSfuApp = ({
       io,
       state,
     });
+    emitPendingUsersSnapshot(lookup.room);
 
     res.json({
       success: true,
@@ -1702,6 +1705,8 @@ export const createSfuApp = ({
     }
 
     lookup.room.unblockUser(userKey);
+    emitPendingUsersSnapshot(lookup.room);
+
     res.json({
       success: true,
       roomId: lookup.room.id,
