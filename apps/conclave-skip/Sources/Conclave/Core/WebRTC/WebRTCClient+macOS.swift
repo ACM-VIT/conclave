@@ -249,9 +249,17 @@ final class WebRTCClient {
 
     var testRefusesScreenShareStart = false
 
-    func startScreenSharing(consentGrant: Int) async throws {
+    var testScreenTakenBy: PresenterName?
+
+    private(set) var testTookScreenFrom: String?
+
+    func startScreenSharing(consentGrant: Int, takeOverFrom: String? = nil) async throws {
         let generation = configurationGeneration
         try await testCallGate?("startScreenSharing")
+        if let taken = testScreenTakenBy, taken.userId != takeOverFrom {
+            throw ScreenShareTakenError(presenter: taken)
+        }
+        testTookScreenFrom = takeOverFrom
         if testRefusesScreenShareStart {
             throw CancellationError()
         }

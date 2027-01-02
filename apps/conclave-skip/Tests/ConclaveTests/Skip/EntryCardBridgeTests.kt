@@ -225,15 +225,17 @@ class EntryCardBridgeTests {
     private fun spoken(stage: ComposeTestStage): String? =
         stage.tagged("lobby.announcement").config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString()
 
-    private fun card(kind: HomeCardKind, minutes: Int) =
-        HomeCard(kind = kind, recentId = "a", roomLabel = "rose", endedAtText = "10:02", minutes = minutes)
+    private fun card(kind: HomeCardKind, minutes: Int, isWebinar: Boolean = false) =
+        HomeCard(kind = kind, recentId = "a", roomLabel = "rose", endedAtText = "10:02", minutes = minutes, isWebinar = isWebinar)
 
     private val bracketed = Regex("\\[(\\w+)]")
 
     private fun homeWords(): List<String> = HomeCardKind.allCases.toList().flatMap { kind ->
-        listOf(0, 32, 120, 65).flatMap { minutes ->
-            val card = card(kind, minutes)
-            bracketed.findAll(HomeCardCopy.title(context, card) + HomeCardCopy.detail(context, card)).map { it.groupValues[1] }.toList()
+        listOf(false, true).flatMap { isWebinar ->
+            listOf(0, 32, 120, 65).flatMap { minutes ->
+                val card = card(kind, minutes, isWebinar)
+                bracketed.findAll(HomeCardCopy.title(context, card) + HomeCardCopy.detail(context, card)).map { it.groupValues[1] }.toList()
+            }
         }
     }
 

@@ -10,13 +10,13 @@ internal fun hostPolicyTitleOf(context: Context, raw: String): String = when (ra
     HostPolicyID.blockGuests.rawValue -> conclaveStringOf(context, "hst_block_guests")
     HostPolicyID.allowUnmute.rawValue -> conclaveStringOf(context, "hst_allow_unmute")
     HostPolicyID.allowVideo.rawValue -> conclaveStringOf(context, "hst_allow_video")
+    HostPolicyID.allowScreenShare.rawValue -> conclaveStringOf(context, "hst_allow_screen_share")
     HostPolicyID.allowChat.rawValue -> conclaveStringOf(context, "hst_allow_chat")
     HostPolicyID.directMessages.rawValue -> conclaveStringOf(context, "hst_allow_private_messages")
     HostPolicyID.photos.rawValue -> conclaveStringOf(context, "hst_allow_images")
     HostPolicyID.readAloud.rawValue -> conclaveStringOf(context, "hst_allow_voice_messages")
     HostPolicyID.reactions.rawValue -> conclaveStringOf(context, "hst_allow_reactions")
     HostPolicyID.webinarMode.rawValue -> conclaveStringOf(context, "hst_webinar_mode")
-    HostPolicyID.webinarPublic.rawValue -> conclaveStringOf(context, "hst_public")
     HostPolicyID.webinarLocked.rawValue -> conclaveStringOf(context, "hst_stop_attendees")
     HostPolicyID.webinarQa.rawValue -> conclaveStringOf(context, "hst_attendee_qa")
     else -> conclaveStringOf(context, "ppl_host_controls")
@@ -25,6 +25,7 @@ internal fun hostPolicyTitleOf(context: Context, raw: String): String = when (ra
 internal fun hostPolicyRowOf(context: Context, policy: HostPolicyID): String = when (policy) {
     HostPolicyID.allowUnmute -> conclaveStringOf(context, "hst_can_unmute")
     HostPolicyID.allowVideo -> conclaveStringOf(context, "hst_can_video")
+    HostPolicyID.allowScreenShare -> conclaveStringOf(context, "hst_can_share_screen")
     HostPolicyID.allowChat -> conclaveStringOf(context, "hst_can_chat")
     HostPolicyID.directMessages -> conclaveStringOf(context, "hst_can_message_privately")
     HostPolicyID.photos -> conclaveStringOf(context, "hst_can_send_images")
@@ -38,13 +39,13 @@ internal fun hostPolicyIcon(policy: HostPolicyID, on: Boolean): ImageVector = wh
     HostPolicyID.blockGuests -> ConclaveIcons.PersonRemoveFill1
     HostPolicyID.allowUnmute -> ConclaveIcons.MicFill1
     HostPolicyID.allowVideo -> ConclaveIcons.VideocamFill1
+    HostPolicyID.allowScreenShare -> ConclaveIcons.PresentToAllFill1
     HostPolicyID.allowChat -> ConclaveIcons.ChatBubbleFill1
     HostPolicyID.directMessages -> ConclaveIcons.AccountCircleFill1
     HostPolicyID.photos -> ConclaveIcons.ImageFill1
     HostPolicyID.readAloud -> ConclaveIcons.VolumeUpFill1
     HostPolicyID.reactions -> ConclaveIcons.AddReactionFill1
     HostPolicyID.webinarMode -> ConclaveIcons.PodcastsFill0
-    HostPolicyID.webinarPublic -> ConclaveIcons.PublicFill1
     HostPolicyID.webinarQa -> ConclaveIcons.QuizFill1
 }
 

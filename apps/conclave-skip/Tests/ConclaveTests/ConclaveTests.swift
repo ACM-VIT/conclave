@@ -3338,7 +3338,6 @@ final class ConclaveTests: XCTestCase {
         let json = """
         {
           "enabled": true,
-          "publicAccess": false,
           "locked": true,
           "maxAttendees": 250,
           "attendeeCount": 12,
@@ -3352,7 +3351,6 @@ final class ConclaveTests: XCTestCase {
 
         XCTAssertNil(snapshot.roomId)
         XCTAssertEqual(snapshot.enabled, true)
-        XCTAssertEqual(snapshot.publicAccess, false)
         XCTAssertEqual(snapshot.locked, true)
         XCTAssertEqual(snapshot.maxAttendees, 250)
         XCTAssertEqual(snapshot.attendeeCount, 12)
@@ -3491,7 +3489,6 @@ final class ConclaveTests: XCTestCase {
         viewModel.socketManager.onWebinarConfigChanged?(WebinarConfigSnapshot(
             roomId: nil,
             enabled: true,
-            publicAccess: false,
             locked: true,
             maxAttendees: 250,
             attendeeCount: 12,
@@ -3504,7 +3501,6 @@ final class ConclaveTests: XCTestCase {
 
         XCTAssertTrue(viewModel.state.meetingRequiresInviteCode)
         XCTAssertTrue(viewModel.state.isWebinarEnabled)
-        XCTAssertFalse(viewModel.state.isWebinarPublicAccess)
         XCTAssertTrue(viewModel.state.isWebinarLocked)
         XCTAssertEqual(viewModel.state.webinarMaxAttendees, 250)
         XCTAssertEqual(viewModel.state.webinarAttendeeCount, 12)
@@ -3532,7 +3528,7 @@ final class ConclaveTests: XCTestCase {
         XCTAssertEqual(inputs.webinarInviteCodeVersion, "w-1")
 
         viewModel.socketManager.onWebinarConfigChanged?(WebinarConfigSnapshot(
-            roomId: nil, enabled: nil, publicAccess: nil, locked: false, maxAttendees: nil, attendeeCount: nil,
+            roomId: nil, enabled: nil, locked: false, maxAttendees: nil, attendeeCount: nil,
             requiresInviteCode: nil, linkSlug: nil, feedMode: nil
         ))
         try? await Task.sleep(nanoseconds: 50_000_000)
@@ -3550,7 +3546,6 @@ final class ConclaveTests: XCTestCase {
         viewModel.socketManager.onWebinarConfigChanged?(WebinarConfigSnapshot(
             roomId: nil,
             enabled: nil,
-            publicAccess: nil,
             locked: nil,
             maxAttendees: nil,
             attendeeCount: nil,
@@ -3580,7 +3575,6 @@ final class ConclaveTests: XCTestCase {
         viewModel.socketManager.onWebinarConfigChanged?(WebinarConfigSnapshot(
             roomId: nil,
             enabled: false,
-            publicAccess: nil,
             locked: nil,
             maxAttendees: nil,
             attendeeCount: nil,
@@ -6044,7 +6038,6 @@ final class ConclaveTests: XCTestCase {
         viewModel.bufferPendingWebinarConfigSnapshot(WebinarConfigSnapshot(
             roomId: "demo-room",
             enabled: true,
-            publicAccess: false,
             locked: true,
             maxAttendees: 300,
             attendeeCount: 9,
@@ -6055,7 +6048,6 @@ final class ConclaveTests: XCTestCase {
 
         viewModel.state.meetingRequiresInviteCode = false
         viewModel.state.isWebinarEnabled = false
-        viewModel.state.isWebinarPublicAccess = true
         viewModel.state.isWebinarLocked = false
         viewModel.state.webinarMaxAttendees = 500
         viewModel.state.webinarAttendeeCount = 0
@@ -6069,7 +6061,6 @@ final class ConclaveTests: XCTestCase {
 
         XCTAssertTrue(viewModel.state.meetingRequiresInviteCode)
         XCTAssertTrue(viewModel.state.isWebinarEnabled)
-        XCTAssertFalse(viewModel.state.isWebinarPublicAccess)
         XCTAssertTrue(viewModel.state.isWebinarLocked)
         XCTAssertEqual(viewModel.state.webinarMaxAttendees, 300)
         XCTAssertEqual(viewModel.state.webinarAttendeeCount, 9)
@@ -6093,7 +6084,6 @@ final class ConclaveTests: XCTestCase {
         viewModel.bufferPendingWebinarConfigSnapshot(WebinarConfigSnapshot(
             roomId: "demo-room",
             enabled: true,
-            publicAccess: false,
             locked: true,
             maxAttendees: 250,
             attendeeCount: 12,
@@ -6108,7 +6098,6 @@ final class ConclaveTests: XCTestCase {
         viewModel.bufferPendingWebinarConfigSnapshot(WebinarConfigSnapshot(
             roomId: "old-room",
             enabled: false,
-            publicAccess: true,
             locked: false,
             maxAttendees: 500,
             attendeeCount: 0,
@@ -6119,7 +6108,6 @@ final class ConclaveTests: XCTestCase {
 
         viewModel.state.meetingRequiresInviteCode = false
         viewModel.state.isWebinarEnabled = false
-        viewModel.state.isWebinarPublicAccess = true
         viewModel.state.isWebinarLocked = false
         viewModel.state.webinarMaxAttendees = 500
         viewModel.state.webinarAttendeeCount = 0
@@ -6133,7 +6121,6 @@ final class ConclaveTests: XCTestCase {
 
         XCTAssertTrue(viewModel.state.meetingRequiresInviteCode)
         XCTAssertTrue(viewModel.state.isWebinarEnabled)
-        XCTAssertFalse(viewModel.state.isWebinarPublicAccess)
         XCTAssertTrue(viewModel.state.isWebinarLocked)
         XCTAssertEqual(viewModel.state.webinarMaxAttendees, 250)
         XCTAssertEqual(viewModel.state.webinarAttendeeCount, 12)

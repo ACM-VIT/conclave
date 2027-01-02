@@ -60,7 +60,7 @@ enum RecentRole: String, CaseIterable, Equatable {
 }
 
 enum RecentEnd: String, CaseIterable, Equatable {
-    case left, endedByYou, endedByHost, connectionLost, removed, denied, failed
+    case left, endedByYou, endedByHost, connectionLost, moved, removed, denied, failed
 }
 
 struct RecentMeetingRow: Equatable, Identifiable {
@@ -75,9 +75,9 @@ struct RecentMeetingRow: Equatable, Identifiable {
 }
 
 enum HomeCardKind: String, CaseIterable, Equatable {
-    case left, lostConnection, endedByHost, closed, removed, updateNeeded
+    case left, lostConnection, moved, endedByHost, closed, removed, updateNeeded
 
-    var canRejoin: Bool { self == .left || self == .lostConnection }
+    var canRejoin: Bool { self == .left || self == .lostConnection || self == .moved }
     var canDismiss: Bool { self == .endedByHost || self == .closed || self == .removed }
 }
 
@@ -88,6 +88,7 @@ struct HomeCard: Equatable {
 
     let endedAtText: String
     let minutes: Int
+    let isWebinar: Bool
 }
 
 struct HomeSnapshot: Equatable {
@@ -169,7 +170,7 @@ enum PremeetingRootPolicy {
     private static func stopsAtTheLobby(_ kind: MeetingTerminalOutcomeKind, hasBeenAdmittedThisSession: Bool,
                                         entryOrigin: MeetingEntryOrigin) -> Bool {
         switch kind {
-        case .left, .endedByYou:
+        case .left, .endedByYou, .moved:
             return false
         case .joinFailed:
             return !hasBeenAdmittedThisSession || entryOrigin == .initial
@@ -187,7 +188,7 @@ enum PremeetingRootPolicy {
             return .failedNetwork
         case .endedByHost, .roomClosed:
             return .meetingEnded
-        case .joinFailed, .left, .endedByYou:
+        case .joinFailed, .left, .endedByYou, .moved:
             return EntryFailurePolicy.issue(category: category, diagnosticCode: diagnosticCode, serverText: serverText)
         }
     }
@@ -201,9 +202,14 @@ enum PremeetingRootPolicy {
             return .closed
         case .removed, .denied:
             return .removed
-        case .left, .endedByYou, .joinFailed, .connectionLost, .serverDisconnected:
+        case .left, .endedByYou, .moved, .joinFailed, .connectionLost, .serverDisconnected:
             return nil
         }
+    }
+
+    static func rejoinCard(_ end: RecentEnd?) -> HomeCardKind {
+        if end == RecentEnd.connectionLost { return HomeCardKind.lostConnection }
+        return end == RecentEnd.moved ? HomeCardKind.moved : HomeCardKind.left
     }
 
     static func recentEnd(_ kind: MeetingTerminalOutcomeKind, entryOrigin: MeetingEntryOrigin) -> RecentEnd {
@@ -214,6 +220,8 @@ enum PremeetingRootPolicy {
             return .endedByYou
         case .endedByHost, .roomClosed:
             return .endedByHost
+        case .moved:
+            return .moved
         case .removed:
             return .removed
         case .denied:

@@ -58,6 +58,7 @@ internal fun peopleActionTitlesOf(context: Context, name: String): PeopleActionT
     stopScreenAudio = conclaveStringOf(context, "ppl_stop_screen_audio"),
     makeCoHost = conclaveStringOf(context, "ppl_make_cohost"),
     makeHost = conclaveStringOf(context, "ppl_make_host"),
+    takeHostAway = conclaveStringOf(context, "ppl_take_host_away"),
     moveToAudience = conclaveStringOf(context, "ppl_move_to_audience"),
     remove = conclaveStringOf(context, "ppl_remove_from_meeting"),
     reasonReconnecting = conclaveStringOf(context, "ds_unavailable_reconnecting"),
@@ -174,6 +175,8 @@ internal fun peopleDialogCopy(context: Context, confirmation: PeopleConfirmation
             conclaveStringOf(context, "ppl_cohost_message"), conclaveStringOf(context, "ppl_cohost_confirm"), false, null)
         PeopleConfirmationKind.makeHost -> PeopleDialogCopy(conclaveStringOf(context, "ppl_host_title", name),
             conclaveStringOf(context, "ppl_host_message", name), conclaveStringOf(context, "ppl_host_confirm"), false, null)
+        PeopleConfirmationKind.takeHostAway -> PeopleDialogCopy(conclaveStringOf(context, "ppl_host_away_title", name),
+            conclaveStringOf(context, "ppl_host_away_message"), conclaveStringOf(context, "ppl_host_away_confirm"), false, null)
         PeopleConfirmationKind.moveToAudience -> PeopleDialogCopy(conclaveStringOf(context, "ppl_demote_title", name),
             conclaveStringOf(context, "ppl_demote_message", name), conclaveStringOf(context, "ppl_demote_confirm"), true, null)
         PeopleConfirmationKind.denyAll -> PeopleDialogCopy(conclavePluralOf(context, "ppl_deny_all_title", confirmation.count, confirmation.count),
@@ -311,6 +314,7 @@ internal fun peopleFailureMessageOf(context: Context, kind: String, name: String
     PeopleFailureCopy.remove -> conclaveStringOf(context, "ppl_fail_remove", name)
     PeopleFailureCopy.coHost -> conclaveStringOf(context, "ppl_fail_cohost", name)
     PeopleFailureCopy.host -> conclaveStringOf(context, "ppl_fail_host", name)
+    PeopleFailureCopy.hostAway -> conclaveStringOf(context, "ppl_fail_host_away", name)
     PeopleFailureCopy.audience -> conclaveStringOf(context, "ppl_fail_audience", name)
     PeopleFailureCopy.rename -> conclaveStringOf(context, "ppl_fail_rename")
     PeopleFailureCopy.lockMeeting -> conclaveStringOf(context, "ctl_toast_lock_failed")
@@ -371,6 +375,7 @@ internal fun peopleAnnouncementText(announcement: StageAnnouncement): String? {
     return when (announcement.kind) {
         PeopleAnnouncementKind.madeCoHost -> conclaveStringOf(context, "ppl_announce_cohost", announcement.name)
         PeopleAnnouncementKind.madeHost -> conclaveStringOf(context, "ppl_announce_host", announcement.name)
+        PeopleAnnouncementKind.tookHostAway -> conclaveStringOf(context, "ppl_announce_host_away", announcement.name)
         PeopleAnnouncementKind.removed -> conclaveStringOf(context, "ppl_announce_removed", announcement.name)
         PeopleAnnouncementKind.policyOn -> conclaveStringOf(context, "hst_announce_on", hostPolicyTitleOf(context, announcement.name))
         PeopleAnnouncementKind.policyOff -> conclaveStringOf(context, "hst_announce_off", hostPolicyTitleOf(context, announcement.name))

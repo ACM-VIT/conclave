@@ -180,12 +180,28 @@ struct SharedBrowserPageTests {
         #expect(rig.page.model.notice == .none && rig.page.model.hasPicture)
 
         rig.page.apply(inputs(connected: false))
-        #expect(rig.commands.last == .unwatch && rig.page.model.notice == .none, "a blip is not announced")
-        #expect(await rig.clock.pass(SharedBrowserTimeouts.sayReconnectingMillis))
-        #expect(rig.page.model.notice == .reconnecting && rig.page.model.hasPicture)
+        #expect(rig.commands.last == .unwatch)
+        #expect(!(await rig.clock.pass(SharedBrowserTimeouts.sayReconnectingMillis)))
+        #expect(rig.page.model.notice == .none && rig.page.model.hasPicture, "the banner of the call tells of its line")
 
         rig.page.apply(inputs())
         #expect(rig.watches() == 2 && rig.page.model.notice == .none)
+        rig.clock.finish()
+    }
+
+    @Test func aBrowserThatLostItsOwnConnectionSaysSoAfterASecond() async {
+        let rig = Rig()
+        rig.page.apply(inputs())
+        rig.startPage()
+        rig.draw()
+
+        rig.page.apply(inputs(page: pageState(.reconnecting)))
+        #expect(rig.page.model.notice == .none, "a blip is not announced")
+        #expect(await rig.clock.pass(SharedBrowserTimeouts.sayReconnectingMillis))
+        #expect(rig.page.model.notice == .reconnecting && rig.page.model.hasPicture)
+
+        rig.page.apply(inputs(connected: false, page: pageState(.reconnecting)))
+        #expect(rig.page.model.notice == .none)
         rig.clock.finish()
     }
 

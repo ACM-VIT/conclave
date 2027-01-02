@@ -49,6 +49,15 @@ internal class NetworkReachabilityMonitor {
     private var lastThermalLevel: SystemThermalLevel? = null
     private var lastLowPowerMode: Boolean? = null
 
+    private companion object {
+        val CARRIER_TRANSPORTS = listOf(
+            NetworkCapabilities.TRANSPORT_CELLULAR,
+            NetworkCapabilities.TRANSPORT_WIFI,
+            NetworkCapabilities.TRANSPORT_BLUETOOTH,
+            NetworkCapabilities.TRANSPORT_ETHERNET,
+        )
+    }
+
     private data class QualityHint(
         val quality: ConnectionQuality,
         val reason: String,
@@ -73,6 +82,12 @@ internal class NetworkReachabilityMonitor {
                 isValidated = has(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
                 hasCaptivePortalCapability = has(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL),
             )
+
+        val vpnCarrier: String
+            get() {
+                val current = capabilities?.takeIf { it.hasTransport(NetworkCapabilities.TRANSPORT_VPN) } ?: return ""
+                return CARRIER_TRANSPORTS.filter { current.hasTransport(it) }.joinToString("+")
+            }
 
         val isMetered: Boolean
             get() = !has(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
@@ -180,7 +195,10 @@ internal class NetworkReachabilityMonitor {
             val isOffline = reading.isOffline
             logQualityHintIfNeeded(reading.qualityHint, isOffline)
             val pathChanged = !keepsPath &&
-                pathChangeTracker.record(usablePathId = if (isOffline) null else reading.network?.toString())
+                pathChangeTracker.record(
+                    usablePathId = if (isOffline) null else reading.network?.toString(),
+                    vpnCarrier = reading.vpnCarrier,
+                )
             onStatusChanged?.invoke(isOffline)
             if (pathChanged) onUsablePathChanged?.invoke()
             onQualityHintChanged?.invoke(reading.qualityHint.quality)

@@ -1827,6 +1827,7 @@ final class MeetingViewModel {
             Task { @MainActor in
                 guard self.isCurrentSocketEvent(eventContext, roomId: notification.roomId) else { return }
                 let wasAdmin = self.state.isAdmin
+                self.state.ownerUserIds = (notification.ownerUserIds ?? []).compactMap { self.normalizedParticipantUserId($0) }
                 self.applyHostSnapshot(
                     hostUserId: nil,
                     hostUserIds: notification.hostUserIds ?? [],
@@ -1844,6 +1845,15 @@ final class MeetingViewModel {
                 guard self.isCurrentSocketEvent(eventContext, roomId: notification.roomId) else { return }
                 let reason = notification.reason?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                 await self.finishTerminalRoomError(reason.isEmpty ? "You were removed from the meeting" : reason, outcome: .removed)
+            }
+        }
+
+        socketManager.onSeatMoved = { [weak self] notification in
+            guard let self = self else { return }
+            let eventContext = self.currentSocketEventContext()
+            Task { @MainActor in
+                guard self.isCurrentSocketEvent(eventContext, roomId: notification.roomId) else { return }
+                await self.finishMeetingEnded(showNotice: false, message: nil, outcome: .moved)
             }
         }
 
@@ -3417,7 +3427,6 @@ final class MeetingViewModel {
             state.isAdminAccessListRefreshing = false
             state.webinarRole = nil
             state.isWebinarEnabled = false
-            state.isWebinarPublicAccess = false
             state.isWebinarLocked = false
             state.webinarRequiresInviteCode = false
             state.webinarAttendeeCount = 0
@@ -5046,6 +5055,9 @@ final class MeetingViewModel {
             if let videoAllowed = policies.participantVideoAllowed {
                 state.isParticipantVideoAllowed = videoAllowed
             }
+            if let screenShareAllowed = policies.participantScreenShareAllowed {
+                state.isParticipantScreenShareAllowed = screenShareAllowed
+            }
         }
 
         if let access = snapshot.access {
@@ -5285,9 +5297,6 @@ final class MeetingViewModel {
         if let enabled = snapshot.enabled {
             state.isWebinarEnabled = enabled
         }
-        if let publicAccess = snapshot.publicAccess {
-            state.isWebinarPublicAccess = publicAccess
-        }
         if let locked = snapshot.locked {
             state.isWebinarLocked = locked
         }
@@ -5333,7 +5342,6 @@ final class MeetingViewModel {
         }
         state.webinarLinkSlug = slug
         state.webinarLinkURL = link
-        state.isWebinarPublicAccess = response.publicAccess
         return link
     }
 
@@ -5764,7 +5772,6 @@ final class MeetingViewModel {
             isHost: state.isAdmin,
             isAttendee: state.isWebinarAttendee,
             isLocked: state.isAppsLocked,
-            isReconnecting: !live,
             keepsAppDocuments: state.appsRevision != nil
         ))
     }
@@ -8221,7 +8228,7 @@ final class MeetingViewModel {
             isAudioOnlyMode: state.isAudioOnlyMode,
             isScreenSharing: state.isScreenSharing,
             isHandRaised: state.isHandRaised,
-            hasActiveRemoteScreenShare: state.hasActiveRemoteScreenShare,
+            presenter: otherPresenter(),
             isScreenShareDisabledByHost: !state.isAdmin && !state.isParticipantScreenShareAllowed,
             isScreenShareSupported: screenShareSupported(),
             unreadChatCount: state.unreadChatCount,
@@ -8473,7 +8480,6 @@ final class MeetingViewModel {
             roomCode: state.roomId,
             requiresInviteCode: state.meetingRequiresInviteCode,
             isWebinarEnabled: state.isWebinarEnabled,
-            isWebinarPublicAccess: state.isWebinarPublicAccess,
             webinarLinkURL: state.webinarLinkURL ?? "",
             webinarTitle: state.webinarTitle,
             webinarAttendeeCount: state.webinarAttendeeCount,
@@ -8568,14 +8574,9 @@ final class MeetingViewModel {
     }
 
     func makeCallControlsInputs() -> CallControlsInputs {
-        let presenterId = state.activeScreenShareUserId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let presenterName = presenterId.isEmpty || state.isLocalIdentityUserId(presenterId) ? "" : state.displayName(for: presenterId)
-
         let lockRow = people.host.snapshot.policy(HostPolicyID.lockMeeting)
         return CallControlsInputs.fromShell(
             shell,
-            presenterName: presenterName,
-
             isMicDisabledByHost: !state.isAdmin && !state.isParticipantUnmuteAllowed,
             isCameraDisabledByHost: !state.isAdmin && !state.isParticipantVideoAllowed,
 
@@ -8702,6 +8703,7 @@ final class MeetingViewModel {
             raisedAtMillis: state.isHandRaised ? (state.raisedAtByUserId[localId] ?? 0.0) : 0.0,
             userKey: state.userKey(for: localId)
         ))
+        let ownerIds = state.ownerUserIds.map { state.canonicalStageUserId($0) ?? $0 }
         for participant in state.mergedRemoteParticipants {
             guard !participant.isLeaving, let id = state.canonicalStageUserId(participant.id), id != localId else { continue }
             rows.append(PeopleParticipantInput.make(
@@ -8715,6 +8717,7 @@ final class MeetingViewModel {
                 hasScreenAudio: screenAudioUsers[id] == true,
                 isReconnecting: participant.connectionStatus?.state == .reconnecting,
                 isWebinarAttendee: participant.isWebinarAttendee,
+                isInCharge: ownerIds.contains(id),
                 joinSerial: state.participantJoinSerials[id] ?? 0,
 
                 raisedAtMillis: participant.isHandRaised ? (state.raisedAtByUserId[id] ?? 0.0) : 0.0,
@@ -8755,7 +8758,6 @@ final class MeetingViewModel {
             isRoomLocked: state.isRoomLocked,
             isNoGuests: state.isNoGuests,
             isWebinarEnabled: state.isWebinarEnabled,
-            isWebinarPublic: state.isWebinarPublicAccess,
             webinarLink: state.webinarLinkURL ?? "",
             isWebinarQaEnabled: state.isWebinarQaEnabled,
             webinarAttendeeCount: state.webinarAttendeeCount,
@@ -8793,6 +8795,7 @@ final class MeetingViewModel {
             isNoGuests: state.isNoGuests,
             isParticipantUnmuteAllowed: state.isParticipantUnmuteAllowed,
             isParticipantVideoAllowed: state.isParticipantVideoAllowed,
+            isParticipantScreenShareAllowed: state.isParticipantScreenShareAllowed,
             isChatLocked: state.isChatLocked,
             isDmEnabled: state.isDmEnabled,
             isImageAttachmentsEnabled: state.isImageAttachmentsEnabled,
@@ -8806,7 +8809,6 @@ final class MeetingViewModel {
             accessNames: state.adminAccessNames,
             isAccessListRefreshing: state.isAdminAccessListRefreshing,
             isWebinarEnabled: state.isWebinarEnabled,
-            isWebinarPublic: state.isWebinarPublicAccess,
             isWebinarLocked: state.isWebinarLocked,
             webinarRequiresCode: state.webinarRequiresInviteCode,
             webinarInviteCodeVersion: state.webinarInviteCodeVersion,
@@ -8893,6 +8895,8 @@ final class MeetingViewModel {
             Task { await self.makeHost(userId: target, onResult: finish) }
         case .makeHost:
             Task { await self.transferHost(userId: target, onResult: finish) }
+        case .takeHostAway:
+            Task { await self.takeHostAway(userId: target, onResult: finish) }
         case .changeName:
             Task {
                 let result = await self.displayNameEditor.rename(command.text)
@@ -8986,9 +8990,11 @@ final class MeetingViewModel {
         case .blockGuests:
             toggleNoGuests(onResult: finish)
         case .allowUnmute:
-            setParticipantMediaPermissions(unmuteAllowed: on, videoAllowed: nil, onResult: finish)
+            setParticipantMediaPermissions(ParticipantMediaPermissionsRequest(unmuteAllowed: on), onResult: finish)
         case .allowVideo:
-            setParticipantMediaPermissions(unmuteAllowed: nil, videoAllowed: on, onResult: finish)
+            setParticipantMediaPermissions(ParticipantMediaPermissionsRequest(videoAllowed: on), onResult: finish)
+        case .allowScreenShare:
+            setParticipantMediaPermissions(ParticipantMediaPermissionsRequest(screenShareAllowed: on), onResult: finish)
         case .allowChat:
             toggleChatLock(onResult: finish)
         case .directMessages:
@@ -9001,8 +9007,6 @@ final class MeetingViewModel {
             toggleReactionsDisabled(onResult: finish)
         case .webinarMode:
             toggleWebinarEnabled(onResult: finish)
-        case .webinarPublic:
-            toggleWebinarPublicAccess(onResult: finish)
         case .webinarLocked:
             toggleWebinarLocked(onResult: finish)
         case .webinarQa:
@@ -9891,6 +9895,8 @@ final class MeetingViewModel {
             toggleScreenShare()
         case .startScreenShareFromSystemPicker:
             toggleScreenShare(presentation: ScreenSharePresentation.systemPicker)
+        case .presentInstead:
+            toggleScreenShare(takeOverFrom: presenterOnServer())
         case .toggleHand:
             toggleHandRaise { [weak self] result in
                 guard let self, let ticket else { return }
@@ -10706,6 +10712,7 @@ final class MeetingViewModel {
         state.sfuUserId = nil
         state.hostUserId = nil
         state.hostUserIds.removeAll()
+        state.ownerUserIds.removeAll()
 
         state.systemMessages.removeAll()
         state.isRoomLocked = false
@@ -10731,7 +10738,6 @@ final class MeetingViewModel {
         state.isAdminAccessListRefreshing = false
         state.webinarRole = nil
         state.isWebinarEnabled = false
-        state.isWebinarPublicAccess = false
         state.isWebinarLocked = false
         state.webinarRequiresInviteCode = false
         state.webinarAttendeeCount = 0
@@ -11294,18 +11300,26 @@ final class MeetingViewModel {
         }
     }
 
-    func toggleScreenShare(presentation: ScreenSharePresentation = ScreenSharePresentation.programmatic) {
+    private func otherPresenter() -> PresenterName? {
+        guard !state.isScreenSharing, let userId = state.presentationScreenShareUserId else { return nil }
+        return PresenterName(userId: userId, displayName: state.displayName(for: userId))
+    }
+
+    private func presenterOnServer() -> String? {
+        guard let userId = state.presentationScreenShareUserId else { return nil }
+        let screen = producerInfosById.values.first { producer in
+            producer.kind == "video" && producer.type == ProducerType.screen.rawValue
+                && participantIdsMatch(producer.producerUserId, userId)
+        }
+        return screen?.producerUserId ?? userId
+    }
+
+    func toggleScreenShare(presentation: ScreenSharePresentation = ScreenSharePresentation.programmatic, takeOverFrom: String? = nil) {
         if presentation == ScreenSharePresentation.systemPicker && state.isScreenSharing { return }
         guard state.connectionState == .joined,
               !state.mediaPublishingDisabled,
               (!state.isAudioOnlyMode || state.isScreenSharing),
               !isScreenShareToggleInFlight else { return }
-        if !state.isScreenSharing,
-           let activeScreenShareUserId = state.activeScreenShareUserId,
-           !state.isLocalIdentityUserId(activeScreenShareUserId) {
-            state.errorMessage = "Someone else is already sharing their screen."
-            return
-        }
         let actionRoomId = state.roomId
         let actionJoinAttemptId = activeJoinAttemptId
         let actionVideoPolicyRevision = videoPublishingPolicyRevision
@@ -11369,7 +11383,7 @@ final class MeetingViewModel {
                         await ScreenCaptureManager.shared.stopCapture()
                         throw ScreenCaptureError.cancelled
                     }
-                    try await webRTCClient.startScreenSharing()
+                    try await webRTCClient.startScreenSharing(takeOverFrom: takeOverFrom)
                     let isCurrentCallAfterStart = isCurrentJoinedCall(roomId: actionRoomId, joinAttemptId: actionJoinAttemptId)
                     guard isCurrentCallAfterStart,
                           actionVideoPolicyRevision == videoPublishingPolicyRevision,
@@ -11400,7 +11414,7 @@ final class MeetingViewModel {
                     await webRTCClient.closeLocalScreenProducer()
                     state.isScreenSharing = false
                     clearLocalActiveScreenShareIfNeeded()
-                    reportScreenShareFailure(failure)
+                    reportScreenShareError(error, failure: failure)
                 }
                 debugLog(isCaptureCancelled ? "[Meeting] Screen sharing cancelled" : "[Meeting] Screen sharing error: \(error)")
             }
@@ -11432,7 +11446,8 @@ final class MeetingViewModel {
                 toggleToken: toggleToken,
                 roomId: actionRoomId,
                 joinAttemptId: actionJoinAttemptId,
-                videoPolicyRevision: actionVideoPolicyRevision
+                videoPolicyRevision: actionVideoPolicyRevision,
+                takeOverFrom: takeOverFrom
             )
             await releaseScreenShareHold(hold, consent: consent, toggleToken: toggleToken)
             finishScreenShareToggle(toggleToken)
@@ -11450,7 +11465,8 @@ final class MeetingViewModel {
         toggleToken: UUID,
         roomId actionRoomId: String,
         joinAttemptId actionJoinAttemptId: UUID?,
-        videoPolicyRevision actionVideoPolicyRevision: Int
+        videoPolicyRevision actionVideoPolicyRevision: Int,
+        takeOverFrom: String?
     ) async {
         guard screenShareToggleToken == toggleToken,
               isCurrentJoinedCall(roomId: actionRoomId, joinAttemptId: actionJoinAttemptId) else { return }
@@ -11491,14 +11507,14 @@ final class MeetingViewModel {
         guard consent.isConsentActive(grant) else { return }
         publishScreenShare(ScreenSharePhasePolicy.starting(screenShare))
         do {
-            try await webRTCClient.startScreenSharing(consentGrant: grant)
+            try await webRTCClient.startScreenSharing(consentGrant: grant, takeOverFrom: takeOverFrom)
         } catch {
             if screenShareToggleToken == toggleToken,
                isCurrentJoinedCall(roomId: actionRoomId, joinAttemptId: actionJoinAttemptId) {
                 consent.onProjectionRevoked = nil
                 state.isScreenSharing = false
                 clearLocalActiveScreenShareIfNeeded()
-                reportScreenShareFailure(ScreenShareFailure.producerFailed)
+                reportScreenShareError(error, failure: ScreenShareFailure.producerFailed)
             }
             debugLog("[Meeting] Screen sharing error: \(error)")
             return
@@ -11546,6 +11562,15 @@ final class MeetingViewModel {
         guard next != screenShare else { return }
         screenShare = next
         debugLog("[Meeting] Screen share \(next.phase.rawValue) failure \(next.failure.rawValue) stop \(next.stopSource.rawValue)")
+    }
+
+    private func reportScreenShareError(_ error: Error, failure: ScreenShareFailure) {
+        guard let taken = error as? ScreenShareTakenError else {
+            reportScreenShareFailure(failure)
+            return
+        }
+        reportScreenShareFailure(ScreenShareFailure.cancelled)
+        stage.post(StageEvent.make(kind: StageEventKind.presenterReplaced, userId: taken.presenter.userId, name: taken.presenter.displayName))
     }
 
     private func reportScreenShareFailure(_ failure: ScreenShareFailure) {
@@ -14258,6 +14283,24 @@ final class MeetingViewModel {
         )
     }
 
+    func takeHostAway(userId: String, onResult: ((HostActionResult) -> Void)? = nil) async {
+        let actionKey = "takeHostAway:\(userId)"
+        guard let actionToken = beginAdminAction(actionKey) else { onResult?(HostActionResult.cancelled); return }
+        let actionContext = currentCallActionContext()
+        defer { finishAdminAction(actionKey, token: actionToken) }
+        guard isCurrentJoinedCall(actionContext) else { onResult?(HostActionResult.interrupted); return }
+        do {
+            let response = try await socketManager.demoteHost(userId: userId)
+            guard isCurrentJoinedCall(actionContext) else { onResult?(HostActionResult.interrupted); return }
+            if response.success != true {
+                throw MeetingActionResponseError(message: response.error ?? "Failed to take host away.")
+            }
+            onResult?(HostActionResult.completed)
+        } catch {
+            reportHostError(error, context: actionContext, onResult: onResult)
+        }
+    }
+
     func transferHost(userId: String, onResult: ((HostActionResult) -> Void)? = nil) async {
         guard state.isAdmin, !state.isWebinarAttendee, !state.isLocalIdentityUserId(userId) else {
             onResult?(HostActionResult.cancelled)
@@ -14292,7 +14335,7 @@ final class MeetingViewModel {
         }
     }
 
-    func setParticipantMediaPermissions(unmuteAllowed: Bool?, videoAllowed: Bool?, onResult: ((HostActionResult) -> Void)? = nil) {
+    func setParticipantMediaPermissions(_ request: ParticipantMediaPermissionsRequest, onResult: ((HostActionResult) -> Void)? = nil) {
         let actionKey = "mediaPermissions"
         guard let actionToken = beginAdminAction(actionKey) else {
             onResult?(HostActionResult.cancelled)
@@ -14303,8 +14346,7 @@ final class MeetingViewModel {
             defer { finishAdminAction(actionKey, token: actionToken) }
             guard isCurrentJoinedCall(actionContext) else { onResult?(HostActionResult.interrupted); return }
             do {
-                let response = try await socketManager.setParticipantMediaPermissions(unmuteAllowed: unmuteAllowed,
-                                                                                       videoAllowed: videoAllowed)
+                let response = try await socketManager.setParticipantMediaPermissions(request)
                 guard isCurrentJoinedCall(actionContext) else { onResult?(HostActionResult.interrupted); return }
                 if let error = response.error?.trimmingCharacters(in: .whitespacesAndNewlines), !error.isEmpty {
                     throw MeetingActionResponseError(message: error)
@@ -14314,6 +14356,7 @@ final class MeetingViewModel {
                 }
                 if let allowed = response.unmuteAllowed { state.isParticipantUnmuteAllowed = allowed }
                 if let allowed = response.videoAllowed { state.isParticipantVideoAllowed = allowed }
+                if let allowed = response.screenShareAllowed { state.isParticipantScreenShareAllowed = allowed }
                 onResult?(HostActionResult.completed)
             } catch {
                 reportHostError(error, context: actionContext, onResult: onResult)
@@ -14622,13 +14665,6 @@ final class MeetingViewModel {
         let next = !state.isWebinarEnabled
         updateWebinarConfig(actionKey: "webinarEnabled", onResult: onResult, operation: {
             try await self.socketManager.updateWebinarEnabled(next)
-        })
-    }
-
-    func toggleWebinarPublicAccess(onResult: ((HostActionResult) -> Void)? = nil) {
-        let next = !state.isWebinarPublicAccess
-        updateWebinarConfig(actionKey: "webinarPublicAccess", onResult: onResult, operation: {
-            try await self.socketManager.updateWebinarPublicAccess(next)
         })
     }
 

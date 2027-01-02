@@ -49,7 +49,7 @@ internal fun webinarListItems(snapshot: HostControlsSnapshot): List<WebinarListI
     if (snapshot.isConfigLoading) items.add(WebinarListItem("loading", WebinarItemKind.Loading))
     items.add(WebinarListItem("p:${HostPolicyID.webinarMode.rawValue}", WebinarItemKind.Policy, HostPolicyID.webinarMode.rawValue))
     if (!snapshot.webinar.enabled) return items
-    for (policy in listOf(HostPolicyID.webinarPublic, HostPolicyID.webinarLocked, HostPolicyID.webinarQa)) {
+    for (policy in listOf(HostPolicyID.webinarLocked, HostPolicyID.webinarQa)) {
         items.add(WebinarListItem("p:${policy.rawValue}", WebinarItemKind.Policy, policy.rawValue))
     }
     items.add(WebinarListItem("capacity", WebinarItemKind.Capacity))

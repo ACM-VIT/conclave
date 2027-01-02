@@ -76,12 +76,16 @@ enum PeopleActionPolicy {
                 group2.append(item(PersonActionID.makeHost, group: 2, reason: hostReason, needsConfirmation: true))
             }
 
+            if role.isHostRole && !person.isInCharge {
+                group2.append(item(PersonActionID.takeHostAway, group: 2, reason: hostReason, needsConfirmation: true))
+            }
+
             if context.isWebinarEnabled && context.supportsMoveToAudience && role == PersonRole.participant {
                 group2.append(item(PersonActionID.moveToAudience, group: 2, reason: hostReason, isDestructive: true,
                                    needsConfirmation: true))
             }
 
-            if !(viewer == PersonRole.coHost && role == PersonRole.host) {
+            if !person.isInCharge {
                 group3.append(item(PersonActionID.remove, group: 3, reason: hostReason, isDestructive: true,
                                    needsConfirmation: true, isSwipe: hostEnabled))
             }
@@ -206,6 +210,7 @@ enum PeopleActionPolicy {
         case .stopScreenAudio: return titles.stopScreenAudio
         case .makeCoHost: return titles.makeCoHost
         case .makeHost: return titles.makeHost
+        case .takeHostAway: return titles.takeHostAway
         case .moveToAudience: return titles.moveToAudience
         case .remove: return titles.remove
         case .admit, .deny, .bringOnStage, .cancelStageInvite: return ""
@@ -233,7 +238,7 @@ enum PeopleActionPolicy {
         case .mute: return "mute_person"
         case .turnOffCamera: return "camera_off_person"
         case .stopScreenShare: return "stop_sharing"
-        case .makeCoHost, .makeHost: return "host"
+        case .makeCoHost, .makeHost, .takeHostAway: return "host"
         case .remove: return "remove_person"
         case .hideMessages: return "hide_sender"
         case .showMessages: return "visibility"
@@ -254,6 +259,7 @@ enum PeopleActionPolicy {
         case .remove: return PeopleConfirmationKind.remove
         case .makeCoHost: return PeopleConfirmationKind.makeCoHost
         case .makeHost: return PeopleConfirmationKind.makeHost
+        case .takeHostAway: return PeopleConfirmationKind.takeHostAway
         case .moveToAudience: return PeopleConfirmationKind.moveToAudience
         default: return nil
         }
@@ -268,6 +274,7 @@ enum PeopleActionPolicy {
         case .remove: return PeopleCommandKind.remove
         case .makeCoHost: return PeopleCommandKind.makeCoHost
         case .makeHost: return PeopleCommandKind.makeHost
+        case .takeHostAway: return PeopleCommandKind.takeHostAway
         case .moveToAudience: return PeopleCommandKind.moveToAudience
         case .admit: return PeopleCommandKind.admit
         case .deny: return PeopleCommandKind.deny

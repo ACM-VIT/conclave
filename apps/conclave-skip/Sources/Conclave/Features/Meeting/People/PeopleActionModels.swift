@@ -38,7 +38,7 @@ enum PeopleActionReason {
 }
 
 enum PeopleConfirmationKind: String, CaseIterable, Equatable {
-    case remove, makeCoHost, makeHost, moveToAudience, denyAll, muteAll, camerasOff, stopAllShares, rotateWebinarLink
+    case remove, makeCoHost, makeHost, takeHostAway, moveToAudience, denyAll, muteAll, camerasOff, stopAllShares, rotateWebinarLink
     case clearInviteCode, clearAttendeeCode, block
 }
 
@@ -94,7 +94,7 @@ enum HostFieldID {
 
 enum PeopleCommandKind: String, CaseIterable, Equatable {
     case admit, deny, admitAll, denyAll, mute, turnOffCamera, stopScreenShare, stopScreenAudio, remove, block
-    case makeCoHost, makeHost, moveToAudience, bringOnStage, cancelStageInvite, changeName
+    case makeCoHost, makeHost, takeHostAway, moveToAudience, bringOnStage, cancelStageInvite, changeName
     case setPolicy, bulk, setMeetingInviteCode, clearMeetingInviteCode, refreshAccessLists, allowKey, blockKey, unblockKey, revokeKey
     case sendNotice, setMaxAttendees, setAttendeeCode, clearAttendeeCode, setLinkSlug, generateLink, rotateLink
     case qaSubmit, qaUpvote, qaModerate, declineStage
@@ -142,6 +142,7 @@ struct PeopleActionTitles: Equatable {
     let stopScreenAudio: String
     let makeCoHost: String
     let makeHost: String
+    let takeHostAway: String
     let moveToAudience: String
     let remove: String
     let reasonReconnecting: String
@@ -175,6 +176,7 @@ struct PeopleRenameState: Equatable {
 enum PeopleAnnouncementKind {
     static let madeCoHost = "peopleMadeCoHost"
     static let madeHost = "peopleMadeHost"
+    static let tookHostAway = "peopleTookHostAway"
     static let removed = "peopleRemoved"
     static let policyOn = "hostPolicyOn"
     static let policyOff = "hostPolicyOff"

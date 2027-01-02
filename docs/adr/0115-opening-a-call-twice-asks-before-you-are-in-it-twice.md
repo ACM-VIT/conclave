@@ -37,7 +37,7 @@ What the seat holds moves or ends like this:
 - The others see one tile that stays in its place. Its picture and sound are missing for about a second, until the new tab sends its own.
 - Nobody is told of a move, not by a sound and not by the announcements for screen readers. This now holds for a return after an absence too, which used to be read out as "Ann joined" although nobody had been told that Ann left.
 - The second action stands in the row of the room code, where "Start a new meeting" stands for an unknown code, so the card does not move when the answer arrives.
-- The phone apps do not send `ownSeats` and still join as another device. Their call ends cleanly when a web tab takes the seat, in the words of a lost connection, because they do not know `seatMoved`.
+- The phone apps do not send `ownSeats` and still join as another device. When a web tab takes the seat they say that the call moved, and offer Rejoin.
 - Volume zero also mutes the element. An iPhone ignores the volume a page sets.
 - A video in the Watch app has its own volume and can still be heard on a second device.
 - A laptop that slept while its person went on elsewhere connects by itself when it wakes, and is then a second device. Ending it would also end a second device that lost its network for two minutes on purpose or not, and the server cannot tell the two apart.

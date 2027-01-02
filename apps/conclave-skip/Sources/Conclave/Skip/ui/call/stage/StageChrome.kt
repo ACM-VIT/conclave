@@ -113,6 +113,7 @@ internal fun StageControls(shell: MeetingShellPresenter, stage: StagePresenter, 
             StageBarSlot(shell, stage, windowWidth, windowHeight)
         }
     }
+    LocalCallControls.current?.let { CallControlQuestions(it) }
 }
 
 @Composable

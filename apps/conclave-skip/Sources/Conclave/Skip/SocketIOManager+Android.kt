@@ -86,6 +86,7 @@ internal object SocketEvent {
     val muteAll = SfuClientEvent.muteAll.rawValue
     val closeAllVideo = SfuClientEvent.closeAllVideo.rawValue
     val promoteHost = SfuClientEvent.promoteHost.rawValue
+    val demoteHost = SfuClientEvent.demoteHost.rawValue
     val redirectUser = SfuClientEvent.redirectUser.rawValue
     val adminTransferHost = SfuClientEvent.adminTransferHost.rawValue
     val adminMuteUser = SfuClientEvent.adminMuteUser.rawValue
@@ -196,6 +197,7 @@ internal object SocketEvent {
     val setVideoQuality = SfuServerEvent.setVideoQuality.rawValue
     val redirect = SfuServerEvent.redirect.rawValue
     val kicked = SfuServerEvent.kicked.rawValue
+    val seatMoved = SfuServerEvent.seatMoved.rawValue
     val roomClosed = SfuServerEvent.roomClosed.rawValue
     val roomEnded = SfuServerEvent.roomEnded.rawValue
     val roomRecoveryPass = SfuServerEvent.roomRecoveryPass.rawValue
@@ -271,6 +273,7 @@ internal class SocketIOManager {
     internal var onHostChanged: ((HostChangedNotification) -> Unit)? = null
     internal var onAdminUsersChanged: ((AdminUsersChangedNotification) -> Unit)? = null
     internal var onKicked: ((KickedNotification) -> Unit)? = null
+    internal var onSeatMoved: ((SeatMovedNotification) -> Unit)? = null
     internal var onRoomClosed: ((RoomClosedNotification) -> Unit)? = null
     internal var onRoomEnded: ((RoomEndedNotification) -> Unit)? = null
     internal var onServerRestarting: ((ServerRestartingNotification) -> Unit)? = null
@@ -561,6 +564,12 @@ internal class SocketIOManager {
         return JSONDecoder().decode(RestartIceResponse::class, from = data)
     }
 
+    private fun produceRefusal(data: Data): ProduceRefusal? = try {
+        JSONDecoder().decode(ProduceRefusal::class, from = data)
+    } catch (_: Throwable) {
+        null
+    }
+
     internal suspend fun produceRaw(
         transportId: String,
         kind: String,
@@ -568,6 +577,7 @@ internal class SocketIOManager {
         type: ProducerType,
         paused: Boolean,
         webcamReceiverCapacityTransition: WebcamReceiverCapacityTransition? = null,
+        takeOverFrom: String? = null,
         reservedProducerId: String? = null,
     ): String {
         val request = JSONObject()
@@ -586,8 +596,13 @@ internal class SocketIOManager {
                     .put("nonce", transition.nonce),
             )
         }
+        takeOverFrom?.let { appData.put("takeOverFrom", it) }
         request.put("appData", appData)
-        val data = emit(SocketEvent.produce, request)
+        val data = emitAllowingServerError(SocketEvent.produce, request)
+        produceRefusal(data)?.let { refusal ->
+            refusal.presenter?.let { throw ScreenShareTakenError(presenter = it) }
+            throw ErrorException(refusal.error)
+        }
         val response = JSONDecoder().decode(ProduceResponse::class, from = data)
         return response.producerId
     }
@@ -964,17 +979,19 @@ internal class SocketIOManager {
         return decodeRoomPolicyMutationResponse(data)
     }
 
-    internal suspend fun setParticipantMediaPermissions(unmuteAllowed: Boolean?, videoAllowed: Boolean?): ParticipantMediaPermissionsResponse {
+    internal suspend fun setParticipantMediaPermissions(request: ParticipantMediaPermissionsRequest): ParticipantMediaPermissionsResponse {
         val payload = mutableMapOf<String, Any>()
-        if (unmuteAllowed != null) payload["unmuteAllowed"] = unmuteAllowed
-        if (videoAllowed != null) payload["videoAllowed"] = videoAllowed
+        request.unmuteAllowed?.let { payload["unmuteAllowed"] = it }
+        request.videoAllowed?.let { payload["videoAllowed"] = it }
+        request.screenShareAllowed?.let { payload["screenShareAllowed"] = it }
         val data = emit(SocketEvent.setParticipantMediaPermissions, payload)
         val obj = dataObject(data) ?: return JSONDecoder().decode(ParticipantMediaPermissionsResponse::class, from = data)
         return ParticipantMediaPermissionsResponse(
             success = boolField(obj, "success"),
             error = stringField(obj, "error"),
             unmuteAllowed = boolField(obj, "unmuteAllowed"),
-            videoAllowed = boolField(obj, "videoAllowed")
+            videoAllowed = boolField(obj, "videoAllowed"),
+            screenShareAllowed = boolField(obj, "screenShareAllowed")
         )
     }
 
@@ -1046,10 +1063,6 @@ internal class SocketIOManager {
 
     internal suspend fun updateWebinarEnabled(enabled: Boolean): WebinarConfigSnapshot {
         return updateWebinarConfig(JSONObject().put("enabled", enabled))
-    }
-
-    internal suspend fun updateWebinarPublicAccess(publicAccess: Boolean): WebinarConfigSnapshot {
-        return updateWebinarConfig(JSONObject().put("publicAccess", publicAccess))
     }
 
     internal suspend fun updateWebinarLocked(locked: Boolean): WebinarConfigSnapshot {
@@ -1583,6 +1596,11 @@ internal class SocketIOManager {
     internal suspend fun promoteHost(userId: String): PromoteHostResponse {
         val data = emit(SocketEvent.promoteHost, mapOf("userId" to userId))
         return JSONDecoder().decode(PromoteHostResponse::class, from = data)
+    }
+
+    internal suspend fun demoteHost(userId: String): DemoteHostResponse {
+        val data = emit(SocketEvent.demoteHost, mapOf("userId" to userId))
+        return JSONDecoder().decode(DemoteHostResponse::class, from = data)
     }
 
     internal suspend fun transferHost(userId: String): TransferHostResponse {
@@ -2709,7 +2727,8 @@ internal class SocketIOManager {
         }
         return AdminUsersChangedNotification(
             roomId = stringField(obj, "roomId"),
-            hostUserIds = stringArrayField(obj, "hostUserIds")
+            hostUserIds = stringArrayField(obj, "hostUserIds"),
+            ownerUserIds = stringArrayField(obj, "ownerUserIds")
         )
     }
 
@@ -3166,7 +3185,8 @@ internal class SocketIOManager {
             requiresMeetingInviteCode = boolField(obj, "requiresMeetingInviteCode"),
             imageAttachmentsEnabled = boolField(obj, "imageAttachmentsEnabled"),
             participantUnmuteAllowed = boolField(obj, "participantUnmuteAllowed"),
-            participantVideoAllowed = boolField(obj, "participantVideoAllowed")
+            participantVideoAllowed = boolField(obj, "participantVideoAllowed"),
+            participantScreenShareAllowed = boolField(obj, "participantScreenShareAllowed")
         )
     }
 
@@ -3739,6 +3759,13 @@ internal class SocketIOManager {
                 ?: KickedNotification(reason = null, roomId = null)
             if (!terminalRoomEventMatchesActiveOrPending(notification.roomId)) return@Listener
             onKicked?.invoke(notification)
+        })
+
+        socket.on(SocketEvent.seatMoved, Emitter.Listener { args ->
+            if (this.socket !== socket) return@Listener
+            val notification = decode<SeatMovedNotification>(args.firstOrNull()) ?: return@Listener
+            if (!terminalRoomEventMatchesActiveOrPending(notification.roomId)) return@Listener
+            onSeatMoved?.invoke(notification)
         })
 
         socket.on(SocketEvent.roomClosed, Emitter.Listener { args ->

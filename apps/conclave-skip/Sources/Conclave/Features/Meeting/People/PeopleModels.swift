@@ -17,7 +17,7 @@ enum PersonDetail: String, CaseIterable, Equatable {
 
 enum PersonActionID: String, CaseIterable, Equatable {
     case pin, unpin, sendPrivateMessage, hideMessages, showMessages, report, changeName, lowerOwnHand
-    case mute, turnOffCamera, stopScreenShare, stopScreenAudio, makeCoHost, makeHost, moveToAudience
+    case mute, turnOffCamera, stopScreenShare, stopScreenAudio, makeCoHost, makeHost, takeHostAway, moveToAudience
     case remove, admit, deny, bringOnStage, cancelStageInvite
     case muteForMe, unmuteForMe, localVolume
 }
@@ -155,7 +155,6 @@ struct PeopleSnapshot: Equatable {
     let roomLabel: String
     let webinarEnabled: Bool
     let webinarLink: String
-    let webinarPublic: Bool
 
     let accessSummary: String
     let qaVisible: Bool
@@ -167,7 +166,7 @@ struct PeopleSnapshot: Equatable {
     static let empty = PeopleSnapshot(revision: 0, sections: [], isRosterLoaded: false, viewerRole: PersonRole.participant,
                                       isPrimaryHost: false, canUseHostActions: false,
                                       blockedReason: MeetingBlockedReason.notJoined.rawValue, inviteLink: "", roomLabel: "",
-                                      webinarEnabled: false, webinarLink: "", webinarPublic: false,
+                                      webinarEnabled: false, webinarLink: "",
                                       accessSummary: PeopleAccessSummary.openToAll.rawValue, qaVisible: false,
                                       webinarQueueKnown: false, showsLostHostNotice: false)
 
@@ -175,7 +174,7 @@ struct PeopleSnapshot: Equatable {
         PeopleSnapshot(revision: next, sections: sections, isRosterLoaded: isRosterLoaded, viewerRole: viewerRole,
                        isPrimaryHost: isPrimaryHost, canUseHostActions: canUseHostActions, blockedReason: blockedReason,
                        inviteLink: inviteLink, roomLabel: roomLabel, webinarEnabled: webinarEnabled, webinarLink: webinarLink,
-                       webinarPublic: webinarPublic, accessSummary: accessSummary, qaVisible: qaVisible,
+                       accessSummary: accessSummary, qaVisible: qaVisible,
                        webinarQueueKnown: webinarQueueKnown, showsLostHostNotice: showsLostHostNotice)
     }
 
@@ -221,6 +220,8 @@ struct PeopleParticipantInput: Equatable {
 
     let isWebinarAttendee: Bool
 
+    let isInCharge: Bool
+
     let joinSerial: Int
 
     let raisedAtMillis: Double
@@ -232,13 +233,13 @@ struct PeopleParticipantInput: Equatable {
     static func make(userId: String, displayName: String = "", isLocal: Bool = false, isMuted: Bool = true,
                      isCameraOff: Bool = true, isHandRaised: Bool = false, isScreenSharing: Bool = false,
                      hasScreenAudio: Bool = false, isLeaving: Bool = false, isReconnecting: Bool = false,
-                     isWebinarAttendee: Bool = false, joinSerial: Int = 0, raisedAtMillis: Double = 0.0,
+                     isWebinarAttendee: Bool = false, isInCharge: Bool = false, joinSerial: Int = 0, raisedAtMillis: Double = 0.0,
                      messagesHidden: Bool = false, userKey: String = "") -> PeopleParticipantInput {
         PeopleParticipantInput(userId: userId, displayName: displayName, isLocal: isLocal, isMuted: isMuted,
                                isCameraOff: isCameraOff, isHandRaised: isHandRaised, isScreenSharing: isScreenSharing,
                                hasScreenAudio: hasScreenAudio, isLeaving: isLeaving, isReconnecting: isReconnecting,
-                               isWebinarAttendee: isWebinarAttendee, joinSerial: joinSerial, raisedAtMillis: raisedAtMillis,
-                               messagesHidden: messagesHidden, userKey: userKey)
+                               isWebinarAttendee: isWebinarAttendee, isInCharge: isInCharge, joinSerial: joinSerial,
+                               raisedAtMillis: raisedAtMillis, messagesHidden: messagesHidden, userKey: userKey)
     }
 
     func withMessagesHidden(_ hidden: Bool) -> PeopleParticipantInput {
@@ -246,7 +247,7 @@ struct PeopleParticipantInput: Equatable {
         return PeopleParticipantInput(userId: userId, displayName: displayName, isLocal: isLocal, isMuted: isMuted,
                                       isCameraOff: isCameraOff, isHandRaised: isHandRaised, isScreenSharing: isScreenSharing,
                                       hasScreenAudio: hasScreenAudio, isLeaving: isLeaving, isReconnecting: isReconnecting,
-                                      isWebinarAttendee: isWebinarAttendee, joinSerial: joinSerial,
+                                      isWebinarAttendee: isWebinarAttendee, isInCharge: isInCharge, joinSerial: joinSerial,
                                       raisedAtMillis: raisedAtMillis, messagesHidden: hidden, userKey: userKey)
     }
 }
@@ -283,7 +284,6 @@ struct PeopleInputs: Equatable {
     let isRoomLocked: Bool
     let isNoGuests: Bool
     let isWebinarEnabled: Bool
-    let isWebinarPublic: Bool
     let webinarLink: String
 
     let isWebinarQaEnabled: Bool
@@ -321,7 +321,6 @@ struct PeopleInputs: Equatable {
         isRoomLocked: Bool = false,
         isNoGuests: Bool = false,
         isWebinarEnabled: Bool = false,
-        isWebinarPublic: Bool = false,
         webinarLink: String = "",
         isWebinarQaEnabled: Bool = false,
         webinarAttendeeCount: Int = 0,
@@ -337,7 +336,7 @@ struct PeopleInputs: Equatable {
                      localUserId: localUserId, participants: participants, isRosterLoaded: isRosterLoaded, isAdmin: isAdmin,
                      hostUserId: hostUserId, hostUserIds: hostUserIds, isWebinarAttendee: isWebinarAttendee, waiting: waiting,
                      meetingLink: meetingLink, roomLabel: roomLabel, isRoomLocked: isRoomLocked, isNoGuests: isNoGuests,
-                     isWebinarEnabled: isWebinarEnabled, isWebinarPublic: isWebinarPublic, webinarLink: webinarLink,
+                     isWebinarEnabled: isWebinarEnabled, webinarLink: webinarLink,
                      isWebinarQaEnabled: isWebinarQaEnabled, webinarAttendeeCount: webinarAttendeeCount,
                      isDmEnabled: isDmEnabled, pinnedUserId: pinnedUserId, isRenameDisabled: isRenameDisabled,
                      supportsMoveToAudience: supportsMoveToAudience, webinarHandQueue: webinarHandQueue,

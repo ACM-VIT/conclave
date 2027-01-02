@@ -112,6 +112,20 @@ private struct CallControlsAlertHost: View {
                     if let current = controls.permissionPrompt { controls.dismissPermissionPrompt(id: current.id) }
                 }
             )
+            .alert(
+                ConclaveStrings.text("Present Instead?"),
+                isPresented: Binding(get: { controls.shell.presentInstead != nil }, set: { shown in
+                    if !shown { Task { @MainActor in controls.shell.answerPresentInstead(false) } }
+                }),
+                presenting: controls.shell.presentInstead
+            ) { _ in
+                Button(ConclaveStrings.text("Cancel"), role: .cancel) { controls.shell.answerPresentInstead(false) }
+                    .accessibilityIdentifier("control.presentInstead.cancel")
+                Button(ConclaveStrings.text("Present")) { controls.shell.answerPresentInstead(true) }
+                    .accessibilityIdentifier("control.presentInstead.confirm")
+            } message: { presenter in
+                Text(ConclaveStrings.format("%@ is presenting.", presenter.displayName))
+            }
     }
 }
 #endif

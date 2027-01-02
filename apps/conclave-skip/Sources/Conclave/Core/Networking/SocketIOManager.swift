@@ -126,6 +126,7 @@ private enum SocketEvent {
     static let muteAll = SfuClientEvent.muteAll.rawValue
     static let closeAllVideo = SfuClientEvent.closeAllVideo.rawValue
     static let promoteHost = SfuClientEvent.promoteHost.rawValue
+    static let demoteHost = SfuClientEvent.demoteHost.rawValue
     static let redirectUser = SfuClientEvent.redirectUser.rawValue
     static let adminTransferHost = SfuClientEvent.adminTransferHost.rawValue
     static let adminMuteUser = SfuClientEvent.adminMuteUser.rawValue
@@ -237,6 +238,7 @@ private enum SocketEvent {
     static let setVideoQuality = SfuServerEvent.setVideoQuality.rawValue
     static let redirect = SfuServerEvent.redirect.rawValue
     static let kicked = SfuServerEvent.kicked.rawValue
+    static let seatMoved = SfuServerEvent.seatMoved.rawValue
     static let roomClosed = SfuServerEvent.roomClosed.rawValue
     static let roomEnded = SfuServerEvent.roomEnded.rawValue
     static let roomRecoveryPass = SfuServerEvent.roomRecoveryPass.rawValue
@@ -329,6 +331,7 @@ final class SocketIOManager {
     var onHostChanged: ((HostChangedNotification) -> Void)?
     var onAdminUsersChanged: ((AdminUsersChangedNotification) -> Void)?
     var onKicked: ((KickedNotification) -> Void)?
+    var onSeatMoved: ((SeatMovedNotification) -> Void)?
     var onRoomClosed: ((RoomClosedNotification) -> Void)?
     var onRoomEnded: ((RoomEndedNotification) -> Void)?
     var onServerRestarting: ((ServerRestartingNotification) -> Void)?
@@ -625,6 +628,7 @@ final class SocketIOManager {
         type: ProducerType,
         paused: Bool,
         webcamReceiverCapacityTransition: WebcamReceiverCapacityTransition? = nil,
+        takeOverFrom: String? = nil,
         reservedProducerId: String? = nil
     ) async throws -> String {
         let request = ProduceRequest(
@@ -634,11 +638,16 @@ final class SocketIOManager {
             appData: ProducerAppData(
                 type: type.rawValue,
                 paused: paused,
-                webcamReceiverCapacityTransition: webcamReceiverCapacityTransition
+                webcamReceiverCapacityTransition: webcamReceiverCapacityTransition,
+                takeOverFrom: takeOverFrom
             ),
             producerId: reservedProducerId
         )
-        let data = try await emit(event: SocketEvent.produce, payload: request)
+        let data = try await emitAllowingServerError(event: SocketEvent.produce, payload: request)
+        if let refusal = try? JSONDecoder().decode(ProduceRefusal.self, from: data) {
+            if let presenter = refusal.presenter { throw ScreenShareTakenError(presenter: presenter) }
+            throw SocketError.serverError(refusal.error)
+        }
         let response = try JSONDecoder().decode(ProduceResponse.self, from: data)
         return response.producerId
     }
@@ -938,8 +947,7 @@ final class SocketIOManager {
         return try JSONDecoder().decode(RoomPolicyMutationResponse.self, from: data)
     }
 
-    func setParticipantMediaPermissions(unmuteAllowed: Bool?, videoAllowed: Bool?) async throws -> ParticipantMediaPermissionsResponse {
-        let request = ParticipantMediaPermissionsRequest(unmuteAllowed: unmuteAllowed, videoAllowed: videoAllowed)
+    func setParticipantMediaPermissions(_ request: ParticipantMediaPermissionsRequest) async throws -> ParticipantMediaPermissionsResponse {
         let data = try await emit(event: SocketEvent.setParticipantMediaPermissions, payload: request)
         return try JSONDecoder().decode(ParticipantMediaPermissionsResponse.self, from: data)
     }
@@ -1023,10 +1031,6 @@ final class SocketIOManager {
 
     func updateWebinarEnabled(_ enabled: Bool) async throws -> WebinarConfigSnapshot {
         try await updateWebinarConfigPayload(["enabled": enabled])
-    }
-
-    func updateWebinarPublicAccess(_ publicAccess: Bool) async throws -> WebinarConfigSnapshot {
-        try await updateWebinarConfigPayload(["publicAccess": publicAccess])
     }
 
     func updateWebinarLocked(_ locked: Bool) async throws -> WebinarConfigSnapshot {
@@ -1498,6 +1502,11 @@ final class SocketIOManager {
     func promoteHost(userId: String) async throws -> PromoteHostResponse {
         let data = try await emit(event: SocketEvent.promoteHost, payload: ["userId": userId])
         return try JSONDecoder().decode(PromoteHostResponse.self, from: data)
+    }
+
+    func demoteHost(userId: String) async throws -> DemoteHostResponse {
+        let data = try await emit(event: SocketEvent.demoteHost, payload: ["userId": userId])
+        return try JSONDecoder().decode(DemoteHostResponse.self, from: data)
     }
 
     func transferHost(userId: String) async throws -> TransferHostResponse {
@@ -2448,6 +2457,14 @@ final class SocketIOManager {
                 ?? KickedNotification(reason: nil, roomId: nil)
             guard self.terminalRoomEventMatchesActiveOrPending(notification.roomId) else { return }
             self.onKicked?(notification)
+        }
+
+        socket.on(SocketEvent.seatMoved) { [weak self] data, _ in
+            guard let self,
+                  self.socket === socket,
+                  let notification = data.first.flatMap({ self.decode(SeatMovedNotification.self, from: $0) }),
+                  self.terminalRoomEventMatchesActiveOrPending(notification.roomId) else { return }
+            self.onSeatMoved?(notification)
         }
 
         socket.on(SocketEvent.roomClosed) { [weak self] data, _ in

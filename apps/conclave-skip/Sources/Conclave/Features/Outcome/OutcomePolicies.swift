@@ -20,7 +20,7 @@ enum RejoinContextPolicy {
             return .capture
         case .joinFailed:
             return entryOrigin == .recovery ? .capture : .keep
-        case .removed, .denied, .endedByHost, .endedByYou, .roomClosed:
+        case .moved, .removed, .denied, .endedByHost, .endedByYou, .roomClosed:
             return .clear
         }
     }

@@ -7,7 +7,7 @@ import Testing
 struct WP2H2HapticMigrationTests {
     @Test func terminalHapticDerivesFromTheOutcomeKind() throws {
         let table: [MeetingTerminalOutcomeKind: FeedbackKind] = [
-            .left: .none, .endedByYou: .none, .endedByHost: .none, .roomClosed: .none, .removed: .removed,
+            .left: .none, .endedByYou: .none, .endedByHost: .none, .roomClosed: .none, .moved: .none, .removed: .removed,
             .denied: .denied, .joinFailed: .joinFailed, .connectionLost: .connectionLost, .serverDisconnected: .connectionLost,
         ]
         #expect(table.count == MeetingTerminalOutcomeKind.allCases.count)

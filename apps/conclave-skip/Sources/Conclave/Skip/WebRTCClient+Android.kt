@@ -2653,7 +2653,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         bringCameraBack()
     }
 
-    internal suspend fun startScreenSharing(consentGrant: Int) {
+    internal suspend fun startScreenSharing(consentGrant: Int, takeOverFrom: String? = null) {
         val grant = ScreenCaptureManager.grant(consentGrant) ?: throw ErrorException("No screen capture permission")
         if (screenCapture != null) throw ErrorException("Screen capture is already starting or active")
         val data = grant.intent
@@ -2711,7 +2711,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
             track.setEnabled(!isCallOnHold)
             screenVideoTrack = track
 
-            val appData = encodeJSONString(ProducerAppData(type = ProducerType.screen.rawValue, paused = false))
+            val appData = encodeJSONString(ProducerAppData(type = ProducerType.screen.rawValue, paused = false, takeOverFrom = takeOverFrom))
             val producedQuality = currentLocalBandwidthQuality
             val producedSignature = localScreenBandwidthSignature(producedQuality)
             val settingsRevision = mediaPublishSettingsRevision
@@ -2742,6 +2742,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
             }
             if (t is CancellationException) throw t
             ScreenShareAndroidLog.warn("produce", reported)
+            if (reported is ScreenShareTakenError) throw reported
             throw ErrorException("Screen sharing failed to start: ${reported}", reported)
         } finally {
             pendingHelper?.let { CaptureTeardown.screen.release(null, it) {} }
@@ -7409,6 +7410,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
                 type = signal.type,
                 paused = signal.details?.paused ?: false,
                 webcamReceiverCapacityTransition = signal.details?.webcamReceiverCapacityTransition,
+                takeOverFrom = signal.details?.takeOverFrom,
                 reservedProducerId = reservedId,
             )
         }

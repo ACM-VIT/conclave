@@ -77,15 +77,18 @@ struct ProducerAppData: Codable {
     let type: String
     let paused: Bool?
     let webcamReceiverCapacityTransition: WebcamReceiverCapacityTransition?
+    let takeOverFrom: String?
 
     init(
         type: String,
         paused: Bool?,
-        webcamReceiverCapacityTransition: WebcamReceiverCapacityTransition? = nil
+        webcamReceiverCapacityTransition: WebcamReceiverCapacityTransition? = nil,
+        takeOverFrom: String? = nil
     ) {
         self.type = type
         self.paused = paused
         self.webcamReceiverCapacityTransition = webcamReceiverCapacityTransition
+        self.takeOverFrom = takeOverFrom
     }
 }
 
@@ -956,6 +959,11 @@ struct ProduceResponse: Codable {
     let producerId: String
 }
 
+struct ProduceRefusal: Codable {
+    let error: String
+    let presenter: PresenterName?
+}
+
 struct ConsumeResponse: Codable {
     let id: String
     let producerId: String
@@ -1492,8 +1500,9 @@ struct ParticipantMediaPermissionsChangedNotification: Codable {
 }
 
 struct ParticipantMediaPermissionsRequest: Codable {
-    let unmuteAllowed: Bool?
-    let videoAllowed: Bool?
+    var unmuteAllowed: Bool? = nil
+    var videoAllowed: Bool? = nil
+    var screenShareAllowed: Bool? = nil
 }
 
 struct ParticipantMediaPermissionsResponse: Codable {
@@ -1501,6 +1510,7 @@ struct ParticipantMediaPermissionsResponse: Codable {
     let error: String?
     let unmuteAllowed: Bool?
     let videoAllowed: Bool?
+    let screenShareAllowed: Bool?
 }
 
 struct TtsDisabledChangedNotification: Codable {
@@ -1601,6 +1611,10 @@ struct RoomClosedNotification: Codable {
     let reason: String?
 }
 
+struct SeatMovedNotification: Codable {
+    let roomId: String?
+}
+
 struct KickedNotification: Codable {
     let reason: String?
     let roomId: String?
@@ -1644,6 +1658,11 @@ struct PromoteHostResponse: Codable {
     let hostUserIds: [String]?
     let promotedUserId: String?
     let promotedUserKey: String?
+    let error: String?
+}
+
+struct DemoteHostResponse: Codable {
+    let success: Bool?
     let error: String?
 }
 
@@ -1803,6 +1822,7 @@ struct AdminRoomPolicySnapshot: Codable {
     let imageAttachmentsEnabled: Bool?
     let participantUnmuteAllowed: Bool?
     let participantVideoAllowed: Bool?
+    let participantScreenShareAllowed: Bool?
 }
 
 struct AdminRoomAppsStateSnapshot: Codable {
@@ -1911,7 +1931,6 @@ struct MeetingConfigUpdateResponse: Codable {
 struct WebinarConfigSnapshot: Codable {
     let roomId: String?
     let enabled: Bool?
-    let publicAccess: Bool?
     let locked: Bool?
     let maxAttendees: Int?
     let attendeeCount: Int?
@@ -1926,7 +1945,6 @@ struct WebinarConfigSnapshot: Codable {
     init(
         roomId: String?,
         enabled: Bool?,
-        publicAccess: Bool?,
         locked: Bool?,
         maxAttendees: Int?,
         attendeeCount: Int?,
@@ -1939,7 +1957,6 @@ struct WebinarConfigSnapshot: Codable {
     ) {
         self.roomId = roomId
         self.enabled = enabled
-        self.publicAccess = publicAccess
         self.locked = locked
         self.maxAttendees = maxAttendees
         self.attendeeCount = attendeeCount
@@ -1954,7 +1971,6 @@ struct WebinarConfigSnapshot: Codable {
     enum CodingKeys: String, CodingKey {
         case roomId
         case enabled
-        case publicAccess
         case locked
         case maxAttendees
         case attendeeCount
@@ -1969,7 +1985,6 @@ struct WebinarConfigSnapshot: Codable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         roomId = try container.decodeIfPresent(String.self, forKey: .roomId)
         enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled)
-        publicAccess = try container.decodeIfPresent(Bool.self, forKey: .publicAccess)
         locked = try container.decodeIfPresent(Bool.self, forKey: .locked)
         maxAttendees = try container.decodeIfPresent(Int.self, forKey: .maxAttendees)
         attendeeCount = try container.decodeIfPresent(Int.self, forKey: .attendeeCount)
@@ -1985,7 +2000,6 @@ struct WebinarConfigSnapshot: Codable {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encodeIfPresent(roomId, forKey: .roomId)
         try container.encodeIfPresent(enabled, forKey: .enabled)
-        try container.encodeIfPresent(publicAccess, forKey: .publicAccess)
         try container.encodeIfPresent(locked, forKey: .locked)
         try container.encodeIfPresent(maxAttendees, forKey: .maxAttendees)
         try container.encodeIfPresent(attendeeCount, forKey: .attendeeCount)
@@ -2011,7 +2025,6 @@ struct WebinarConfigUpdateResponse: Codable {
 struct WebinarLinkResponse: Codable {
     let slug: String?
     let link: String
-    let publicAccess: Bool
     let linkVersion: Int
 }
 
@@ -2210,6 +2223,7 @@ struct HostChangedNotification: Codable {
 struct AdminUsersChangedNotification: Codable {
     let roomId: String?
     let hostUserIds: [String]?
+    let ownerUserIds: [String]?
 }
 
 struct SetVideoQualityNotification: Codable {

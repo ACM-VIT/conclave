@@ -809,7 +809,7 @@ struct ACT8WheelWatchTests {
                 presenter.setHiddenLocally(true)
                 presenter.setHiddenLocally(false)
             default:
-                presenter.apply(AppHostInputs.make(callSession: 1, appId: "wheel", isHost: true, isReconnecting: true))
+                presenter.apply(AppHostInputs.make(callSession: 1, appId: "wheel", isHost: true, isLocked: true))
                 presenter.apply(AppHostInputs.make(callSession: 1, appId: "wheel", isHost: true))
             }
             #expect(presenter.wheelDraft.text == "Lin" && presenter.wheelDraft.sent.count == 1, "\(reset) never guesses the add failed")

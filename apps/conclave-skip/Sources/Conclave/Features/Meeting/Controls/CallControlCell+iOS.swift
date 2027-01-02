@@ -276,7 +276,7 @@ enum CallControlsCopy {
             parts.append(ConclaveStrings.text("On hold"))
         } else {
             parts.append(state(model))
-            if let reason = reasonText(model.reason, name: model.reasonName) { parts.append(reason) }
+            if let reason = reasonText(model.reason) { parts.append(reason) }
         }
         if model.appliesAfterReconnect { parts.append(ConclaveStrings.text("Applies when reconnected")) }
         return parts.joined(separator: ", ")
@@ -305,11 +305,10 @@ enum CallControlsCopy {
         }
     }
 
-    static func reasonText(_ reason: ControlBlockedReason, name: String) -> String? {
+    static func reasonText(_ reason: ControlBlockedReason) -> String? {
         switch reason {
         case .reconnecting: return ConclaveStrings.text("Available after reconnecting")
         case .offline: return ConclaveStrings.text("Available when you’re back online")
-        case .remoteShareActive: return ConclaveStrings.format("%@ is presenting", name)
         case .audioOnly: return ConclaveStrings.text("Off in audio-only mode")
         case .disabledByHost: return ConclaveStrings.text("Disabled by the host")
         case .permissionDenied: return ConclaveStrings.text("Access is off in Settings")
@@ -338,8 +337,6 @@ enum CallControlsCopy {
         switch explanation.reason {
         case .reconnecting: return ConclaveStrings.text("Available after the call reconnects.")
         case .offline: return ConclaveStrings.text("You’re offline. This will be available when you reconnect.")
-        case .remoteShareActive:
-            return ConclaveStrings.format("%@ is presenting. Only one person can share at a time.", explanation.reasonName)
         case .audioOnly: return ConclaveStrings.text("Your camera is off in audio-only mode.")
         case .disabledByHost:
             switch explanation.kind {

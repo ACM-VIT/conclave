@@ -264,7 +264,6 @@ struct BrowserStateOverlay: View {
 
     var body: some View {
         let block = BrowserChromePolicy.statusBlock(model)
-        let chip = BrowserChromePolicy.showsReconnectingChip(model)
         ZStack {
             switch block.kind {
             case .none:
@@ -279,13 +278,8 @@ struct BrowserStateOverlay: View {
                                      onShowVideo: onShowVideo)
                     .transition(.opacity)
             }
-            if chip {
-                ActivityStatusChip(title: ConclaveStrings.text("Reconnecting"), showsLock: false, identifier: "browser.reconnecting")
-                    .transition(.opacity)
-            }
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: block.kind)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: chip)
     }
 }
 
@@ -389,8 +383,7 @@ enum BrowserCopy {
         switch model.load {
         case .starting: return ConclaveStrings.text("Starting browser")
         case .loading, .live: return ConclaveStrings.text("Live")
-        case .reconnecting: return ConclaveStrings.text("Reconnecting")
-        case .failed: return ""
+        case .reconnecting, .failed: return ""
         }
     }
 

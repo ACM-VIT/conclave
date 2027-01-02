@@ -37,7 +37,7 @@ Several writers changed the mode. A change applied it before and after its save,
 
 **A missing name gets its words in one place**, where the server works out who is joining: a guest without a name is "Guest". The page waits for the stored name before it joins by itself.
 
-**"Public access" is gone from the web.** The field stays in the messages because the phones decode it.
+**"Public access" is gone from the web and from the phones.** The field stays in the messages, and nothing reads it.
 
 **Viewers can see polls and vote**, in a webinar only. They see totals once the host shares them, as members do, and never who voted for what. Votes still need an account or a verified guest pass.
 
@@ -61,7 +61,7 @@ Several writers changed the mode. A change applied it before and after its save,
 - "Stop new attendees", a new code and a replaced link leave the people already watching where they are. After "Replace link" a viewer whose connection drops cannot come back with the old one.
 - An unscheduled webinar still does not bring its mode or link to another server (ADR 0067).
 - A change of speaker still leaves about 0.2 s without a picture.
-- The phones still show "Public access", and they have no polls.
+- The phones have no polls.
 
 ## Alternatives considered
 

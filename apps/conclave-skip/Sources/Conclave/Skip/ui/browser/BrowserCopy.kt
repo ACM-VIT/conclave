@@ -18,8 +18,7 @@ internal fun browserStateResource(model: BrowserStageModel): String? {
     return when (model.load) {
         BrowserLoadState.starting -> "br_starting"
         BrowserLoadState.loading, BrowserLoadState.live -> "br_live"
-        BrowserLoadState.reconnecting -> "br_reconnecting"
-        BrowserLoadState.failed -> null
+        BrowserLoadState.reconnecting, BrowserLoadState.failed -> null
     }
 }
 

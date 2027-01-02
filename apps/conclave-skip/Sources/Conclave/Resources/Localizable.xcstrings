@@ -16,6 +16,13 @@
     "%@ is getting ready" : {
       "extractionState" : "manual"
     },
+    "%@ is no longer a host." : {
+      "extractionState" : "manual"
+    },
+    "%@ is presenting." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "%@ Is Running" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -150,9 +157,6 @@
       "extractionState" : "manual"
     },
     "%@ is presenting now" : {
-      "extractionState" : "manual"
-    },
-    "%@ is presenting. Only one person can share at a time." : {
       "extractionState" : "manual"
     },
     "%@ is running" : {
@@ -875,6 +879,9 @@
       "extractionState" : "manual"
     },
     "Allow Chat" : {
+      "extractionState" : "manual"
+    },
+    "Allow Participants to Share Their Screen" : {
       "extractionState" : "manual"
     },
     "Allow Participants to Turn On Video" : {
@@ -2150,6 +2157,9 @@
       "extractionState" : "manual"
     },
     "Couldn’t switch cameras. Try again." : {
+      "extractionState" : "manual"
+    },
+    "Couldn’t take host away from %@." : {
       "extractionState" : "manual"
     },
     "Couldn’t turn off %@’s camera." : {
@@ -4406,6 +4416,12 @@
     "Presence" : {
       "extractionState" : "manual"
     },
+    "Present" : {
+      "extractionState" : "manual"
+    },
+    "Present Instead?" : {
+      "extractionState" : "manual"
+    },
     "Presentation" : {
       "extractionState" : "manual"
     },
@@ -4449,9 +4465,6 @@
       "extractionState" : "manual"
     },
     "Proximity" : {
-      "extractionState" : "manual"
-    },
-    "Public Access" : {
       "extractionState" : "manual"
     },
     "Put It to a Vote" : {
@@ -5061,6 +5074,9 @@
     "Share Screen" : {
       "extractionState" : "manual"
     },
+    "Share Their Screen" : {
+      "extractionState" : "manual"
+    },
     "Share Webinar Link" : {
       "extractionState" : "manual"
     },
@@ -5492,6 +5508,16 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "Take Host Away" : {
+      "extractionState" : "manual"
+    },
+    "Take Host Away from %@?" : {
+      "extractionState" : "manual"
+    },
+    "Take Host Away…" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "Take turns · %lld of %lld tries used" : {
       "extractionState" : "manual"
     },
@@ -5693,6 +5719,9 @@
     "They fill in as people talk." : {
       "extractionState" : "manual"
     },
+    "They stay in the meeting as a participant." : {
+      "extractionState" : "manual"
+    },
     "This is taking longer than usual" : {
       "extractionState" : "manual"
     },
@@ -5703,6 +5732,9 @@
       "extractionState" : "manual"
     },
     "This version can’t join meetings" : {
+      "extractionState" : "manual"
+    },
+    "This webinar has ended" : {
       "extractionState" : "manual"
     },
     "Try again" : {
@@ -6808,6 +6840,9 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "Your call moved" : {
+      "extractionState" : "manual"
+    },
     "Your camera and mic stay off" : {
       "extractionState" : "manual"
     },
@@ -6915,6 +6950,9 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "Your webinar moved" : {
+      "extractionState" : "manual"
+    },
     "Your word: %@" : {
       "extractionState" : "manual"
     },
@@ -6928,6 +6966,9 @@
       "extractionState" : "manual"
     },
     "You’ll stay in this call as a guest." : {
+      "extractionState" : "manual"
+    },
+    "You’re in it on another device." : {
       "extractionState" : "manual"
     },
     "You’re Invited on Stage" : {

@@ -170,7 +170,7 @@ final class MeetingState {
         didSet { onControlsInputChanged?(); onHostInputChanged?() }
     }
     var isParticipantScreenShareAllowed: Bool = true {
-        didSet { onShellInputChanged?() }
+        didSet { onShellInputChanged?(); onHostInputChanged?() }
     }
 
     var isChatImageUploading: Bool = false
@@ -216,9 +216,6 @@ final class MeetingState {
     }
     var isWebinarEnabled: Bool = false {
         didSet { onStageInputChanged?(); onControlsInputChanged?(); onPeopleInputChanged?(); onHostInputChanged?(); onQaInputChanged?() }
-    }
-    var isWebinarPublicAccess: Bool = false {
-        didSet { onStageInputChanged?(); onPeopleInputChanged?(); onHostInputChanged?() }
     }
     var isWebinarLocked: Bool = false {
         didSet { onHostInputChanged?() }
@@ -334,6 +331,9 @@ final class MeetingState {
     }
     var hostUserIds: [String] = [] {
         didSet { onStageInputChanged?(); onPeopleInputChanged?() }
+    }
+    var ownerUserIds: [String] = [] {
+        didSet { onPeopleInputChanged?() }
     }
 
     var participants: [String: Participant] = [:] {

@@ -151,6 +151,16 @@ struct PNL1PanelContractTests {
         #expect(panels.latestDestination(for: third.presentationID)?.session == 2)
     }
 
+    @Test func anIPadPanelStandsBesideTheStageOnlyWhereBothHaveRoom() {
+        func style(_ width: Double) -> PanelHostStyle {
+            PanelPresentationPolicy.style(window: PanelWindow(width: width, height: 1133, horizontalRegular: true, verticalRegular: true),
+                                          platform: .iOS, panel: .chat)
+        }
+        #expect(style(834) == .inspector)
+        #expect(style(744) == .inspector)
+        #expect(style(694) == .sheet)
+    }
+
     @Test func snapshotCallbackFiresOncePerChange() throws {
         let panels = PanelCoordinator(session: 1)
         let counter = SnapshotCallbackCounter()

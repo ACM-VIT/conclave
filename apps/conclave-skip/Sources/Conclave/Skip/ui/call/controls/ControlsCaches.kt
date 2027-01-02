@@ -8,7 +8,6 @@ internal data class CallControlUi(
     val isBlocked: Boolean,
     val isPending: Boolean,
     val reason: ControlBlockedReason,
-    val reasonName: String,
     val appliesAfterReconnect: Boolean,
     val badgeCount: Int,
     val badgeMeaning: CallControlBadgeMeaning,
@@ -17,7 +16,7 @@ internal data class CallControlUi(
 ) {
     fun matches(model: CallControlModel): Boolean =
         id == model.id && kind == model.kind && isOn == model.isOn && visual == model.visual && isBlocked == model.isBlocked &&
-            isPending == model.isPending && reason == model.reason && reasonName == model.reasonName &&
+            isPending == model.isPending && reason == model.reason &&
             appliesAfterReconnect == model.appliesAfterReconnect && badgeCount == model.badgeCount &&
             badgeMeaning == model.badgeMeaning && hasShortcut == model.hasShortcut
 
@@ -32,7 +31,6 @@ internal data class CallControlUi(
             isBlocked = model.isBlocked,
             isPending = model.isPending,
             reason = model.reason,
-            reasonName = model.reasonName,
             appliesAfterReconnect = model.appliesAfterReconnect,
             badgeCount = model.badgeCount,
             badgeMeaning = model.badgeMeaning,

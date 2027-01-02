@@ -84,7 +84,7 @@ enum MeetingPhasePolicy {
             case .serverDisconnected:
 
                 return MeetingPhaseResolution(phase: .outcome, notice: .none, noticeText: nil)
-            case .left, .endedByYou:
+            case .left, .endedByYou, .moved:
                 break
             }
         }
@@ -228,8 +228,6 @@ enum MeetingControlAvailabilityPolicy {
                 reason = .offline
             } else if inputs.isScreenShareDisabledByHost && !inputs.isScreenSharing {
                 reason = .disabledByHost
-            } else if inputs.hasActiveRemoteScreenShare {
-                reason = .remoteShareActive
             } else if inputs.isAudioOnlyMode && !inputs.isScreenSharing {
                 reason = .audioOnly
             }
@@ -407,7 +405,7 @@ enum MeetingFeedbackTokenPolicy {
         case .joinFailed: return .joinFailed
 
         case .connectionLost, .serverDisconnected: return .connectionLost
-        case .left, .endedByYou, .endedByHost, .roomClosed: return .none
+        case .left, .endedByYou, .endedByHost, .roomClosed, .moved: return .none
         }
     }
 }
@@ -442,7 +440,7 @@ enum MeetingLegacyHapticPolicy {
         case .removed: return .removed
         case .joinFailed: return .joinFailed
         case .connectionLost, .serverDisconnected: return .connectionLost
-        case .left, .endedByYou, .endedByHost, .roomClosed: return .none
+        case .left, .endedByYou, .endedByHost, .roomClosed, .moved: return .none
         }
     }
 }

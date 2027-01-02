@@ -479,7 +479,7 @@ final class BrowserPagePresenter {
     }
 
     private func settleReconnecting() {
-        let isReconnecting = inputs.isActive && (!inputs.isConnected || inputs.page.status == SharedBrowserStatus.reconnecting)
+        let isReconnecting = inputs.isActive && inputs.isConnected && inputs.page.status == SharedBrowserStatus.reconnecting
         if !isReconnecting {
             reconnectingTask?.cancel()
             reconnectingTask = nil

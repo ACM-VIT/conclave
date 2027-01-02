@@ -273,8 +273,9 @@ internal object HomeCardCopy {
     fun title(context: Context, card: HomeCard): String = when (card.kind) {
         HomeCardKind.left -> card.roomLabel
         HomeCardKind.lostConnection -> conclaveStringOf(context, "pm_home_lost_connection")
-        HomeCardKind.endedByHost -> conclaveStringOf(context, "pm_home_ended_by_host")
-        HomeCardKind.closed -> conclaveStringOf(context, "pm_card_meeting_ended")
+        HomeCardKind.moved -> conclaveStringOf(context, if (card.isWebinar) "pm_home_webinar_moved" else "pm_home_moved")
+        HomeCardKind.endedByHost -> conclaveStringOf(context, if (card.isWebinar) "pm_home_webinar_ended" else "pm_home_ended_by_host")
+        HomeCardKind.closed -> conclaveStringOf(context, if (card.isWebinar) "pm_home_webinar_ended" else "pm_card_meeting_ended")
         HomeCardKind.removed -> conclaveStringOf(context, "pm_home_removed")
         HomeCardKind.updateNeeded -> conclaveStringOf(context, "pm_card_update_needed")
     }
@@ -282,6 +283,7 @@ internal object HomeCardCopy {
     fun detail(context: Context, card: HomeCard): String = when (card.kind) {
         HomeCardKind.left -> conclaveStringOf(context, "pm_left_at", card.endedAtText)
         HomeCardKind.lostConnection, HomeCardKind.removed -> card.roomLabel
+        HomeCardKind.moved -> conclaveStringOf(context, "pm_home_moved_detail")
         HomeCardKind.endedByHost, HomeCardKind.closed ->
             listOf(card.roomLabel, length(context, card.minutes)).filter { it.isNotEmpty() }.joinToString(", ")
         HomeCardKind.updateNeeded -> conclaveStringOf(context, "pm_card_version_too_old")

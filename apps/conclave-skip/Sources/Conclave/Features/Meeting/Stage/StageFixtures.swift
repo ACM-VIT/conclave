@@ -498,7 +498,7 @@ enum StageFixtureScript {
                                            connectionHasSample: true)
         case .meetingInfoAttendee, .attendeeWaiting128, .attendeeLive, .attendeeLiveShare, .attendeeQaUnseen2:
             return StageDetailsInputs.make(callSession: 1, roomCode: roomLabel, isWebinarEnabled: true,
-                                           isWebinarPublicAccess: true, webinarLinkURL: webinarLink, webinarTitle: webinarTitle,
+                                           webinarLinkURL: webinarLink, webinarTitle: webinarTitle,
                                            webinarAttendeeCount: state == StageFixtureState.attendeeWaiting128 ? 128 : 42,
                                            isWebinarQaEnabled: true,
                                            webinarQaUnseen: state == StageFixtureState.attendeeQaUnseen2 ? 2 : 0)
@@ -1043,7 +1043,6 @@ final class StageFixtureSession {
         details = StageDetailsInputs.make(callSession: details.callSession, roomCode: details.roomCode,
                                           requiresInviteCode: details.requiresInviteCode,
                                           isWebinarEnabled: details.isWebinarEnabled,
-                                          isWebinarPublicAccess: details.isWebinarPublicAccess,
                                           webinarLinkURL: StageFixtureScript.webinarLink, webinarTitle: details.webinarTitle,
                                           webinarAttendeeCount: details.webinarAttendeeCount,
                                           isWebinarQaEnabled: details.isWebinarQaEnabled, webinarQaUnseen: details.webinarQaUnseen,

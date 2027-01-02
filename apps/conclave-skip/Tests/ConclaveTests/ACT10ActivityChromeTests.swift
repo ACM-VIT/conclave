@@ -60,10 +60,9 @@ struct ACT10ActivityChromeTests {
         #expect(!AppHostChromePolicy.statusBlock(model(gone, phase: .failed, hasEmbed: false)).showsRetry)
     }
 
-    @Test func reconnectingStaysVisibleWhileTheBoardReopens() {
+    @Test func aBoardLeavesTheLostLineToTheBannerOfTheCall() {
         let reconnecting = host(.whiteboardReconnecting).model
-        #expect(reconnecting.tag == .reconnecting)
-        #expect(AppHostChromePolicy.chip(reconnecting) == .reconnecting)
+        #expect(AppHostChromePolicy.chip(model(reconnecting, phase: .ready)) == AppHostTag.none)
         #expect(AppHostChromePolicy.chip(model(reconnecting, phase: .opening, tag: .viewOnly)) == AppHostTag.none)
     }
 
@@ -71,7 +70,7 @@ struct ACT10ActivityChromeTests {
         let viewer = model(host(.whiteboardViewOnly).model, phase: .readOnly)
         #expect(AppHostChromePolicy.chip(viewer) == .viewOnly)
         #expect(AppHostChromePolicy.chipShowsLock(.viewOnly) && AppHostChromePolicy.chipShowsLock(.lockedForOthers))
-        #expect(!AppHostChromePolicy.chipShowsLock(.reconnecting))
+        #expect(!AppHostChromePolicy.chipShowsLock(AppHostTag.none))
         #expect(AppHostChromePolicy.statusLine(viewer) != .locked)
 
         let lockedHost = model(host(.whiteboardLockedHost).model, phase: .ready)
@@ -114,10 +113,8 @@ struct ACT10ActivityChromeTests {
         #expect(BrowserChromePolicy.statusBlock(browser(.rendererGone).model).kind == .failure)
         let reconnecting = browser(.reconnecting).model
         #expect(BrowserChromePolicy.statusBlock(reconnecting) == ActivityStatusBlock.none)
-        #expect(BrowserChromePolicy.showsReconnectingChip(reconnecting))
         let live = browser(.controller).model
         #expect(BrowserChromePolicy.statusBlock(live) == ActivityStatusBlock.none)
-        #expect(!BrowserChromePolicy.showsReconnectingChip(live))
         #expect(BrowserChromePolicy.canFocusKeyboard(live) == (live.inputInteractive && live.hasSurface))
     }
 

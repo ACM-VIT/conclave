@@ -347,10 +347,12 @@ enum HomeCardCopy {
             return card.roomLabel
         case .lostConnection:
             return ConclaveStrings.text("You lost your connection")
+        case .moved:
+            return card.isWebinar ? ConclaveStrings.text("Your webinar moved") : ConclaveStrings.text("Your call moved")
         case .endedByHost:
-            return ConclaveStrings.text("The host ended the meeting")
+            return card.isWebinar ? ConclaveStrings.text("This webinar has ended") : ConclaveStrings.text("The host ended the meeting")
         case .closed:
-            return ConclaveStrings.text("The meeting ended")
+            return card.isWebinar ? ConclaveStrings.text("This webinar has ended") : ConclaveStrings.text("The meeting ended")
         case .removed:
             return ConclaveStrings.text("You were removed")
         case .updateNeeded:
@@ -364,6 +366,8 @@ enum HomeCardCopy {
             return ConclaveStrings.format("Left at %@", card.endedAtText)
         case .lostConnection, .removed:
             return card.roomLabel
+        case .moved:
+            return ConclaveStrings.text("You\u{2019}re in it on another device.")
         case .endedByHost, .closed:
             return [card.roomLabel, length(card.minutes)].filter { !$0.isEmpty }.joined(separator: ", ")
         case .updateNeeded:

@@ -54,7 +54,7 @@ struct PPL5WebinarSettingsTests {
         #expect(config.qaEnabled == false)
         let absent = try JSONDecoder().decode(WebinarConfigSnapshot.self, from: Data(#"{"enabled":true}"#.utf8))
         #expect(absent.qaEnabled == nil)
-        let encoded = try JSONEncoder().encode(WebinarConfigSnapshot(roomId: nil, enabled: true, publicAccess: nil, locked: nil,
+        let encoded = try JSONEncoder().encode(WebinarConfigSnapshot(roomId: nil, enabled: true, locked: nil,
                                                                      maxAttendees: nil, attendeeCount: nil, requiresInviteCode: nil,
                                                                      linkSlug: nil, feedMode: nil, qaEnabled: true))
         #expect(String(decoding: encoded, as: UTF8.self).contains("\"qaEnabled\":true"))

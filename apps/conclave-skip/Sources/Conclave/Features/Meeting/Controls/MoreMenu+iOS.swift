@@ -525,8 +525,8 @@ enum MoreCopy {
                 return ConclaveStrings.text("Turned off by the host")
             }
             switch item.reason {
-            case .reconnecting, .offline, .remoteShareActive, .audioOnly, .disabledByHost:
-                return CallControlsCopy.reasonText(item.reason, name: item.reasonName)
+            case .reconnecting, .offline, .audioOnly, .disabledByHost:
+                return CallControlsCopy.reasonText(item.reason)
             default:
                 break
             }

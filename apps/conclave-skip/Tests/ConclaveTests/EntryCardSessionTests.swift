@@ -221,6 +221,22 @@ struct EntryCardSessionTests {
         }
     }
 
+    @Test func aSeatTakenByAnotherDeviceSaysTheCallMovedAndDoesNotComeBackByItself() async {
+        let rig = Rig([.status("joined")])
+        rig.join()
+        #expect(await rig.reaches(.joined))
+        rig.viewModel.socketManager.onSeatMoved?(SeatMovedNotification(roomId: "room-b"))
+        rig.viewModel.socketManager.onSeatMoved?(SeatMovedNotification(roomId: "room-a"))
+        rig.viewModel.socketManager.onDisconnected?("io server disconnect")
+        #expect(await rig.reaches(.disconnected))
+        #expect(await settle { rig.viewModel.lastJoinContext == nil })
+        #expect(rig.viewModel.state.terminalOutcome?.kind == .moved)
+        #expect(rig.viewModel.premeeting.home.card?.kind == .moved)
+        #expect(rig.viewModel.state.errorMessage == nil && !rig.viewModel.recovery.isActive && rig.asks == 1)
+        #expect(rig.viewModel.rejoinContext == nil, "Rejoin leads to the join card, as on the website")
+        await rig.call.finish()
+    }
+
     @Test func aChoiceMadeOnTheWayIntoTheQueueIsTheOneTheCallStartsWith() async {
         let rig = Rig([.status("waiting"), .status("joined")])
         rig.join()

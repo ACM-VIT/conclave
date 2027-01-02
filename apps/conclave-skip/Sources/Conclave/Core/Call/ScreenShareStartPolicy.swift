@@ -229,6 +229,12 @@ struct ScreenShareStartError: LocalizedError, Equatable {
     var errorDescription: String? { ScreenShareFailurePolicy.englishSentence(failure) }
 }
 
+struct ScreenShareTakenError: LocalizedError, Equatable {
+    let presenter: PresenterName
+
+    var errorDescription: String? { "Screen is already being shared" }
+}
+
 enum ScreenShareFailurePolicy {
 
     static func showsToast(_ failure: ScreenShareFailure) -> Bool {

@@ -322,7 +322,9 @@
     <string name="ctl_reason_permission">Access is off in Settings</string>
     <string name="ctl_toast_reconnecting">Available after the call reconnects.</string>
     <string name="ctl_toast_offline">You’re offline. This will be available when you reconnect.</string>
-    <string name="ctl_toast_presenting">%1$s is presenting. Only one person can share at a time.</string>
+    <string name="ctl_present_instead_title">Present instead?</string>
+    <string name="ctl_present_instead_message">%1$s is presenting.</string>
+    <string name="ctl_present_instead_confirm">Present</string>
     <string name="ctl_toast_audio_only">Your camera is off in audio-only mode.</string>
     <string name="ctl_toast_host_mic">The host turned off microphones for participants.</string>
     <string name="ctl_toast_host_camera">The host turned off cameras for participants.</string>
@@ -425,6 +427,10 @@
     <string name="pm_home_lost_connection">You lost your connection</string>
     <string name="pm_home_ended_by_host">The host ended the meeting</string>
     <string name="pm_home_removed">You were removed</string>
+    <string name="pm_home_moved">Your call moved</string>
+    <string name="pm_home_webinar_moved">Your webinar moved</string>
+    <string name="pm_home_moved_detail">You’re in it on another device.</string>
+    <string name="pm_home_webinar_ended">This webinar has ended</string>
     <string name="pm_length_minutes">%1$d min</string>
     <string name="pm_length_hours">%1$d hr</string>
     <string name="pm_length_hours_minutes">%1$d hr %2$d min</string>
@@ -806,6 +812,7 @@
     <string name="ppl_stop_screen_audio">Stop screen audio</string>
     <string name="ppl_make_cohost">Make co-host…</string>
     <string name="ppl_make_host">Make host…</string>
+    <string name="ppl_take_host_away">Take host away…</string>
     <string name="ppl_move_to_audience">Move to audience…</string>
     <string name="ppl_remove_from_meeting">Remove from meeting…</string>
     <string name="ppl_remove_title">Remove %1$s?</string>
@@ -819,6 +826,9 @@
     <string name="ppl_host_title">Make %1$s the host?</string>
     <string name="ppl_host_message">%1$s becomes the host. You stay in the meeting as a co-host.</string>
     <string name="ppl_host_confirm">Make host</string>
+    <string name="ppl_host_away_title">Take host away from %1$s?</string>
+    <string name="ppl_host_away_message">They stay in the meeting as a participant.</string>
+    <string name="ppl_host_away_confirm">Take host away</string>
     <string name="ppl_demote_title">Move %1$s to the audience?</string>
     <string name="ppl_demote_message">%1$s leaves the stage and keeps watching as an attendee. They can’t rejoin as a panelist while webinar mode is on.</string>
     <string name="ppl_demote_confirm">Move to audience</string>
@@ -844,11 +854,13 @@
     <string name="ppl_fail_camera">Couldn’t turn off %1$s’s camera.</string>
     <string name="ppl_fail_share">Couldn’t stop %1$s’s screen share.</string>
     <string name="ppl_fail_remove">Couldn’t remove %1$s.</string>
+    <string name="ppl_fail_host_away">Couldn’t take host away from %1$s.</string>
     <string name="ppl_fail_cohost">Couldn’t make %1$s a co-host.</string>
     <string name="ppl_fail_host">Couldn’t make %1$s the host.</string>
     <string name="ppl_fail_audience">Couldn’t move %1$s to the audience.</string>
     <string name="ppl_announce_cohost">%1$s is now a co-host.</string>
     <string name="ppl_announce_host">%1$s is now the host.</string>
+    <string name="ppl_announce_host_away">%1$s is no longer a host.</string>
     <string name="ppl_announce_removed">%1$s was removed.</string>
 
     <string name="ppl_bring_on_stage">Bring on stage</string>
@@ -1938,6 +1950,7 @@
     <string name="hst_stop_attendees">Stop new attendees</string>
     <string name="hst_can_unmute">Unmute</string>
     <string name="hst_can_video">Turn on video</string>
+    <string name="hst_can_share_screen">Share their screen</string>
     <string name="hst_can_chat">Chat</string>
     <string name="hst_can_message_privately">Message privately</string>
     <string name="hst_can_send_images">Send images</string>
@@ -1985,11 +1998,11 @@
     <string name="hst_none">None</string>
     <string name="hst_allow_unmute">Allow participants to unmute</string>
     <string name="hst_allow_video">Allow participants to turn on video</string>
+    <string name="hst_allow_screen_share">Allow participants to share their screen</string>
     <string name="hst_allow_chat">Allow chat</string>
     <string name="hst_send_notice">Send a notice</string>
     <string name="hst_webinar">Webinar</string>
     <string name="hst_webinar_mode">Webinar mode</string>
-    <string name="hst_public">Public access</string>
     <string name="hst_attendee_qa">Attendee Q&amp;A</string>
     <string name="hst_fail_policy">Couldn’t update %1$s.</string>
     <string name="hst_fail_mute_all">Couldn’t mute everyone.</string>

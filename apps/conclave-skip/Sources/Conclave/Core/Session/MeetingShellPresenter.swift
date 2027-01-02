@@ -9,6 +9,8 @@ final class MeetingShellPresenter {
     private(set) var entry: MeetingEntrySnapshot = MeetingShellPresenter.entrySnapshot(MeetingShellInputs.make())
     private(set) var feedbackState = MeetingShellFeedbackState(session: 0, token: FeedbackToken.baseline)
 
+    private(set) var presentInstead: PresenterName? = nil
+
     let panels = PanelCoordinator(session: 0)
 
     let ledger = MeetingActionLedger()
@@ -286,24 +288,34 @@ final class MeetingShellPresenter {
         let row = currentRow(.screenShare)
         guard row.isVisible, row.isEnabled else { return .unavailable }
         guard !row.isPending else { return .duplicate }
+        if let presenter = inputs.presenter, !row.isOn {
+            presentInstead = presenter
+            return .dispatched
+        }
+        sendScreenShare(.toggleScreenShare)
+        return .dispatched
+    }
+
+    func answerPresentInstead(_ presents: Bool) {
+        guard presentInstead != nil else { return }
+        presentInstead = nil
+        if presents { sendScreenShare(.presentInstead) }
+    }
+
+    private func sendScreenShare(_ command: MeetingShellCommand) {
         if screenShareFailure != .none {
             screenShareFailure = .none
             publishAll(resolution: MeetingPhasePolicy.resolve(inputs))
         }
-        onCommand?(.toggleScreenShare, nil)
-        return .dispatched
+        onCommand?(command, nil)
     }
 
     @discardableResult
     func startScreenShareFromSystemPicker() -> MeetingDispatch {
         let row = currentRow(.screenShare)
-        guard row.isVisible, row.isEnabled, !row.isOn else { return .unavailable }
+        guard row.isVisible, row.isEnabled, !row.isOn, inputs.presenter == nil else { return .unavailable }
         guard !row.isPending else { return .duplicate }
-        if screenShareFailure != .none {
-            screenShareFailure = .none
-            publishAll(resolution: MeetingPhasePolicy.resolve(inputs))
-        }
-        onCommand?(.startScreenShareFromSystemPicker, nil)
+        sendScreenShare(.startScreenShareFromSystemPicker)
         return .dispatched
     }
 
@@ -499,6 +511,10 @@ final class MeetingShellPresenter {
         if rows != controls.rows {
             controls = MeetingControlRowsState(revision: controls.revision + 1, rows: rows)
             publishCount += 1
+        }
+        if let asked = presentInstead {
+            let share = currentRow(.screenShare)
+            if asked.userId != inputs.presenter?.userId || !share.isEnabled || share.isOn { presentInstead = nil }
         }
 
         let nextEntry = MeetingShellPresenter.entrySnapshot(inputs)

@@ -19,6 +19,7 @@ final class SocketIOManager {
     var onHostChanged: ((HostChangedNotification) -> Void)?
     var onAdminUsersChanged: ((AdminUsersChangedNotification) -> Void)?
     var onKicked: ((KickedNotification) -> Void)?
+    var onSeatMoved: ((SeatMovedNotification) -> Void)?
     var onRoomClosed: ((RoomClosedNotification) -> Void)?
     var onRoomEnded: ((RoomEndedNotification) -> Void)?
     var onServerRestarting: ((ServerRestartingNotification) -> Void)?
@@ -182,7 +183,7 @@ final class SocketIOManager {
 
     func setImageAttachmentsEnabled(_ enabled: Bool) async throws -> RoomPolicyMutationResponse { fatalError() }
 
-    func setParticipantMediaPermissions(unmuteAllowed: Bool?, videoAllowed: Bool?) async throws -> ParticipantMediaPermissionsResponse { fatalError() }
+    func setParticipantMediaPermissions(_ request: ParticipantMediaPermissionsRequest) async throws -> ParticipantMediaPermissionsResponse { fatalError() }
     func setRoomPolicies(
         locked: Bool? = nil,
         noGuests: Bool? = nil,
@@ -200,7 +201,6 @@ final class SocketIOManager {
     func updateMeetingConfig(inviteCode: String?) async throws -> MeetingConfigSnapshot { fatalError() }
     func getWebinarConfig() async throws -> WebinarConfigSnapshot { fatalError() }
     func updateWebinarEnabled(_ enabled: Bool) async throws -> WebinarConfigSnapshot { fatalError() }
-    func updateWebinarPublicAccess(_ publicAccess: Bool) async throws -> WebinarConfigSnapshot { fatalError() }
     func updateWebinarLocked(_ locked: Bool) async throws -> WebinarConfigSnapshot { fatalError() }
     func updateWebinarMaxAttendees(_ maxAttendees: Int) async throws -> WebinarConfigSnapshot { fatalError() }
     func updateWebinarInviteCode(_ inviteCode: String?) async throws -> WebinarConfigSnapshot { fatalError() }
@@ -286,6 +286,7 @@ final class SocketIOManager {
     func closeRoom(message: String?, delayMs: Int?) async throws -> AdminEndRoomResponse { fatalError() }
     func endRoomNow(message: String?) async throws -> AdminEndRoomResponse { fatalError() }
     func promoteHost(userId: String) async throws -> PromoteHostResponse { fatalError() }
+    func demoteHost(userId: String) async throws -> DemoteHostResponse { fatalError() }
     func transferHost(userId: String) async throws -> TransferHostResponse { fatalError() }
     func redirectUser(userId: String, newRoomId: String) async throws -> RedirectUserResponse { fatalError() }
 }

@@ -227,14 +227,7 @@ struct SettingsSheetView: View {
     }
 
     private var webinarAccessSummary: String? {
-        var states: [String] = []
-        if viewModel.state.isWebinarPublicAccess {
-            states.append("Public access")
-        }
-        if viewModel.state.isWebinarLocked {
-            states.append("Locked")
-        }
-        return states.isEmpty ? nil : states.joined(separator: ", ")
+        viewModel.state.isWebinarLocked ? "Locked" : nil
     }
 
     private var webinarCapacitySummary: String {
@@ -587,7 +580,7 @@ struct SettingsSheetView: View {
                         subtitle: webinarAccessSummary,
                         icon: viewModel.state.isWebinarLocked ? "lock.fill" : "globe",
                         androidIcon: viewModel.state.isWebinarLocked ? "lock" : "public",
-                        isActive: viewModel.state.isWebinarPublicAccess || viewModel.state.isWebinarLocked,
+                        isActive: viewModel.state.isWebinarLocked,
                         isDisabled: !canUseHostControls
                     ) {
                         onOpenWebinarAccessSettings?()
@@ -641,22 +634,6 @@ struct SettingsSheetView: View {
     private var webinarAccessSettingsContent: some View {
         VStack(alignment: .leading, spacing: ACMSpacing.xs) {
             MeetingSheetSectionCard {
-                settingsToggleRow(
-                    "Public access",
-                    icon: "globe",
-                    androidIcon: "public",
-                    isOn: Binding(
-                        get: { viewModel.state.isWebinarPublicAccess },
-                        set: { next in
-                            if next != viewModel.state.isWebinarPublicAccess {
-                                viewModel.toggleWebinarPublicAccess()
-                            }
-                        }
-                    ),
-                    isActive: viewModel.state.isWebinarPublicAccess,
-                    isDisabled: !canUseHostControls
-                )
-                MoreRowDivider()
                 settingsToggleRow(
                     "Lock attendees",
                     icon: viewModel.state.isWebinarLocked ? "lock.fill" : "lock.open.fill",

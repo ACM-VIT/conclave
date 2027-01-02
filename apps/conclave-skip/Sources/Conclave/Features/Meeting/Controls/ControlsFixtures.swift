@@ -111,7 +111,7 @@ enum ControlsFixtureScript {
             isAudioOnlyMode: state == .audioOnly,
             isScreenSharing: isScreenSharing,
             isHandRaised: isHandRaised,
-            hasActiveRemoteScreenShare: state == .remoteShare,
+            presenter: state == .remoteShare ? PresenterName(userId: "r1", displayName: presenterName) : nil,
             isScreenShareSupported: true,
             unreadChatCount: state == .hostWaiting3 ? 120 : 0,
             pendingUsersCount: state == .hostWaiting3 ? 3 : 0,
@@ -130,7 +130,6 @@ enum ControlsFixtureScript {
                                local: ControlsFixtureLocal = ControlsFixtureLocal.initial) -> CallControlsInputs {
         CallControlsInputs.fromShell(
             shell,
-            presenterName: state == .remoteShare ? presenterName : "",
             isMicDisabledByHost: state == .hostDisabledMedia,
             isCameraDisabledByHost: state == .hostDisabledMedia,
             isWebinarQaEnabled: isAttendee(state) || state == .webinarHost,
@@ -505,7 +504,6 @@ final class ControlsFixtureSession {
     func explanationReadout() -> String {
         guard let last = controls.explanation else { return "none" }
         return String(last.id) + ":" + last.kind.rawValue + ":" + last.reason.rawValue
-            + (last.reasonName.isEmpty ? "" : ":" + last.reasonName)
     }
 
     func leaveReadout() -> String {
@@ -551,7 +549,7 @@ final class ControlsFixtureSession {
                 scheduleAck(kind: MeetingActionKind.camera)
             }
             push()
-        case .toggleScreenShare:
+        case .toggleScreenShare, .presentInstead:
             counters.recordShare()
             isScreenSharing = !isScreenSharing
             push()

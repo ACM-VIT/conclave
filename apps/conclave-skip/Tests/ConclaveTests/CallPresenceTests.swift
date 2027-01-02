@@ -76,7 +76,7 @@ struct CallPresenceTests {
 
         #expect(CallEndReasonPolicy.callKitEnd(.userLeft) == .localEndRequest)
         #expect(CallEndReasonPolicy.callKitEnd(.cancelledWhileWaiting) == .localEndRequest)
-        for reason in [CallEndReason.endedByHost, .removed, .denied] {
+        for reason in [CallEndReason.endedByHost, .moved, .removed, .denied] {
             #expect(CallEndReasonPolicy.callKitEnd(reason) == .remoteEnded, "\(reason)")
         }
         for reason in [CallEndReason.joinFailed, .connectionLost, .serverDisconnected, .none] {

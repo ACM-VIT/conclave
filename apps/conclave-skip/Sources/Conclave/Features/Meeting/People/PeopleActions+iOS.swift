@@ -18,6 +18,7 @@ enum PeopleActionText {
             stopScreenAudio: ConclaveStrings.text("Stop Screen Audio"),
             makeCoHost: ConclaveStrings.text("Make Co-Host\u{2026}"),
             makeHost: ConclaveStrings.text("Make Host\u{2026}"),
+            takeHostAway: ConclaveStrings.text("Take Host Away\u{2026}"),
             moveToAudience: ConclaveStrings.text("Move to Audience\u{2026}"),
             remove: ConclaveStrings.text("Remove from Meeting\u{2026}"),
             reasonReconnecting: ConclaveStrings.text("Unavailable while reconnecting"),
@@ -71,6 +72,10 @@ enum PeopleActionText {
             return DialogCopy(title: ConclaveStrings.format("Make %@ the Host?", name),
                               message: ConclaveStrings.format("%@ becomes the host. You stay in the meeting as a co-host.", name),
                               confirm: ConclaveStrings.text("Make Host"), isDestructive: false, blockTitle: nil)
+        case .takeHostAway:
+            return DialogCopy(title: ConclaveStrings.format("Take Host Away from %@?", name),
+                              message: ConclaveStrings.text("They stay in the meeting as a participant."),
+                              confirm: ConclaveStrings.text("Take Host Away"), isDestructive: false, blockTitle: nil)
         case .moveToAudience:
             return DialogCopy(title: ConclaveStrings.format("Move %@ to the Audience?", name),
                               message: ConclaveStrings.format("%@ leaves the stage and keeps watching as an attendee. They can\u{2019}t rejoin as a panelist while webinar mode is on.", name),
@@ -127,6 +132,7 @@ enum PeopleActionText {
         case PeopleFailureCopy.share, PeopleFailureCopy.shareAudio:
             return ConclaveStrings.format("Couldn\u{2019}t stop %@\u{2019}s screen share.", name)
         case PeopleFailureCopy.remove: return ConclaveStrings.format("Couldn\u{2019}t remove %@.", name)
+        case PeopleFailureCopy.hostAway: return ConclaveStrings.format("Couldn\u{2019}t take host away from %@.", name)
         case PeopleFailureCopy.coHost: return ConclaveStrings.format("Couldn\u{2019}t make %@ a co-host.", name)
         case PeopleFailureCopy.host: return ConclaveStrings.format("Couldn\u{2019}t make %@ the host.", name)
         case PeopleFailureCopy.audience: return ConclaveStrings.format("Couldn\u{2019}t move %@ to the audience.", name)
@@ -190,6 +196,7 @@ enum PeopleActionText {
         switch announcement.kind {
         case PeopleAnnouncementKind.madeCoHost: return ConclaveStrings.format("%@ is now a co-host.", announcement.name)
         case PeopleAnnouncementKind.madeHost: return ConclaveStrings.format("%@ is now the host.", announcement.name)
+        case PeopleAnnouncementKind.tookHostAway: return ConclaveStrings.format("%@ is no longer a host.", announcement.name)
         case PeopleAnnouncementKind.removed: return ConclaveStrings.format("%@ was removed.", announcement.name)
         case PeopleAnnouncementKind.policyOn:
             return ConclaveStrings.format("%@ turned on by another host.", HostText.policyTitle(HostPolicyID(rawValue: announcement.name)))
@@ -433,7 +440,7 @@ enum PeopleFailureScope {
         guard let kind = PeopleCommandKind(rawValue: failure.action) else { return false }
         switch kind {
         case .admit, .deny, .admitAll, .denyAll, .mute, .turnOffCamera, .stopScreenShare, .stopScreenAudio, .remove, .block,
-             .makeCoHost, .makeHost, .moveToAudience, .bringOnStage, .cancelStageInvite:
+             .makeCoHost, .makeHost, .takeHostAway, .moveToAudience, .bringOnStage, .cancelStageInvite:
             return true
         case .bulk:
 

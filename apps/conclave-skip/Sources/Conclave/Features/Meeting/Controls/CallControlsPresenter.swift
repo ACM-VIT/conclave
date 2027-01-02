@@ -194,6 +194,7 @@ final class CallControlsPresenter {
         guard hostsSystemSharePicker else { return ScreenSharePickerMode.none }
         return ScreenSharePickerPolicy.mode(model: model, composition: layout.composition, windowWidth: windowWidth,
                                             isPhone: isPhone, isAttendee: inputs.isWebinarAttendee,
+                                            hasOtherPresenter: inputs.hasOtherPresenter,
                                             isPickerAvailable: isPickerAvailable)
     }
 
@@ -732,7 +733,7 @@ final class CallControlsPresenter {
             guard ControlBarPolicy.explains(model.reason) else { return ControlTapResult.ignored }
             nextExplanationId += 1
             explainCount += 1
-            let next = ControlExplanation(id: nextExplanationId, kind: model.kind, reason: model.reason, reasonName: model.reasonName,
+            let next = ControlExplanation(id: nextExplanationId, kind: model.kind, reason: model.reason,
                                           actionId: ControlBarPolicy.explanationActionId(model.reason))
             explanation = next
 

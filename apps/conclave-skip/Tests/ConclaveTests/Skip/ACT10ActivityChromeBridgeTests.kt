@@ -24,15 +24,12 @@ class ACT10ActivityChromeBridgeTests {
         return presenter.model
     }
 
-    @Test fun transpiledBrowserPolicyPicksOneBlockOrChip() {
+    @Test fun transpiledBrowserPolicyPicksOneBlock() {
         assertEquals(ActivityStatusBlockKind.loading, BrowserChromePolicy.statusBlock(browser(BrowserStageFixtureState.starting)).kind)
         val failed = BrowserChromePolicy.statusBlock(browser(BrowserStageFixtureState.failed))
         assertEquals(ActivityStatusBlockKind.failure, failed.kind)
         assertTrue(failed.showsRetry)
-        val reconnecting = browser(BrowserStageFixtureState.reconnecting)
-        assertEquals(ActivityStatusBlockKind.none, BrowserChromePolicy.statusBlock(reconnecting).kind)
-        assertTrue(BrowserChromePolicy.showsReconnectingChip(reconnecting))
-        assertFalse(BrowserChromePolicy.showsReconnectingChip(browser(BrowserStageFixtureState.controller)))
+        assertEquals(ActivityStatusBlockKind.none, BrowserChromePolicy.statusBlock(browser(BrowserStageFixtureState.reconnecting)).kind)
     }
 
     @Test fun transpiledAppHostPolicyMatchesTheFixtures() {
@@ -46,7 +43,7 @@ class ACT10ActivityChromeBridgeTests {
         assertFalse(mismatch.showsRetry)
         assertEquals(AppHostStatusLine.unavailable, AppHostChromePolicy.statusLine(host(AppHostFixtureState.rendererGone)))
         assertTrue(AppHostChromePolicy.chipShowsLock(AppHostTag.viewOnly))
-        assertFalse(AppHostChromePolicy.chipShowsLock(AppHostTag.reconnecting))
+        assertFalse(AppHostChromePolicy.chipShowsLock(AppHostTag.none))
     }
 
     @Test fun participantsNeverSeeAnEmptyBrowserSection() {

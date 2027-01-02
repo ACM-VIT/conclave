@@ -456,7 +456,6 @@ struct PeopleViewModelWiringTests {
         refreshesOnce("isRoomLocked") { state.isRoomLocked = true }
         refreshesOnce("isNoGuests") { state.isNoGuests = true }
         refreshesOnce("isWebinarEnabled") { state.isWebinarEnabled = true }
-        refreshesOnce("isWebinarPublicAccess") { state.isWebinarPublicAccess = true }
         refreshesOnce("webinarAttendeeCount") { state.webinarAttendeeCount = 3 }
         refreshesOnce("webinarLinkURL") { state.webinarLinkURL = "https://example.com/w" }
         refreshesOnce("isAdmin") { state.isAdmin = true }

@@ -179,7 +179,7 @@ private struct CameraShortcutModifier: ViewModifier {
                         choose(item.kind)
                     } label: {
                         MoreRowLabel(title: MediaShortcutCopy.title(item.kind),
-                                     subtitle: item.isEnabled ? nil : CallControlsCopy.reasonText(item.reason, name: ""),
+                                     subtitle: item.isEnabled ? nil : CallControlsCopy.reasonText(item.reason),
                                      systemImage: MediaShortcutCopy.glyph(item.kind))
                     }
                     .disabled(!item.isEnabled)

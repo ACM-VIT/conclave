@@ -152,7 +152,7 @@ class ACT9BrowserBridgeTests {
         recovering.apply(inputs(reconnecting = true))
         assertEquals(BrowserLoadState.reconnecting, recovering.model.load)
         assertFalse(recovering.model.inputInteractive)
-        assertEquals("br_reconnecting", browserStateResource(recovering.model))
+        assertNull(browserStateResource(recovering.model))
     }
 
     @Test fun fixturesScriptEachStateWithoutTheNetwork() {

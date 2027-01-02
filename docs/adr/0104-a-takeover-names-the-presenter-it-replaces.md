@@ -24,7 +24,7 @@ Between the question and the new share the browser shows its own picker, which c
 
 - Of two takeovers at the same time the first wins. The second names somebody who no longer presents, so it is refused and its capture stops.
 - A web client clears a closed share 1.5 s late, to bridge a presenter's own reconnect. It must leave the active share alone when that is already someone else's, or the new share vanishes.
-- Phones can be replaced, but do not offer a takeover themselves yet. They need the same `takeOverFrom` and a question.
+- Phones ask the same question and send the same `takeOverFrom`. On an iPhone the system's own broadcast sheet follows the answer, and the presenter keeps the share until that broadcast has started.
 - A future host setting that forbids sharing belongs before the slot check, so that a takeover cannot get around it.
 - A presenter who was away while somebody else presented and stopped again gets the slot back on return, because it is free and nobody told them otherwise.
 

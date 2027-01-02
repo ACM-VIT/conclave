@@ -1301,7 +1301,6 @@ enum AppHostCopy {
         case .none: return ""
         case .viewOnly: return ConclaveStrings.text("View Only")
         case .lockedForOthers: return ConclaveStrings.text("Locked for Others")
-        case .reconnecting: return ConclaveStrings.text("Reconnecting")
         }
     }
 

@@ -1229,19 +1229,19 @@ final class PremeetingPresenter {
 
     private func currentHomeCard(nowMillis now: Double) -> HomeCard? {
         if inputs.updateRequired {
-            return HomeCard(kind: .updateNeeded, recentId: "", roomLabel: "", endedAtText: "", minutes: 0)
+            return HomeCard(kind: .updateNeeded, recentId: "", roomLabel: "", endedAtText: "", minutes: 0, isWebinar: false)
         }
         if inputs.phase == .home || inputs.phase == .outcome, inputs.outcomeId != dismissedOutcomeId, !isAnotherAccountsSession,
            let kind = PremeetingRootPolicy.homeCard(inputs.outcomeKind, hasBeenAdmittedThisSession: inputs.hasBeenAdmittedThisSession) {
             let ended = recordedCallSession == inputs.callSession ? recentRecord(id: recordedRecordId) : nil
             return HomeCard(kind: kind, recentId: ended?.id ?? "", roomLabel: ended?.title ?? sessionRoomId, endedAtText: "",
-                            minutes: ended?.minutes ?? 0)
+                            minutes: ended?.minutes ?? 0, isWebinar: ended?.recentRole == .attendee)
         }
         guard let candidate = RecentMeetingsPolicy.rejoinCandidate(cardRecords, nowMillis: now) else { return nil }
-        return HomeCard(kind: candidate.recentEnd == .connectionLost ? .lostConnection : .left, recentId: candidate.id,
+        return HomeCard(kind: PremeetingRootPolicy.rejoinCard(candidate.recentEnd), recentId: candidate.id,
                         roomLabel: candidate.title,
                         endedAtText: PremeetingTimeFormatting.clockTime(millis: candidate.endedAtMillis),
-                        minutes: candidate.minutes)
+                        minutes: candidate.minutes, isWebinar: candidate.recentRole == .attendee)
     }
 
     private func recentRecord(id: String) -> RecentMeetingRecord? {

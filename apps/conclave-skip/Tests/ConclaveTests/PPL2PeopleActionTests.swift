@@ -15,11 +15,13 @@ struct PPL2PeopleActionTests {
     }
 
     private func hostRoster(attempt: Int = 1, phase: String = MeetingPhaseKind.inCall.rawValue, isAdmin: Bool = true,
-                            hostUserId: String = "u-ishaan", local: String = "u-ishaan") -> PeopleInputs {
+                            hostUserId: String = "u-ishaan", local: String = "u-ishaan",
+                            inCharge: String = "u-ishaan") -> PeopleInputs {
         PeopleInputs.make(
             callSession: 1, attempt: attempt, phase: phase, localUserId: local,
             participants: [
-                PeopleParticipantInput.make(userId: me, displayName: "Ishaan", isLocal: local == me, isMuted: false),
+                PeopleParticipantInput.make(userId: me, displayName: "Ishaan", isLocal: local == me, isMuted: false,
+                                            isInCharge: inCharge == me),
                 PeopleParticipantInput.make(userId: avery, displayName: "Avery Lee", isLocal: local == avery, isMuted: false,
                                             joinSerial: 1),
                 PeopleParticipantInput.make(userId: priya, displayName: "Priya N.", isMuted: false, joinSerial: 2,
@@ -68,6 +70,27 @@ struct PPL2PeopleActionTests {
         #expect(!own.contains { $0.action == .mute || $0.action == .remove })
     }
 
+    @Test func anyHostCanTakeHostAwayExceptFromWhoeverIsInCharge() throws {
+        let people = makePeople()
+        people.apply(hostRoster())
+        #expect(actionIds(people, avery).contains(.takeHostAway))
+        #expect(!actionIds(people, priya).contains(.takeHostAway))
+        #expect(!actionIds(people, me).contains(.takeHostAway))
+
+        let log = record(people)
+        people.perform(.takeHostAway, rowId: avery, source: PeopleActionSource.rowMenu)
+        #expect(log.commands.isEmpty)
+        people.confirm(id: try #require(people.confirmation).id, block: false)
+        #expect(log.commands.map { $0.kind } == [.takeHostAway])
+        #expect(log.commands.first?.targetId == avery)
+
+        people.apply(hostRoster(local: avery))
+        #expect(!actionIds(people, me).contains(.takeHostAway))
+        people.apply(hostRoster(local: avery, inCharge: ""))
+        #expect(actionIds(people, me).contains(.takeHostAway))
+        #expect(actionIds(people, me).contains(.remove))
+    }
+
     @Test func coHostsNeverSeeRemoveOrMakeHostOnTheHost() {
         let people = makePeople()
         people.apply(hostRoster(isAdmin: true, hostUserId: me, local: avery))
@@ -108,7 +131,7 @@ struct PPL2PeopleActionTests {
         let titles = PeopleActionTitles(pin: "Pin", unpin: "Unpin", sendPrivateMessage: "DM", hideMessages: "Hide",
                                         showMessages: "Show", report: "Report", changeName: "Name", lowerHand: "Lower", mute: "Mute",
                                         turnOffCamera: "Cam", stopScreenShare: "Share", stopScreenAudio: "Audio",
-                                        makeCoHost: "Co", makeHost: "Host", moveToAudience: "Aud", remove: "Remove",
+                                        makeCoHost: "Co", makeHost: "Host", takeHostAway: "Away", moveToAudience: "Aud", remove: "Remove",
                                         reasonReconnecting: "r", reasonOffline: "o", reasonNotJoined: "n", reasonPending: "p",
                                         reasonRenameDisabled: "d", muteForMe: "Mute for me", unmuteForMe: "Unmute for me",
                                         localVolume: "Local volume")

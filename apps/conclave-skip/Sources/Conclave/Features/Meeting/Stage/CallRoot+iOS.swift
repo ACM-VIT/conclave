@@ -28,12 +28,13 @@ struct CallRoot: View {
     @State private var panelHost = NativePanelHostAdapter()
 
     @State private var chromeVisibility = StageChromeVisibility()
-    @State private var rootSize: CGSize = .zero
+    @State private var windowWidth: CGFloat = 0
+    @State private var stageHeight: CGFloat = 0
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     private var window: PanelWindow {
-        PanelWindow(width: Double(rootSize.width), height: Double(rootSize.height),
+        PanelWindow(width: Double(windowWidth), height: Double(stageHeight),
                     horizontalRegular: horizontalSizeClass == .regular, verticalRegular: verticalSizeClass == .regular)
     }
 
@@ -67,7 +68,7 @@ struct CallRoot: View {
 
         .ignoresSafeArea(.keyboard)
         .environment(\.colorScheme, .dark)
-        .onGeometryChange(for: CGSize.self) { proxy in proxy.size } action: { size in rootSize = size }
+        .onGeometryChange(for: CGFloat.self) { proxy in proxy.size.height } action: { height in stageHeight = height }
         .modifier(NativePanelInspectorHost(coordinator: shell.panels, adapter: panelHost, window: window,
                                            foot: StageCanvasMetrics.panelFoot) { presentation, resolved in
             CallPanelContent(shell: shell, people: people, adapter: panelHost, presentation: presentation, resolved: resolved,
@@ -82,6 +83,7 @@ struct CallRoot: View {
         .overlay {
             StageControlsLayer(shell: shell, stage: stage, chrome: chromeVisibility, forceScreenReader: forceScreenReader)
         }
+        .onGeometryChange(for: CGFloat.self) { proxy in proxy.size.width } action: { width in windowWidth = width }
         .appStageDiscardPrompt(host: shell.panels.snapshot.current?.panel == .activities ? nil : activitySession?.appHost)
         .conclaveCallAppearance()
 

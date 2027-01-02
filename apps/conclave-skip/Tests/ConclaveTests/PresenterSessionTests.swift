@@ -311,7 +311,8 @@ struct PresenterSessionTests {
                                     let inputs = MeetingShellInputs.make(
                                         identity: identity(1), connectionState: state, isRecoveringConnection: recovering,
                                         isAdmin: admin, isWebinarAttendee: attendee, isAudioOnlyMode: audioOnly,
-                                        hasActiveRemoteScreenShare: remoteShare, isReactionsDisabled: reactionsDisabled
+                                        presenter: remoteShare ? PresenterName(userId: "avery", displayName: "Avery") : nil,
+                                        isReactionsDisabled: reactionsDisabled
                                     )
                                     let context = MeetingControlRowContext.make(phase: MeetingPhasePolicy.resolve(inputs).phase)
                                     let rows = MeetingControlAvailabilityPolicy.rows(inputs, context: context)
@@ -326,7 +327,7 @@ struct PresenterSessionTests {
                                     #expect(find(.microphone).isVisible == !attendee, "\(label)")
                                     #expect(find(.microphone).isEnabled == canChange, "\(label)")
                                     #expect(find(.camera).isEnabled == (canChange && !audioOnly), "\(label)")
-                                    #expect(find(.screenShare).isEnabled == !(!isJoined || attendee || remoteShare || audioOnly), "\(label)")
+                                    #expect(find(.screenShare).isEnabled == !(!isJoined || attendee || audioOnly), "\(label)")
                                     #expect(find(.hand).isEnabled == participantActions, "\(label)")
                                     #expect(find(.reactions).isVisible == (!attendee && (!reactionsDisabled || admin)), "\(label)")
                                     if find(.reactions).isVisible {

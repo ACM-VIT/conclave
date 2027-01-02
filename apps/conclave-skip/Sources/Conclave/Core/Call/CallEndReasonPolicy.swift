@@ -23,6 +23,8 @@ enum CallEndReasonPolicy {
             return .userLeft
         case .endedByHost, .roomClosed:
             return .endedByHost
+        case .moved:
+            return .moved
         case .removed:
             return .removed
         case .denied:
@@ -40,7 +42,7 @@ enum CallEndReasonPolicy {
         switch reason {
         case .userLeft, .cancelledWhileWaiting:
             return .localEndRequest
-        case .endedByHost, .removed, .denied:
+        case .endedByHost, .moved, .removed, .denied:
             return .remoteEnded
         case .joinFailed, .connectionLost, .serverDisconnected, .none:
             return .failed

@@ -129,7 +129,7 @@ final class WebRTCClient {
     func closeLocalScreenProducer() async { fatalError() }
     func closeLocalScreenProducer(consentGrant: Int) async { fatalError() }
     func closeLocalMedia(kind: String, type: String, producerId: String? = nil) async -> Bool { fatalError() }
-    func startScreenSharing(consentGrant: Int) async throws { fatalError() }
+    func startScreenSharing(consentGrant: Int, takeOverFrom: String? = nil) async throws { fatalError() }
     func stopScreenSharing() async { fatalError() }
 
     func getCaptureSession() -> Any? { nil }
