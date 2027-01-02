@@ -220,6 +220,20 @@ describe("a stopped camera has one owner", () => {
     expect([notLive(world, call()), unwanted(world, call())]).toEqual([[], []]);
   });
 
+  it("does not come back, once opened without pictures, in the place of another camera that failed", async () => {
+    world.deadCameras.add("default");
+    await pass(5_500);
+    const reopened = openedCameras().at(-1)!;
+    expect(reopened).toMatchObject({ deviceId: "default", readyState: "live" });
+    world.refusals.set("getUserMedia", 1);
+    await act(async () => call().switchDevice("video", "cam-2"));
+    world.deadCameras.clear();
+    await pass(10_000);
+    expect(reopened.readyState).toBe("ended");
+    expect(camera()?.deviceId).toBe("cam-2");
+    expect([notLive(world, call()), unwanted(world, call())]).toEqual([[], []]);
+  });
+
   it("does not turn off the other camera the person chose when its own refusal comes late", async () => {
     world.deadCameras.add("default");
     world.holds.add("capture");

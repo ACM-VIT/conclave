@@ -1855,6 +1855,7 @@ export function useMeetMedia({
   );
 
   const stoppedCameraIdRef = useRef<string | undefined>(undefined);
+  const reopenedCameraRef = useRef<{ camera: MediaStreamTrack; claim: DeviceClaim } | null>(null);
   const commitCamera = (camera: MediaStreamTrack | null) => {
     const others = localStreamRef.current?.getTracks().filter((track) => track.kind !== "video") ?? [];
     commitLocalStream(new MediaStream(camera ? [...others, camera] : others));
@@ -1899,7 +1900,12 @@ export function useMeetMedia({
         throw new CaptureReleasedError();
       }
       if (!camera) throw new Error("No video track obtained");
+      reopenedCameraRef.current = { camera, claim };
       return camera;
+    },
+    isStillWanted: (camera) => {
+      const reopened = reopenedCameraRef.current;
+      return reopened?.camera === camera && claimHolds(reopened.claim);
     },
     discard: stopLocalTrack,
     take: (camera) => {

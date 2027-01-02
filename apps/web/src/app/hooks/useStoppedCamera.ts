@@ -44,6 +44,7 @@ export function useStoppedCamera({
   const isOpeningElsewhere = useEffectEvent(call.isOpeningElsewhere);
   const letGo = useEffectEvent(call.letGo);
   const open = useEffectEvent(call.open);
+  const isStillWanted = useEffectEvent(call.isStillWanted);
   const discard = useEffectEvent(call.discard);
   const take = useEffectEvent(call.take);
   const onOpenFailed = useEffectEvent(call.onOpenFailed);
@@ -56,6 +57,7 @@ export function useStoppedCamera({
       isOpeningElsewhere: () => isOpeningElsewhere(),
       letGo: (stopped) => letGo(stopped),
       open: () => open(),
+      isStillWanted: (track) => isStillWanted(track),
       discard: (track) => discard(track),
       take: (track) => take(track),
       onOpenFailed: (error) => onOpenFailed(error),
