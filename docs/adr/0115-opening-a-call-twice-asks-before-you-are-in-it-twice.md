@@ -19,11 +19,11 @@ Somebody who opened the link of a call they were in, in a second tab or on a sec
 
 1. **Who is the same person is decided by the same proof as in ADR 0101**: the account, or a key bound to the same guest pass by a token for this room.
 2. **The card knows before the click, and only for the person themselves.** The lookup behind "3 people here" answers `viewerIsHere`. It goes by the account or by the passes in the HttpOnly cookies. The session id in the address of the request proves nothing and is not used for it. The same lookup no longer counts the person's own seats.
-3. **The refusal is the rule, the lookup is the courtesy.** A click that is faster than the lookup, or a lookup that failed, cannot put somebody in twice.
+3. **The refusal is the rule, the lookup is the courtesy.** A click that is faster than the lookup, or a lookup that failed, cannot put somebody in twice. A duplicated tab that joins this way is not asked: it carries the session id of the first, and the server cannot tell it from a reload whose old line still looks healthy. So the call moves and the first tab is told.
 4. **Only a seat on stage that is not absent counts.** An absent one is taken over without a question. Somebody who watches a webinar is not in the call, and the viewer page never takes a seat on stage.
 5. **Switching gives no new right.** Blocks, removals, "no guests" and the lock are judged as for any join, and a refused or waiting switch leaves the old seat as it is. It needs no free place and no invite code, because the person holds a place and has given the code. That now holds for an absent seat too.
 6. **The old page is told.** It gets `seatMoved` before its connection is closed. It stops its camera, microphone and share, and shows the end screen with Rejoin, which leads back to the card. It does not join by itself: the two tabs would take the call from each other.
-7. **A second device starts silent in both directions**: its microphone is off and the volume of the call is zero, with a notice that turns the sound on. It takes a session id of its own, because a duplicated tab carries the id of the first and would take its seat.
+7. **A second device starts silent in both directions**: its microphone is off and the volume of the call is zero, with a notice that turns the sound on. It takes a session id of its own, because a duplicated tab carries the id of the first and would take its seat. A connection is issued for one room and one session, so the new id opens a new one.
 
 What the seat holds moves or ends like this:
 
@@ -46,6 +46,7 @@ What the seat holds moves or ends like this:
 
 - **Always move the call, without asking:** rejected. Two devices on purpose would be impossible.
 - **Only show the lookup's answer on the card:** rejected. It can fail or come after the click.
+- **Let the page find out that it is a duplicate:** rejected. The browser reports a duplicated tab and the same address typed again as the same kind of navigation. A Web Lock on the session id told them apart in Chrome, but its answer comes after the page has chosen its id, and one wrong answer would refuse the Join of a page that was only reloaded.
 - **Ask with a dialog after Join:** rejected. The card already has a main button and a place for a second action.
 - **Hand the share to the new tab:** not possible. `getDisplayMedia` needs a click and a choice in the tab that captures.
 - **Recognise the other tab inside the browser, with a `BroadcastChannel`:** rejected. It knows nothing of a second laptop, and the server has to decide anyway.
@@ -59,6 +60,7 @@ What the seat holds moves or ends like this:
 - `apps/web/src/app/lib/join-card.ts`: `withViewerInCall`, `isInCallElsewhere`, `OWN_SEATS`
 - `apps/web/src/app/components/JoinScreen.tsx`: `enterMeeting`
 - `apps/web/src/app/meets-client.tsx`: `handleEntryStart`
+- `apps/web/src/app/hooks/useMeetSocket.ts`: `connectSocket`
 - `apps/web/src/app/components/SecondDeviceSoundNotice.tsx`: `SecondDeviceSoundNotice`
 - `apps/web/src/app/lib/meeting-announcements.ts`: `diffRoster`
 - `packages/sfu/test/own-seats.test.ts`: who may switch, and what the others hear
