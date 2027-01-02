@@ -25,9 +25,13 @@ export class ConnectionCancelled extends Error {
   }
 }
 
+export const closeLine = (socket: Socket): void => {
+  socket.io.engine.transport.close();
+};
+
 const hangUp = (socket: Socket): void => {
   socket.disconnect();
-  socket.io.engine.transport.close();
+  closeLine(socket);
 };
 
 const openRoute = (

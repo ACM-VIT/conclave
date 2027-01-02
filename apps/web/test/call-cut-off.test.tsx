@@ -194,7 +194,7 @@ describe("a server line that stops answering", () => {
     first.on("disconnect", (reason: string) => disconnects.push(reason));
     call.cut();
     await secondsUntil(call, () => !first.connected, 30_000);
-    expect(disconnects).toEqual(["forced close"]);
+    expect(disconnects).toEqual(["transport close"]);
     await call.advance(5_000);
     expect(call.sockets.length).toBeGreaterThan(1);
   });

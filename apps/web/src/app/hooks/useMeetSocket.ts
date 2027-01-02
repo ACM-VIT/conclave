@@ -43,7 +43,12 @@ import {
 } from "../lib/joined-room";
 import type { AskForJoinInfo, JoinInfoAnswer } from "../lib/join-info-request";
 import type { EarlyConnections } from "../lib/early-connection";
-import { ConnectionCancelled, openSfuSocket, openSfuSocketAfterOutage } from "../lib/sfu-socket";
+import {
+  closeLine,
+  ConnectionCancelled,
+  openSfuSocket,
+  openSfuSocketAfterOutage,
+} from "../lib/sfu-socket";
 import {
   awaitConfirmation,
   isLoadedFor,
@@ -4042,7 +4047,7 @@ export function useMeetSocket({
     },
     onLineLost: (socket) => {
       console.warn("[Meets] The server does not answer; closing its connection.");
-      socket.io.engine.close();
+      closeLine(socket);
       if (!socket.connected) void handleReconnectRef.current?.({ immediate: true });
     },
     onPathHeardAgain: () => {

@@ -1,5 +1,5 @@
 import type { OwnSeats } from "@conclave/meeting-core/own-seats";
-import { act, createElement, useState } from "react";
+import { act, createElement, useState, type SetStateAction } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { vi } from "vitest";
 import { useCallQualityMetrics } from "../src/app/hooks/useCallQualityMetrics";
@@ -353,6 +353,7 @@ export class FakeTransport extends Emitter {
     if (this.closed) return;
     this.closed = true;
     this.connectionState = "closed";
+    this.observer.emit("close");
     for (const stream of this.sending) stream.closeWithTransport();
   }
 }
@@ -368,7 +369,7 @@ type FakeSocket = {
   disconnect: () => FakeSocket;
   timeout: (ms: number) => { emit: (event: string, ...args: unknown[]) => FakeSocket };
   dispatch: (event: string, ...args: unknown[]) => void;
-  io: Emitter & { engine: { close: () => void; transport: { close: () => void } } };
+  io: Emitter & { engine: { transport: { close: () => void } } };
 };
 
 export type RigOptions = {
@@ -380,6 +381,7 @@ export type RigOptions = {
   relayConnectMs?: number;
   remoteProducers?: number;
   remoteMedia?: "mic" | "screen";
+  audioOnly?: boolean;
   trackCallQuality?: boolean;
 };
 
@@ -393,6 +395,7 @@ type RemoteProducer = {
 
 type Pending = { resolve: (value: unknown) => void; reject: (error: unknown) => void };
 type LocalKind = "audio" | "video";
+type Refusal = { status: number; error: string };
 const REPUBLISH_POLL_MS = 250;
 
 export class CallRig {
@@ -402,10 +405,15 @@ export class CallRig {
   directWorks: boolean;
   relayWorks = true;
   provider: "up" | "down" = "up";
-  route: "up" | "down" | "hold" = "up";
+  route: "up" | "down" | "hold" | Refusal = "up";
+  sfuUrl = "http://sfu.rig.test";
+  deadServers = new Set<string>();
+  dialRefusal: string | null = null;
   ttlSeconds: number;
   relayConnectMs: number;
   refuseIceRestart = false;
+  holdsIceRestartAnswers = false;
+  iceRestartRequests = 0;
   relayFailsOnExpiry = false;
   answerUrls: string[] = [TURN_A];
   statesLifetime = true;
@@ -414,7 +422,7 @@ export class CallRig {
   offerViolations: string[] = [];
   answerDelayMs = 300;
   routePlan: Array<"answer" | "hold" | "fail"> = [];
-  private remotesAreSilent = false;
+  private silentRemotes = 0;
   mediaCut = false;
   lineCut = false;
   refusesDials = false;
@@ -446,6 +454,7 @@ export class CallRig {
   seatedAs: string | null = null;
   identityChanges: string[] = [];
   meetErrors: Array<{ code?: string } | null> = [];
+  presentedShareId: string | null = null;
   publish: boolean;
   camera: boolean;
   consumerIds = new Map<string, string>();
@@ -641,12 +650,18 @@ export class CallRig {
   }
 
   remoteSending(producer: RemoteProducer): boolean {
-    if (producer.paused || this.remotesAreSilent) return false;
+    if (producer.paused || this.remoteProducers.indexOf(producer) < this.silentRemotes) return false;
     return producer.type !== "screen" || this.screenChanging;
   }
 
-  silenceRemotes() {
-    this.remotesAreSilent = true;
+  replaceRemotes(producers: RemoteProducer[]): RemoteProducer[] {
+    const before = this.remoteProducers;
+    this.remoteProducers = producers;
+    return before;
+  }
+
+  silenceRemotes(count = this.remoteProducers.length) {
+    this.silentRemotes = count;
   }
 
   accrueSenderPackets(ms: number) {
@@ -697,12 +712,12 @@ export class CallRig {
 
   private answer(requestedAt: number, sessionId: string) {
     if (this.provider === "down") {
-      return { token: this.token(sessionId), sfuUrl: "http://sfu.rig.test", iceServers: [STUN] };
+      return { token: this.token(sessionId), sfuUrl: this.sfuUrl, iceServers: [STUN] };
     }
     const generation = this.newGeneration(requestedAt);
     return {
       token: this.token(sessionId),
-      sfuUrl: "http://sfu.rig.test",
+      sfuUrl: this.sfuUrl,
       iceServers: [
         STUN,
         {
@@ -737,6 +752,12 @@ export class CallRig {
         resolve({ ok: true, status: 200, json: async () => body });
       };
       if (this.lineCut) return;
+      if (typeof this.route === "object") {
+        const { status, error } = this.route;
+        this.joinRequests.push({ at: Date.now(), outcome: `refused ${status}` });
+        window.setTimeout(() => resolve(new Response(JSON.stringify({ error }), { status })), this.answerDelayMs);
+        return;
+      }
       const plan = this.routePlan.shift() ?? (this.route === "up" ? "answer" : this.route === "down" ? "fail" : "hold");
       if (plan === "fail") {
         this.joinRequests.push({ at: Date.now(), outcome: "unreachable" });
@@ -870,6 +891,8 @@ export class CallRig {
         );
       }
       case "restartIce":
+        this.iceRestartRequests += 1;
+        if (this.holdsIceRestartAnswers) return;
         return this.ack(
           ack,
           this.refuseIceRestart ? { error: "Transport not available for restart" } : { iceParameters: {} },
@@ -879,7 +902,7 @@ export class CallRig {
     }
   }
 
-  io = (_url?: string, options?: { auth?: { token?: string } }) => {
+  io = (url?: string, options?: { auth?: { token?: string } }) => {
     const listeners = new Emitter();
     const close = (reason: string) => {
       if (!socket.connected) return;
@@ -889,9 +912,9 @@ export class CallRig {
     const handshake = () => {
       window.setTimeout(() => {
         if (this.lineCut || !this.dialsInLine.includes(handshake)) return;
-        if (this.refusesDials) {
+        if (this.refusesDials || this.deadServers.has(url ?? "") || this.dialRefusal) {
           nextDial();
-          listeners.emit("connect_error", new Error("websocket error"));
+          listeners.emit("connect_error", new Error(this.dialRefusal ?? "websocket error"));
           return;
         }
         socket.connected = true;
@@ -905,7 +928,14 @@ export class CallRig {
       if (isShakingHands) this.dialsInLine[0]?.();
     };
     const manager = Object.assign(new Emitter(), {
-      engine: { close: () => close("forced close"), transport: { close: nextDial } },
+      engine: {
+        transport: {
+          close: () => {
+            close("transport close");
+            nextDial();
+          },
+        },
+      },
     });
     const socket: FakeSocket = {
       id: `socket-${this.sockets.length + 1}`,
@@ -1179,6 +1209,10 @@ export class CallRig {
       isMuted: !this.publish,
       isCameraOff: !this.camera,
       isTtsDisabled: false,
+      audioOnlyMode: this.options.audioOnly ?? false,
+      setActiveScreenShareId: (next: SetStateAction<string | null>) => {
+        this.presentedShareId = typeof next === "function" ? next(this.presentedShareId) : next;
+      },
       getJoinInfo: (roomId: string, sessionId: string, options?: { signal?: AbortSignal }) =>
         requestJoinInfo(
           "/api/sfu/join",
@@ -1332,6 +1366,11 @@ export class CallRig {
 
   get health() {
     return this.api.mediaPathHealth;
+  }
+
+  async closePage() {
+    this.inCall = false;
+    await act(async () => this.root?.unmount());
   }
 
   async unmount() {
