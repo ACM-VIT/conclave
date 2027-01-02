@@ -34,7 +34,7 @@ object AndroidNativeHttpClient {
             .build()
     }
 
-    private val newLineClient = client.newBuilder()
+    internal fun newLineClient(): OkHttpClient = client.newBuilder()
         .connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS))
         .build()
 
@@ -79,7 +79,7 @@ object AndroidNativeHttpClient {
                         origin = origin,
                         clientId = clientId,
                         cookieHeader = cookieHeader,
-                        httpClient = if (onNewLine) newLineClient else client
+                        httpClient = if (onNewLine) newLineClient() else client
                     ),
                     null
                 )
@@ -93,7 +93,7 @@ object AndroidNativeHttpClient {
     fun askOnNewLine(url: String, withinSeconds: Double, callback: (Boolean) -> Unit) {
         thread(name = "ConclaveLineQuestion") {
             val isAnswered = runCatching {
-                newLineClient.newBuilder().callTimeout((withinSeconds * 1000).toLong(), TimeUnit.MILLISECONDS).build()
+                newLineClient().newBuilder().callTimeout((withinSeconds * 1000).toLong(), TimeUnit.MILLISECONDS).build()
                     .newCall(Request.Builder().url(url).build()).execute().close()
             }.isSuccess
             callback(isAnswered)
