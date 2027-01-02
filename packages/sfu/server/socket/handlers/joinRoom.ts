@@ -117,7 +117,7 @@ import { viewerKeyOf } from "../../webinarAudience.js";
 import { respond } from "./ack.js";
 import { emitChatHistorySnapshot } from "./chatHistory.js";
 import { emitGameSnapshot } from "./gameHandlers.js";
-import { joinRoomChannels, leaveRoomChannels, stageChannelOf } from "../stageChannel.js";
+import { joinRoomChannels, leaveRoomChannels } from "../stageChannel.js";
 import { openJoinTransports } from "./transportHandlers.js";
 import {
   clearBrowserState,
