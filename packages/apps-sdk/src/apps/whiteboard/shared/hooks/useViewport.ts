@@ -70,10 +70,10 @@ export function useViewport(boardRef?: RefObject<HTMLElement | null>): ViewportC
     };
   }, [boardRef]);
 
-  const setViewport = useCallback((change: (shown: Viewport) => Viewport) => {
+  const setViewport = useCallback((change: (shown: Viewport, shrink: number) => Viewport) => {
     setView((prev) => {
       const shrink = shrinkOf(prev);
-      return { ...prev, atFullWidth: scaled(change(scaled(prev.atFullWidth, shrink)), 1 / shrink) };
+      return { ...prev, atFullWidth: scaled(change(scaled(prev.atFullWidth, shrink), shrink), 1 / shrink) };
     });
   }, []);
 
@@ -100,8 +100,8 @@ export function useViewport(boardRef?: RefObject<HTMLElement | null>): ViewportC
   }, [setViewport]);
 
   const zoomAt = useCallback((screenX: number, screenY: number, factor: number) => {
-    setViewport((prev) => {
-      const nextScale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, prev.scale * factor));
+    setViewport((prev, shrink) => {
+      const nextScale = Math.min(MAX_SCALE * shrink, Math.max(MIN_SCALE, prev.scale * factor));
       if (nextScale === prev.scale) return prev;
       const translateX = screenX - (screenX - prev.translateX) * (nextScale / prev.scale);
       const translateY = screenY - (screenY - prev.translateY) * (nextScale / prev.scale);

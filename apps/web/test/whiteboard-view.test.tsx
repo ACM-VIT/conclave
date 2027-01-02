@@ -92,3 +92,14 @@ it("leaves the board still under the pen until the stroke ends", async () => {
   await pen("pointerup");
   expect(board.viewport.scale).toBeCloseTo(WITH_A_PANEL / WIDE);
 });
+
+it("never zooms out on Zoom in after a panel closes at the largest zoom", async () => {
+  const zoomIn = () => act(async () => board.zoomAt(300, 200, 1.5));
+  await resizeTo(WITH_A_PANEL);
+  for (let press = 0; press < 8; press += 1) await zoomIn();
+  await resizeTo(WIDE);
+  const before = board.viewport.scale;
+  await zoomIn();
+  expect(before).toBeCloseTo(5);
+  expect(board.viewport.scale).toBeGreaterThanOrEqual(before);
+});
