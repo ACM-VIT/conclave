@@ -3014,6 +3014,10 @@ internal class SocketIOManager {
             type = stringField(obj, "type"),
             action = stringField(obj, "action"),
             reason = stringField(obj, "reason"),
+            replacedBy = obj.optJSONObject("replacedBy")?.let { presenter ->
+                val userId = stringField(presenter, "userId") ?: return@let null
+                PresenterName(userId = userId, displayName = displayNameField(presenter) ?: return@let null)
+            },
             producers = adminMediaProducerArrayField(obj, "producers")
         )
     }
