@@ -356,14 +356,9 @@ export const unscheduledCodeOf = (webinarConfig: WebinarRoomConfig | undefined):
 
 export const updateWebinarRoomConfig = (
   webinarConfig: WebinarRoomConfig,
-  update: WebinarUpdateRequest,
+  update: Omit<WebinarUpdateRequest, "enabled">,
 ): boolean => {
   let changed = false;
-
-  if (typeof update.enabled === "boolean" && webinarConfig.enabled !== update.enabled) {
-    webinarConfig.enabled = update.enabled;
-    changed = true;
-  }
 
   if (
     typeof update.publicAccess === "boolean" &&

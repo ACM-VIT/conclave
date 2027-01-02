@@ -211,6 +211,7 @@
   "server/webinar.ts",
   "server/webinarAudience.ts",
   "server/webinarCodeGuesses.ts",
+  "server/webinarMode.ts",
   "server/webinarNotifications.ts",
   "types.ts",
   "utilities/createWorkers.ts",

@@ -12,7 +12,9 @@ import {
   buildScheduledWebinar,
   filterScheduledWebinars,
   isWebinarHostOrCoHost,
+  isConcludedWebinar,
   randomWebinarSlug,
+  WEBINAR_CONCLUDED,
   webinarRoomId,
   withCoHostInvite,
   withWebinarJoin,
@@ -170,29 +172,22 @@ export const updateWebinar =
       return done({ ...updated, webinar: served(updated.webinar) });
     });
 
-export const setWebinarInviteCode =
-  (id: string, inviteCodeHash: string | null): Command<ScheduledWebinar> =>
+export type LiveWebinarSettings = { isOn?: boolean; inviteCodeHash?: string | null };
+
+export const saveLiveWebinarSettings =
+  (id: string, { isOn, inviteCodeHash }: LiveWebinarSettings): Command<ScheduledWebinar> =>
   (tx) => {
     const current = tx.get("webinar", id);
     if (!current) return fail("not_found", WEBINAR_NOT_FOUND);
+    if (isOn && isConcludedWebinar(current.value)) return fail("invalid", WEBINAR_CONCLUDED);
+    const { isTurnedOff: wasTurnedOff, ...webinar } = current.value;
+    const isTurnedOff = isOn === undefined ? wasTurnedOff : !isOn;
     const next = {
-      ...current.value,
-      requiresInviteCode: inviteCodeHash !== null,
-      inviteCodeHash,
+      ...webinar,
+      ...(isTurnedOff ? { isTurnedOff } : {}),
+      ...(inviteCodeHash === undefined ? {} : { requiresInviteCode: inviteCodeHash !== null, inviteCodeHash }),
       updatedAt: tx.now,
     };
-    tx.put("webinar", next);
-    return done(served(next));
-  };
-
-export const setWebinarTurnedOff =
-  (id: string, isTurnedOff: boolean): Command<ScheduledWebinar> =>
-  (tx) => {
-    const current = tx.get("webinar", id);
-    if (!current) return fail("not_found", WEBINAR_NOT_FOUND);
-    if (Boolean(current.value.isTurnedOff) === isTurnedOff) return done(served(current.value));
-    const { isTurnedOff: _previous, ...webinar } = current.value;
-    const next = { ...webinar, ...(isTurnedOff ? { isTurnedOff } : {}), updatedAt: tx.now };
     tx.put("webinar", next);
     return done(served(next));
   };

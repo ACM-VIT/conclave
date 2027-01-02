@@ -8,16 +8,17 @@ import { isConcludedWebinar, isWithinEarlyEntryWindow } from "./scheduledWebinar
 import {
   advanceWebinars,
   openWebinars,
-  setWebinarInviteCode,
-  setWebinarTurnedOff,
+  saveLiveWebinarSettings,
   webinarsByIds,
+  type LiveWebinarSettings,
   type WebinarSchedule,
 } from "./controlPlane/webinarCommands.js";
 import type { CommitResult } from "./controlPlane/model.js";
-import type { Command, Query } from "./controlPlane/tx.js";
+import type { Query } from "./controlPlane/tx.js";
 import type { SfuState } from "./state.js";
 import { emitWebinarAttendeeCountChanged, emitWebinarConfigChanged } from "./webinarNotifications.js";
-import { putOutAudienceOfStoppedWebinar } from "./webinarAudience.js";
+import { settleWebinarAudience } from "./webinarAudience.js";
+import { settleWebinarMode } from "./webinarMode.js";
 import {
   clearWebinarLinkSlug,
   getOrCreateWebinarRoomConfig,
@@ -58,10 +59,8 @@ const appliedSchedule = new WeakMap<WebinarRoomConfig, {
 const isTerminalWebinarStatus = (status: ScheduledWebinar["status"]): boolean =>
   status === "ended" || status === "cancelled";
 
-export const hasConcludedSchedule = (webinarConfig: WebinarRoomConfig): boolean => {
-  const status = appliedSchedule.get(webinarConfig)?.controls?.status;
-  return status !== undefined && isTerminalWebinarStatus(status);
-};
+const isOnInSchedule = ({ status, isTurnedOff }: ScheduledRoomControls): boolean =>
+  !isTerminalWebinarStatus(status) && !isTurnedOff;
 
 const applyScheduledRoomControls = (
   webinarConfig: WebinarRoomConfig,
@@ -87,20 +86,13 @@ const applyScheduledRoomControls = (
   const wasOpen = previous ? !isTerminalWebinarStatus(previous.status) : false;
   const isOpen = !isTerminalWebinarStatus(next.status);
   if (isOpen && !wasOpen) {
-    // First application, or the schedule was reopened: open the room.
-    webinarConfig.enabled = !next.isTurnedOff;
     webinarConfig.locked = false;
   } else if (!isOpen && previous?.status !== next.status) {
-    // Ended or cancelled schedules lock the room, as the /end and /cancel
-    // routes and the scheduler tick do.
     webinarConfig.locked = true;
-    if (next.status === "cancelled") {
-      webinarConfig.enabled = false;
-    }
-  } else if (isOpen && previous && previous.isTurnedOff !== next.isTurnedOff) {
-    webinarConfig.enabled = !next.isTurnedOff;
   }
-
+  if (!previous || isOnInSchedule(previous) !== isOnInSchedule(next)) {
+    settleWebinarMode(webinarConfig, isOnInSchedule(next));
+  }
   if (!previous || previous.publicAccess !== next.publicAccess) {
     webinarConfig.publicAccess = next.publicAccess;
   }
@@ -171,7 +163,7 @@ const releaseRemovedSchedule = (
     webinarLinks: state.webinarLinks,
     roomChannelId: channelId,
   });
-  webinarConfig.enabled = false;
+  settleWebinarMode(webinarConfig, false);
   webinarConfig.forcedHostEmails = new Set();
   webinarConfig.scheduledWebinarId = null;
 };
@@ -191,12 +183,12 @@ export const takeDeferredWebinarRoomNotice = (state: SfuState, channelId: string
 };
 
 export const notifyRoomConfig =
-  (state: SfuState, getIo: () => SocketIOServer | null): WebinarConfigNotify =>
+  (state: SfuState, getIo: () => SocketIOServer | null, changedBy = "server"): WebinarConfigNotify =>
   (channelId) => {
     const io = getIo();
     const room = state.rooms.get(channelId);
     if (!io || !room) return;
-    putOutAudienceOfStoppedWebinar(io, state, room);
+    settleWebinarAudience(io, state, room, changedBy);
     if (state.rooms.get(channelId) !== room) return;
     emitWebinarConfigChanged(io, state, room);
     emitWebinarAttendeeCountChanged(io, state, room);
@@ -205,20 +197,29 @@ export const notifyRoomConfig =
 const settingsOf = (config: WebinarRoomConfig | undefined): string =>
   config ? JSON.stringify({ ...config, forcedHostEmails: [...config.forcedHostEmails].sort() }) : "";
 
+export const changeWebinarRoom = (
+  state: SfuState,
+  channelId: string,
+  change: () => void,
+  notify: WebinarConfigNotify,
+): void => {
+  const before = settingsOf(state.webinarConfigs.get(channelId));
+  change();
+  const changed = settingsOf(state.webinarConfigs.get(channelId)) !== before;
+  if (changed) notifyAuthorityPolicy(state, channelId);
+  const deferred = takeDeferredWebinarRoomNotice(state, channelId);
+  if (changed || deferred) notify(channelId);
+};
+
 const channelOf = (webinar: Pick<ScheduledWebinar, "clientId" | "roomId">): string =>
   getRoomChannelId(webinar.clientId, webinar.roomId);
 
-const settleWebinarRoom = (
-  state: SfuState,
-  channelId: string,
-  update: { id: string; rev: number; value: ScheduledWebinar | null },
-  notify: WebinarConfigNotify,
-): void => {
+type SavedWebinar = { id: string; rev: number; value: ScheduledWebinar | null };
+
+const applySavedWebinar = (state: SfuState, channelId: string, { id, rev, value }: SavedWebinar): void => {
   const current = state.webinarConfigs.get(channelId);
-  const { id, rev, value } = update;
   if (value ? channelOf(value) !== channelId : current?.scheduledWebinarId !== id) return;
   if (current && rev < (appliedSchedule.get(current)?.rev ?? -1)) return;
-  const before = settingsOf(current);
   const config = current ?? getOrCreateWebinarRoomConfig(state.webinarConfigs, channelId);
   if (value) {
     applyScheduledWebinarToConfig(state, channelId, config, value, rev);
@@ -226,11 +227,14 @@ const settleWebinarRoom = (
     releaseRemovedSchedule(state, channelId, config);
     appliedSchedule.set(config, { rev, controls: null });
   }
-  const changed = settingsOf(config) !== before;
-  if (changed) notifyAuthorityPolicy(state, channelId);
-  const deferred = takeDeferredWebinarRoomNotice(state, channelId);
-  if (changed || deferred) notify(channelId);
 };
+
+const settleWebinarRoom = (
+  state: SfuState,
+  channelId: string,
+  saved: SavedWebinar,
+  notify: WebinarConfigNotify,
+): void => changeWebinarRoom(state, channelId, () => applySavedWebinar(state, channelId, saved), notify);
 
 export const invalidateWebinarPublicationReads = (state: SfuState): void => {
   state.webinarPublicationEpoch += 1;
@@ -248,6 +252,9 @@ const readForPublication = async <T, R>(
     if (publicationEpoch === state.webinarPublicationEpoch) return publish(result);
   }
 };
+
+export const isWebinarRunningHere = (state: SfuState, webinar: ScheduledWebinar): boolean =>
+  state.webinarConfigs.get(channelOf(webinar))?.scheduledWebinarId === webinar.id;
 
 export const attendeeRoomIdOf = (
   state: Pick<SfuState, "webinarLinks">,
@@ -293,35 +300,28 @@ export const refreshWebinarRoomConfig = (
   notify: WebinarConfigNotify,
 ): Promise<void> => reconcileWebinarRooms(state, new Map([[webinar.id, channelOf(webinar)]]), notify);
 
-const saveLiveChange = async (
+export const saveLiveWebinarChange = async (
   state: SfuState,
   webinarId: string,
-  change: Command<ScheduledWebinar>,
+  settings: LiveWebinarSettings,
+  alongside: () => void,
   notify: WebinarConfigNotify,
 ): Promise<CommitResult<ScheduledWebinar>> => {
-  const saved = await state.controlPlane.commit(change);
-  if (saved.ok) {
-    const { rev, value } = saved;
-    settleWebinarRoom(state, channelOf(value), { id: webinarId, rev, value }, notify);
-  }
+  const saved = await state.controlPlane.commit(saveLiveWebinarSettings(webinarId, settings));
+  if (!saved.ok) return saved;
+  const { rev, value } = saved;
+  const channelId = channelOf(value);
+  changeWebinarRoom(state, channelId, () => {
+    applySavedWebinar(state, channelId, { id: webinarId, rev, value });
+    const config = state.webinarConfigs.get(channelId);
+    const controls = config && appliedSchedule.get(config)?.controls;
+    if (config && settings.isOn !== undefined) {
+      settleWebinarMode(config, Boolean(controls && isOnInSchedule(controls)));
+    }
+    alongside();
+  }, notify);
   return saved;
 };
-
-export const saveLiveWebinarCode = (
-  state: SfuState,
-  webinarId: string,
-  inviteCodeHash: string | null,
-  notify: WebinarConfigNotify,
-): Promise<CommitResult<ScheduledWebinar>> =>
-  saveLiveChange(state, webinarId, setWebinarInviteCode(webinarId, inviteCodeHash), notify);
-
-export const saveLiveWebinarMode = (
-  state: SfuState,
-  webinarId: string,
-  isOn: boolean,
-  notify: WebinarConfigNotify,
-): Promise<CommitResult<ScheduledWebinar>> =>
-  saveLiveChange(state, webinarId, setWebinarTurnedOff(webinarId, !isOn), notify);
 
 export const publishDeletedWebinar = (
   state: SfuState,

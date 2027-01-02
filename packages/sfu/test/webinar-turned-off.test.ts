@@ -1,12 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { updateWebinar } from "../server/controlPlane/webinarCommands.js";
+import { config } from "../config/config.js";
+import type { ControlPlaneStore } from "../server/controlPlane/store.js";
+import { deleteWebinar, updateWebinar, webinarById } from "../server/controlPlane/webinarCommands.js";
 import { advanceScheduledWebinars, notifyRoomConfig } from "../server/scheduledWebinarScheduler.js";
-import { closeRecordedCalls, durable, sit, startSfu, type Seat, type Sfu } from "./support/recordedCall.js";
+import { closeRecordedCalls, durable, sit, startSfu, type Durable, type Seat, type Sfu } from "./support/recordedCall.js";
 import {
   account,
+  CODE,
   drain,
+  holdable,
   hostOf,
   loseConnection,
+  NEEDS_CODE,
   ROOM,
   scheduled,
   speak,
@@ -24,6 +29,9 @@ afterEach(closeRecordedCalls);
 
 const NOT_LIVE = { error: "Webinar is not live." };
 const ENDED = "This meeting has been ended by the host.";
+const TOLD_ENDED = { ...NOT_LIVE, roomEnded: { message: ENDED } };
+const UNSAVED = { error: "Couldn't save, try again." };
+const operator = { email: null, isAdmin: true };
 const turn = (host: Seat, enabled: boolean) => host.ask("webinar:updateConfig", { enabled });
 const seated = (sfu: Sfu, roomId = ROOM) =>
   [...sfu.state.rooms.get(`conclave:${roomId}`)!.clients.values()].map(({ isWebinarAttendee }) =>
@@ -47,7 +55,7 @@ describe("turning webinar mode off", () => {
 
     expect(seated(sfu)).toEqual(["stage", "stage"]);
     await isPutOut(ben);
-    expect((await watch(sfu, slug, "Kim")).answer).toMatchObject({ ...NOT_LIVE, roomEnded: { message: ENDED } });
+    expect((await watch(sfu, slug, "Kim")).answer).toMatchObject(TOLD_ENDED);
     expect((await watch(sfu, slug, "Eve")).answer).toEqual(NOT_LIVE);
     expect(await lee.seat.ask("sendChat", { content: "Still here" })).toMatchObject({ success: true });
   });
@@ -90,19 +98,209 @@ describe("turning webinar mode off", () => {
 
     expect(await (await sit(sfu, who, { roomId, sessionId })).join()).toMatchObject({ status: "joined" });
   });
+});
 
-  it("is what cancelling the schedule does to the people watching", async () => {
+const withSchedule = (stores: Durable, commit: ControlPlaneStore["commit"]): Durable => ({
+  ...stores,
+  schedule: { ...stores.schedule, commit },
+});
+
+describe("two hosts who change the webinar at once", () => {
+  it("leave it off when Off was pressed last, also when the earlier change is saved after it", async () => {
+    const stores = durable();
+    const { through, hold } = holdable();
+    const sfu = await startSfu({
+      ...stores,
+      recovery: { ...stores.recovery, write: (...record) => through(() => stores.recovery.write(...record)) },
+    });
+    const ada = await hostOf(sfu, ROOM);
+    const { seat: max, userId } = await speak(sfu, ada, account("Max"));
+    await ada.ask("promoteHost", { userId });
+    await turn(ada, true);
+    const { slug } = await ada.ask("webinar:generateLink");
+    const ben = await watch(sfu, slug, "Ben");
+    const save = hold();
+    const changes = [ada.ask("webinar:updateConfig", { enabled: true, inviteCode: CODE })];
+    await save.waiting;
+
+    changes.push(turn(max, false));
+    await isPutOut(ben);
+    save.open();
+    await Promise.all(changes);
+
+    expect(await ada.ask("webinar:getConfig")).toMatchObject({ enabled: false, requiresInviteCode: true });
+    expect((await watch(sfu, slug, "Eve", CODE)).answer).toEqual(NOT_LIVE);
+  });
+
+  it("leave it on when On was pressed last, here and on the next SFU", async () => {
+    const stores = durable();
+    const { through, hold } = holdable();
+    const sfu = await startSfu(withSchedule(stores, (command) => through(() => stores.schedule.commit(command))));
+    const { id, roomId, linkSlug } = await scheduled(stores, { coHosts: [{ email: "max@example.test" }] });
+    const ada = await hostOf(sfu, roomId);
+    const { who, sessionId } = account("Max");
+    const max = await sit(sfu, who, { roomId, sessionId });
+    await max.join();
+    const ben = await watch(sfu, linkSlug, "Ben");
+    const save = hold(1);
+    const changes = [turn(ada, false)];
+    await save.waiting;
+    await isPutOut(ben);
+
+    changes.push(turn(max, true));
+    await max.ask("webinar:getConfig");
+    expect((await watch(sfu, linkSlug, "Ben")).answer).toMatchObject(TOLD_ENDED);
+    save.open();
+    await Promise.all(changes);
+
+    expect((await watch(sfu, linkSlug, "Ben")).answer).toMatchObject(WATCHING);
+    expect(await stores.schedule.read(webinarById(id))).not.toHaveProperty("isTurnedOff");
+  });
+});
+
+describe("turning a scheduled webinar on together with a code", () => {
+  const turnedOff = async (commit: (save: () => ReturnType<ControlPlaneStore["commit"]>) => Promise<unknown>) => {
+    const stores = durable();
+    let isReady = false;
+    const sfu = await startSfu(withSchedule(stores, ((command) => {
+      const save = () => stores.schedule.commit(command);
+      return isReady ? commit(save) : save();
+    }) as ControlPlaneStore["commit"]));
+    const webinar = await scheduled(stores);
+    const host = await hostOf(sfu, webinar.roomId);
+    await turn(host, false);
+    isReady = true;
+    return { sfu, host, ...webinar };
+  };
+
+  it("lets nobody in before both are saved", async () => {
+    const meanwhile: unknown[] = [];
+    const { sfu, host, linkSlug } = await turnedOff(async (save) => {
+      meanwhile.push((await watch(sfu, linkSlug, `Eve-${meanwhile.length}`)).answer);
+      return save();
+    });
+
+    await host.ask("webinar:updateConfig", { enabled: true, inviteCode: CODE });
+
+    expect(meanwhile).toEqual(meanwhile.map(() => NOT_LIVE));
+    expect((await watch(sfu, linkSlug, "Ben")).answer).toEqual(NEEDS_CODE);
+    expect((await watch(sfu, linkSlug, "Ben", CODE)).answer).toMatchObject(WATCHING);
+  });
+
+  it.each([1, 2])("does all of it or nothing when save number %i fails", async (failing) => {
+    let saves = 0;
+    const { sfu, host, linkSlug } = await turnedOff((save) =>
+      (saves += 1) === failing ? Promise.reject(new Error("the store is down")) : save());
+
+    const { error } = await host.tell("webinar:updateConfig", { enabled: true, inviteCode: CODE });
+
+    expect(await host.ask("webinar:getConfig")).toMatchObject({ enabled: !error, requiresInviteCode: !error });
+    expect((await watch(sfu, linkSlug, "Eve")).answer).toEqual(error ? NOT_LIVE : NEEDS_CODE);
+  });
+});
+
+describe("a viewer who was put out, once the webinar is on again", () => {
+  it("is not told that the next one ended when they had left it themselves", async () => {
+    const { sfu, host, slug } = await webinar({ publicAccess: true });
+    await watch(sfu, slug, "Ben");
+    await turn(host, false);
+    await turn(host, true);
+    const again = await watch(sfu, slug, "Ben");
+    expect(again.answer).toMatchObject(WATCHING);
+    again.seat.leave();
+    await vi.waitFor(() => expect(seated(sfu)).toEqual(["stage"]));
+
+    await turn(host, false);
+
+    expect((await watch(sfu, slug, "Ben")).answer).toEqual(NOT_LIVE);
+  });
+
+  it("gets back in after an Off that could not be saved", async () => {
+    const stores = durable();
+    let isDown = false;
+    const sfu = await startSfu(withSchedule(stores, (command) =>
+      isDown ? Promise.reject(new Error("the store is down")) : stores.schedule.commit(command)));
+    const { roomId, linkSlug } = await scheduled(stores);
+    const host = await hostOf(sfu, roomId);
+    const ben = await watch(sfu, linkSlug, "Ben");
+    isDown = true;
+    expect(await host.tell("webinar:updateConfig", { enabled: false })).toEqual(UNSAVED);
+    await isPutOut(ben);
+    isDown = false;
+    await host.ask("webinar:updateConfig", { inviteCode: CODE });
+    expect((await watch(sfu, linkSlug, "Ben")).answer).toMatchObject(TOLD_ENDED);
+
+    await turn(host, true);
+
+    expect((await watch(sfu, linkSlug, "Ben", CODE)).answer).toMatchObject(WATCHING);
+  });
+});
+
+describe("a scheduled webinar that is over", () => {
+  const running = async () => {
     const stores = durable();
     const sfu = await startSfu(stores);
-    const { id, roomId, linkSlug } = await scheduled(stores);
-    await hostOf(sfu, roomId);
-    const ben = await watch(sfu, linkSlug, "Ben");
-    await stores.schedule.commit(updateWebinar(id, { status: "cancelled" }, { email: null, isAdmin: true }));
+    const webinar = await scheduled(stores);
+    const host = await hostOf(sfu, webinar.roomId);
+    const [ben, kim] = [await watch(sfu, webinar.linkSlug, "Ben"), await watch(sfu, webinar.linkSlug, "Kim")];
+    await loseConnection(sfu, kim.seat, webinar.roomId);
+    const operate = async (method: string, path = "") => {
+      const answer = await fetch(`${sfu.url}/scheduled-webinars/${webinar.id}${path}`, {
+        method,
+        headers: { "x-sfu-secret": config.sfuSecret, "x-sfu-client": "conclave", "x-user-email": "ada.quill@example.test" },
+      });
+      expect(answer.status).toBe(200);
+    };
+    const tick = () => advanceScheduledWebinars(sfu.state, Date.now(), notifyRoomConfig(sfu.state, () => sfu.io));
+    return { stores, sfu, host, ben, operate, tick, ...webinar };
+  };
 
-    await advanceScheduledWebinars(sfu.state, Date.now(), notifyRoomConfig(sfu.state, () => sfu.io));
+  it.each([
+    ["the host ends it", ({ operate }) => operate("POST", "/end")],
+    ["the host cancels it", ({ operate }) => operate("POST", "/cancel")],
+    ["the host deletes it", ({ operate }) => operate("DELETE")],
+    ["it is cancelled on another SFU", async ({ stores, id, tick }) => {
+      await stores.schedule.commit(updateWebinar(id, { status: "cancelled" }, operator));
+      await tick();
+    }],
+    ["it ran far past its end", async ({ scheduledEndAt, tick }) => {
+      await tick();
+      vi.useFakeTimers({ toFake: ["Date"], now: scheduledEndAt + 31 * 60_000 });
+      await tick().finally(() => vi.useRealTimers());
+    }],
+  ] satisfies Array<[string, (call: Awaited<ReturnType<typeof running>>) => Promise<unknown>]>)(
+    "has no audience left when %s, and tells whoever was reconnecting",
+    async (_how, end) => {
+      const call = await running();
 
-    expect(seated(sfu, roomId)).toEqual(["stage"]);
+      await end(call);
+
+      expect(seated(call.sfu, call.roomId)).toEqual(["stage"]);
+      await isPutOut(call.ben);
+      expect((await watch(call.sfu, call.linkSlug, "Kim")).answer).toMatchObject(TOLD_ENDED);
+      expect((await watch(call.sfu, call.linkSlug, "Eve")).answer).toEqual(NOT_LIVE);
+    },
+  );
+
+  it.each([
+    ["ended", (id: string) => updateWebinar(id, { status: "ended" }, operator)],
+    ["deleted", (id: string) => deleteWebinar(id, operator)],
+  ])("tells a reconnecting viewer so at once when it was %s on another SFU", async (_how, change) => {
+    const { stores, sfu, ben, id, linkSlug } = await running();
+    await stores.schedule.commit<unknown>(change(id));
+
+    expect((await watch(sfu, linkSlug, "Kim")).answer).toMatchObject(TOLD_ENDED);
     await isPutOut(ben);
+  });
+
+  it("cannot be turned on again", async () => {
+    const { host, operate } = await running();
+    await operate("POST", "/end");
+
+    expect(await host.tell("webinar:updateConfig", { enabled: true })).toEqual({
+      error: "This webinar has already concluded.",
+    });
+    expect(await host.ask("webinar:getConfig")).toMatchObject({ enabled: false });
   });
 });
 

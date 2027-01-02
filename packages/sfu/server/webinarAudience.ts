@@ -2,38 +2,28 @@ import type { Server as SocketIOServer } from "socket.io";
 import type { Room } from "../config/classes/Room.js";
 import type { RoomEndedNotification } from "../types.js";
 import { ensureHost, forceRemoveClientNow } from "./admin/controlPlane.js";
+import { canonicalizeClientId } from "./clientIds.js";
 import { DEFAULT_END_ROOM_MESSAGE } from "./endRoom.js";
 import type { SfuState } from "./state.js";
 
-const putOut = new WeakMap<Room, Map<string, RoomEndedNotification>>();
+export const viewerKeyOf = (clientId: string, link: string, seatId: string): string =>
+  JSON.stringify([canonicalizeClientId(clientId), link.toLowerCase(), seatId]);
 
-const isWebinarOn = (state: SfuState, room: Room): boolean =>
-  state.webinarConfigs.get(room.channelId)?.enabled === true;
-
-export const webinarEndedFor = (
-  state: SfuState,
-  room: Room | undefined,
-  userId: string,
-): RoomEndedNotification | null =>
-  room && !isWebinarOn(state, room) ? putOut.get(room)?.get(userId) ?? null : null;
-
-export const putOutAudienceOfStoppedWebinar = (
+export const settleWebinarAudience = (
   io: SocketIOServer,
   state: SfuState,
   room: Room,
-  endedBy = "server",
+  changedBy: string,
 ): void => {
-  if (isWebinarOn(state, room)) {
-    putOut.delete(room);
+  if (state.webinarConfigs.get(room.channelId)?.enabled) {
+    state.putOutViewers.forgetRoom(room.channelId);
     return;
   }
   const audience = [...room.clients.values()].filter((client) => client.isWebinarAttendee);
   if (audience.length === 0) return;
-  const notice: RoomEndedNotification = { roomId: room.id, message: DEFAULT_END_ROOM_MESSAGE, endedBy };
-  const told = putOut.get(room) ?? new Map<string, RoomEndedNotification>();
-  putOut.set(room, told);
+  const notice: RoomEndedNotification = { roomId: room.id, message: DEFAULT_END_ROOM_MESSAGE, endedBy: changedBy };
+  state.putOutViewers.remember(room.channelId, notice, audience.flatMap(({ viewerKey }) => viewerKey ?? []));
   for (const { id: userId, socket } of audience) {
-    told.set(userId, notice);
     socket.emit("roomEnded", notice);
     forceRemoveClientNow({ io, state, room, userId, handOff: false });
     socket.disconnect(true);

@@ -76,7 +76,7 @@ describe("a scheduled webinar's room on the SFU that hosts it", () => {
     expect(roomConfig(hosting, webinar)?.inviteCodeHash).toBeNull();
   });
 
-  it("is locked when another SFU ends the webinar, and closed when another SFU cancels or deletes it", async () => {
+  it("is closed when another SFU ends, cancels or deletes the webinar", async () => {
     const data = createMemoryData();
     const [hosting, other] = [sfuOn(data, "hosting"), sfuOn(data, "other")];
     const ended = await created(other, { linkSlug: "ends-elsewhere" });
@@ -90,7 +90,7 @@ describe("a scheduled webinar's room on the SFU that hosts it", () => {
     await other.controlPlane.commit(deleteWebinar(deleted.id, admin));
     await advanceScheduledWebinars(hosting, Date.now(), () => {});
 
-    expect(roomConfig(hosting, ended)).toMatchObject({ enabled: true, locked: true });
+    expect(roomConfig(hosting, ended)).toMatchObject({ enabled: false, locked: true });
     expect(roomConfig(hosting, cancelled)).toMatchObject({ enabled: false, locked: true });
     expect(roomConfig(hosting, deleted)).toMatchObject({ enabled: false, scheduledWebinarId: null, linkSlug: null });
   });

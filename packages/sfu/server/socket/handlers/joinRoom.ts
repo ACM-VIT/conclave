@@ -78,7 +78,7 @@ import {
 import {
   attendeeRoomIdOf,
   deferWebinarRoomNotice,
-  hasConcludedSchedule,
+  isWebinarRunningHere,
   notifyRoomConfig,
   readWebinarScheduleForJoin,
   refreshWebinarRoomConfig,
@@ -110,7 +110,7 @@ import { emitToHost } from "../../admin/hostOnlyEvents.js";
 import { getSocketAuthUser } from "../auth.js";
 import type { ConnectionContext } from "../context.js";
 import { attachLegacyQaFeed } from "../../apps/authority/legacyWebinarQa.js";
-import { webinarEndedFor } from "../../webinarAudience.js";
+import { viewerKeyOf } from "../../webinarAudience.js";
 import { respond } from "./ack.js";
 import { emitChatHistorySnapshot } from "./chatHistory.js";
 import { emitGameSnapshot } from "./gameHandlers.js";
@@ -363,14 +363,22 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
           return;
         }
 
+        const viewerKey = viewerKeyOf(clientId, requestedRoomId, seatIdOf(userKey, identity.sessionId));
+        let changedWebinarConfig: string | undefined;
+        const deferWebinarNotice = (channelId: string) => {
+          changedWebinarConfig = channelId;
+          deferWebinarRoomNotice(state, channelId);
+        };
+        const announceChangedWebinar = () => {
+          if (changedWebinarConfig && takeDeferredWebinarRoomNotice(state, changedWebinarConfig)) {
+            notifyRoomConfig(state, () => io)(changedWebinarConfig);
+          }
+        };
+
         const refuseWebinarNotLive = async (scheduled?: ScheduledWebinar): Promise<void> => {
           const error = "Webinar is not live.";
-          const watchedRoomId = attendeeRoomIdOf(state, scheduled ?? null, requestedRoomId, clientId);
-          const stopped = watchedRoomId && webinarEndedFor(
-            state,
-            state.rooms.get(getRoomChannelId(clientId, watchedRoomId)),
-            seatIdOf(userKeyShownIn({ clientId, roomId: watchedRoomId }, userKey), identity.sessionId),
-          );
+          announceChangedWebinar();
+          const stopped = state.putOutViewers.noticeFor(viewerKey);
           if (stopped) {
             respond(callback, { error, roomEnded: stopped });
             return;
@@ -392,11 +400,6 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
         endJoinTurn = await takeJoinTurn(state, seatIdOf(userKey, identity.sessionId));
         if (overtaken()) return;
         let roomId = requestedRoomId;
-        let changedWebinarConfig: string | undefined;
-        const deferWebinarNotice = (channelId: string) => {
-          changedWebinarConfig = channelId;
-          deferWebinarRoomNotice(state, channelId);
-        };
         let scheduledWebinarForAttendee: ReturnType<
           typeof resolveScheduledWebinarAttendeeEntry
         >["webinar"] = null;
@@ -407,7 +410,8 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
               const result = resolveScheduledWebinarAttendeeEntry(schedule?.value ?? null, clientId);
               return {
                 result,
-                publish: isLatestJoin() && socket.connected && result.kind === "open",
+                publish: isLatestJoin() && socket.connected &&
+                  (result.kind === "open" || (schedule !== null && isWebinarRunningHere(state, schedule.value))),
               };
             },
           );
@@ -1058,7 +1062,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
             }
           }
 
-          if (webinarConfig.locked && (!isAlreadyLetIn || hasConcludedSchedule(webinarConfig))) {
+          if (webinarConfig.locked && !isAlreadyLetIn) {
             respond(callback, { error: "Webinar is locked." });
             return;
           }
@@ -1316,9 +1320,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
         }
 
         if (!existingWebinarConfig) state.webinarConfigs.set(roomChannelId, webinarConfig);
-        if (changedWebinarConfig && takeDeferredWebinarRoomNotice(state, changedWebinarConfig)) {
-          notifyRoomConfig(state, () => io)(changedWebinarConfig);
-        }
+        announceChangedWebinar();
         context.currentUserKey = userKey;
         guestClaim.clearUnheldBinding?.();
         for (const key of formerWaits.keys()) room.removePendingClient(key);
@@ -1454,6 +1456,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
             stayId: existingClient?.stayId,
             socket,
             mode: "webinar_attendee",
+            viewerKey,
             mediaCapabilities: data?.mediaCapabilities,
           });
         } else {

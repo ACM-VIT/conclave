@@ -268,6 +268,8 @@ export const buildScheduledWebinar = (
   return { webinar, inviteCodeHash };
 };
 
+export const WEBINAR_CONCLUDED = "This webinar has already concluded.";
+
 export const isConcludedWebinar = (webinar: ScheduledWebinar): boolean =>
   webinar.status === "ended" || webinar.status === "cancelled";
 
@@ -277,7 +279,7 @@ export const applyScheduledWebinarUpdate = (
   context: WebinarSlugContext & { now: number },
 ): { webinar: ScheduledWebinar; inviteCodeHashChange: { value: string | null } | null } => {
   if (isConcludedWebinar(existing)) {
-    throw new InvalidInput("This webinar has already concluded.");
+    throw new InvalidInput(WEBINAR_CONCLUDED);
   }
   const next: ScheduledWebinar = { ...existing, coHosts: [...existing.coHosts] };
   let inviteCodeHashChange: { value: string | null } | null = null;

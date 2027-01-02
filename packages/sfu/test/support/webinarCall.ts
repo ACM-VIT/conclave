@@ -1,5 +1,6 @@
 import { expect, vi } from "vitest";
 import { createWebinar } from "../../server/controlPlane/webinarCommands.js";
+import type { CreateScheduledWebinarRequest } from "../../types.js";
 import { forceDrainRooms } from "../../server/serverShutdown.js";
 import { letIn, person, sit, startSfu, type Durable, type Person, type Seat, type Sfu } from "./recordedCall.js";
 
@@ -63,7 +64,10 @@ export const loseConnection = async (sfu: Sfu, seat: Seat, roomId = ROOM) => {
   await vi.waitFor(() => expect(room.pendingDisconnects.size).toBe(pending + 1));
 };
 
-export const scheduled = async (stores: Durable, request: { inviteCode?: string; linkSlug?: string } = {}) => {
+export const scheduled = async (
+  stores: Durable,
+  request: Pick<CreateScheduledWebinarRequest, "coHosts" | "inviteCode" | "linkSlug"> = {},
+) => {
   const made = await stores.schedule.commit(
     createWebinar(
       { title: "Launch", scheduledStartAt: Date.now() - 60_000, linkSlug: "launch", ...request },
@@ -81,3 +85,28 @@ export const hostOf = async (sfu: Sfu, roomId: string) => {
 };
 
 export const drain = (sfu: Sfu) => forceDrainRooms(sfu.state, sfu.io, { message: "Moving", noticeMs: 0 });
+
+export const holdable = () => {
+  let gate: { opened: Promise<unknown>; reached: () => void; writes: number } | null = null;
+  return {
+    through: async <T>(write: () => Promise<T>): Promise<T> => {
+      const held = gate;
+      if (held && (held.writes -= 1) === 0) gate = null;
+      held?.reached();
+      await held?.opened;
+      return write();
+    },
+    hold: (writes = Infinity) => {
+      let open!: () => void;
+      let fail!: (reason: Error) => void;
+      let reached!: () => void;
+      const waiting = new Promise<void>((resolve) => (reached = resolve));
+      const opened = new Promise<void>((resolve, reject) => {
+        open = () => ((gate = null), resolve());
+        fail = (reason) => ((gate = null), reject(reason));
+      });
+      gate = { opened, reached, writes };
+      return { waiting, open, fail };
+    },
+  };
+};
