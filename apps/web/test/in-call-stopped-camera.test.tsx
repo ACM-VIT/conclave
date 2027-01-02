@@ -11,6 +11,7 @@ import {
   type FakeTrack,
   type InCallRig,
 } from "./in-call-rig";
+import { captureGeneration, holdClone } from "../src/app/lib/media-captures";
 import { applyCameraQualityPreset, DEFAULT_MEDIA_QUALITY_SETTINGS } from "../src/app/lib/media-quality-settings";
 
 let world: World;
@@ -76,6 +77,19 @@ describe("a camera that stops giving pictures in a call", () => {
       expect(call().state.mediaError).toBeNull();
     },
   );
+
+  it("leaves no copy of itself open before the next open, which would get the same dead capture", async () => {
+    const copy = holdClone(camera() as unknown as MediaStreamTrack, captureGeneration());
+    const copyAtOpen: string[] = [];
+    const open = getUserMedia.getMockImplementation()!;
+    getUserMedia.mockImplementation((constraints) => {
+      copyAtOpen.push(copy.readyState);
+      return open(constraints);
+    });
+    world.deadCameras.add("default");
+    await pass(5_500);
+    expect(copyAtOpen).toEqual(["ended"]);
+  });
 
   it("is sent again without a click when its pictures are back", async () => {
     world.deadCameras.add("default");

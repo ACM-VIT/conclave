@@ -42,6 +42,7 @@ import {
   holdClone,
   canShareScreen,
   isCaptureReleased,
+  stopClonesOf,
   wasReturnedSince,
 } from "../lib/media-captures";
 import { createCameraSession, type CameraCaptureHolder, type CameraSession } from "../lib/camera-session";
@@ -1877,6 +1878,7 @@ export function useMeetMedia({
       const producer = videoProducerRef.current;
       if (producer) closeLocalVideoProducerForReplacement(producer);
       commitCamera(null);
+      if (stopped) stopClonesOf(stopped);
       stopLocalTrack(stopped);
     },
     open: async () => {
