@@ -3269,7 +3269,7 @@ final class MeetingViewModel {
             return false
         }
         guard lostMediaJoinAttemptId != joinAttemptId else {
-            throw MeetingActionResponseError(message: "SFU did not answer the media set-up")
+            throw SfuConnectionError.timedOut
         }
         return true
     }

@@ -422,6 +422,25 @@ struct CallRecoveryTests {
         await rig.finish()
     }
 
+    @Test func aLineThatFailsEachTimeTheMicrophoneStartsIsNotTakenForARefusal() async {
+        let rig = Rig()
+        #expect(await rig.join(micOn: true))
+        rig.call.calls.hold("startProducingAudio")
+        #expect(await rig.lose(.open))
+        for _ in 0...CallRecovery.refusalLimit {
+            #expect(await settle { rig.call.calls.isHolding("startProducingAudio") })
+            rig.call.calls.fail("startProducingAudio", with: LineFailure("Timed out waiting for produce acknowledgement"))
+            #expect(await settle { rig.viewModel.recovery.phase == .waiting })
+            rig.call.calls.hold("startProducingAudio")
+            rig.viewModel.retryRecoveryNow()
+        }
+        #expect(await settle { rig.call.calls.isHolding("startProducingAudio") })
+        rig.call.calls.release("startProducingAudio")
+        #expect(await rig.reaches(.joined))
+        #expect(rig.isSending(mic: true, camera: false))
+        await rig.finish()
+    }
+
     @Test func aFirstJoinThatLosesTheLineWhileTheCameraStartsKeepsTheCameraOn() async {
         let rig = Rig()
         rig.viewModel.state.isCameraOff = false
