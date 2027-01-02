@@ -1487,6 +1487,7 @@ struct ImageAttachmentsStateChangedNotification: Codable {
 struct ParticipantMediaPermissionsChangedNotification: Codable {
     let unmuteAllowed: Bool
     let videoAllowed: Bool
+    let screenShareAllowed: Bool?
     let roomId: String?
 }
 

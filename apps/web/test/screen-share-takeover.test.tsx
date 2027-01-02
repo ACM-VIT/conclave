@@ -222,12 +222,18 @@ describe("the share button while somebody presents", () => {
   let root: Root;
   const toggleScreenShare = vi.fn(async () => {});
 
-  type Mode = { isWatching?: boolean; isAudioOnly?: boolean };
+  type Mode = { isWatching?: boolean; isDisabledByHost?: boolean; isAudioOnly?: boolean };
 
-  function Call({ presenterId, isWatching = false, isAudioOnly = false }: Mode & { presenterId: string | null }) {
+  function Call({
+    presenterId,
+    isWatching = false,
+    isDisabledByHost = false,
+    isAudioOnly = false,
+  }: Mode & { presenterId: string | null }) {
+    const block = findScreenShareBlock({ isScreenSharing: false, isWatching, isDisabledByHost, isAudioOnly });
     const { isAsking, shareScreen, answer } = usePresentInstead({
       presenterId,
-      isBlocked: findScreenShareBlock({ isScreenSharing: false, isWatching, isAudioOnly }) !== null,
+      isBlocked: block !== null,
       toggleScreenShare,
     });
     return (
@@ -282,7 +288,13 @@ describe("the share button while somebody presents", () => {
     expect(dialog()).toBeNull();
   });
 
-  it.each([{ isAudioOnly: true }, { isWatching: true }])("asks nobody who cannot share: %o", async (mode) => {
+  it("names the host as the reason before audio-only mode", () => {
+    expect(
+      findScreenShareBlock({ isScreenSharing: false, isWatching: false, isDisabledByHost: true, isAudioOnly: true }),
+    ).toBe("host");
+  });
+
+  it.each([{ isAudioOnly: true }, { isWatching: true }, { isDisabledByHost: true }])("asks nobody who cannot share: %o", async (mode) => {
     await show("priya", mode);
     await press("Share screen");
     expect(dialog()).toBeNull();

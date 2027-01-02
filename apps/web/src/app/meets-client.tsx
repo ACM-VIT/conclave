@@ -665,6 +665,8 @@ export default function MeetsClient({
     setIsParticipantUnmuteAllowed,
     isParticipantVideoAllowed,
     setIsParticipantVideoAllowed,
+    isParticipantScreenShareAllowed,
+    setIsParticipantScreenShareAllowed,
     isBrowserAudioMuted,
     setIsBrowserAudioMuted,
     meetVolume,
@@ -673,6 +675,8 @@ export default function MeetsClient({
     setHostUserId,
     hostUserIds,
     setHostUserIds,
+    ownerUserIds,
+    setOwnerUserIds,
     isNetworkOffline,
     setIsNetworkOffline,
     meetingConfig,
@@ -1304,6 +1308,8 @@ export default function MeetsClient({
     !isAdminFlag && !isParticipantUnmuteAllowed;
   const isParticipantCameraActivationBlocked =
     !isAdminFlag && !isParticipantVideoAllowed;
+  const isScreenShareDisabledByHost =
+    !isAdminFlag && !isParticipantScreenShareAllowed;
 
   const [isCameraHeldBack, setIsCameraHeldBack] = useState(false);
   const {
@@ -1342,6 +1348,7 @@ export default function MeetsClient({
     cameraDisabled: viewSettings.audioOnlyMode,
     microphoneUnmuteDisabled: isParticipantMicrophoneActivationBlocked,
     cameraEnableDisabled: isParticipantCameraActivationBlocked,
+    screenShareDisabledByHost: isScreenShareDisabledByHost,
     isScreenSharing,
     setIsScreenSharing,
     activeScreenShareId,
@@ -2366,6 +2373,7 @@ export default function MeetsClient({
   const screenShareBlock = findScreenShareBlock({
     isScreenSharing,
     isWatching: isWebinarAttendee,
+    isDisabledByHost: isScreenShareDisabledByHost,
     isAudioOnly: viewSettings.audioOnlyMode,
   });
   const presentInstead = usePresentInstead({
@@ -2531,6 +2539,7 @@ export default function MeetsClient({
     setWaitingRoom,
     setHostUserId,
     setHostUserIds,
+    setOwnerUserIds,
     setServerRestartNotice,
     setAdminNotice,
     setWebinarConfig,
@@ -2559,6 +2568,7 @@ export default function MeetsClient({
     setIsReactionsDisabled,
     setIsParticipantUnmuteAllowed,
     setIsParticipantVideoAllowed,
+    setIsParticipantScreenShareAllowed,
     setActiveScreenShareId,
     setActiveSpeakerId,
     setServerActiveSpeakerAvailable,
@@ -3629,6 +3639,14 @@ export default function MeetsClient({
             });
           }
         }}
+        isParticipantScreenShareAllowed={isParticipantScreenShareAllowed}
+        onToggleParticipantScreenShareAllowed={() => {
+          if (canModerateMeeting) {
+            void socket.setParticipantMediaPermissions({
+              screenShareAllowed: !isParticipantScreenShareAllowed,
+            });
+          }
+        }}
         isParticipantVideoAllowed={isParticipantVideoAllowed}
         onToggleParticipantVideoAllowed={() => {
           if (canModerateMeeting) {
@@ -3675,6 +3693,7 @@ export default function MeetsClient({
         onClosePopout={closePopout}
         hostUserId={hostUserId}
         hostUserIds={hostUserIds}
+        ownerUserIds={ownerUserIds}
         isNetworkOffline={isNetworkOffline}
         serverRestartNotice={serverRestartNotice}
         adminNotice={adminNotice}

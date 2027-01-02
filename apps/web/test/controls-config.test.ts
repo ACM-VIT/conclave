@@ -97,3 +97,11 @@ describe("shared browser controls", () => {
     });
   });
 });
+
+describe("screen share control", () => {
+  it("says that the host turned sharing off", () => {
+    const props = { ...buildProps(false), screenShareBlock: "host" as const };
+    const share = buildControlsConfig(props).center.find((control) => control.id === "screen-share");
+    expect(share).toMatchObject({ label: "Screen sharing disabled by host", disabled: true });
+  });
+});

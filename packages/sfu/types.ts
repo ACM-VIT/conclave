@@ -157,6 +157,7 @@ export interface ProduceResponse {
 
 export interface ProduceRefusal {
   error: string;
+  code?: string;
   presenter?: PresenterName;
 }
 

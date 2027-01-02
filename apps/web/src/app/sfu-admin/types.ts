@@ -64,6 +64,7 @@ export type RoomPolicies = {
   reactionsDisabled: boolean;
   participantUnmuteAllowed: boolean;
   participantVideoAllowed: boolean;
+  participantScreenShareAllowed: boolean;
   requiresMeetingInviteCode: boolean;
 };
 

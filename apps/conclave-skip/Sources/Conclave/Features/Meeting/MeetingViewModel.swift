@@ -3470,6 +3470,7 @@ final class MeetingViewModel {
             state.isImageAttachmentsEnabled = true
             state.isParticipantUnmuteAllowed = true
             state.isParticipantVideoAllowed = true
+            state.isParticipantScreenShareAllowed = true
             applyTtsDisabled(false)
             state.isReactionsDisabled = false
             state.meetingRequiresInviteCode = false
@@ -3686,6 +3687,7 @@ final class MeetingViewModel {
     private func applyParticipantMediaPermissions(_ notification: ParticipantMediaPermissionsChangedNotification) {
         state.isParticipantUnmuteAllowed = notification.unmuteAllowed
         state.isParticipantVideoAllowed = notification.videoAllowed
+        state.isParticipantScreenShareAllowed = notification.screenShareAllowed ?? true
     }
 
     private func applyHandRaisedSnapshot(_ snapshot: HandRaisedSnapshotNotification) {
@@ -8342,6 +8344,7 @@ final class MeetingViewModel {
             isScreenSharing: state.isScreenSharing,
             isHandRaised: state.isHandRaised,
             hasActiveRemoteScreenShare: state.hasActiveRemoteScreenShare,
+            isScreenShareDisabledByHost: !state.isAdmin && !state.isParticipantScreenShareAllowed,
             isScreenShareSupported: screenShareSupported(),
             unreadChatCount: state.unreadChatCount,
             isChatOpen: state.isChatOpen,
@@ -10839,6 +10842,7 @@ final class MeetingViewModel {
         state.isImageAttachmentsEnabled = true
         state.isParticipantUnmuteAllowed = true
         state.isParticipantVideoAllowed = true
+        state.isParticipantScreenShareAllowed = true
         state.participantUserKeys = [:]
         state.webinarAttendeeSnapshotUserIds = []
         state.raisedAtByUserId = [:]

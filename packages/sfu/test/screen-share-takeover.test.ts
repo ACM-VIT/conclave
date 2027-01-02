@@ -135,6 +135,17 @@ describe("taking over presenting", () => {
     ]);
   });
 
+  it("leaves the presenter alone when sharing is turned off for the one who takes over", async () => {
+    const { room, people, shares } = await startCall("Priya", "Amara");
+    const [priya, amara] = people;
+    await priya.shareScreen();
+    room.setParticipantScreenShareAllowed(false);
+
+    expect(await amara.shareScreen("priya")).toMatchObject({ code: "TURNED_OFF_BY_HOST" });
+    expect(shares()).toEqual(["priya video"]);
+    expect(priya.told()).toEqual([]);
+  });
+
   it("tells a presenter who comes back to a taken slot who presents now", async () => {
     const { room, people } = await startCall("Priya", "Amara");
     const [priya, amara] = people;

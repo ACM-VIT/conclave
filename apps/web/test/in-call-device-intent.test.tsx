@@ -324,6 +324,29 @@ describe("a call that shows before its media is ready", () => {
     expect(isOpen()).toBe(true);
   });
 
+  it("stops capturing the screen when the host turned sharing off while the way to send was being replaced", async () => {
+    const rig = await enter("sendPath");
+    await releaseAll(rig);
+    await act(async () => rig.rig().media.toggleScreenShare());
+    const screen = world.tracks.find((track) => track.source === "screen")!;
+    expect(screen.readyState).toBe("live");
+
+    world.isSharingTurnedOff = true;
+    await act(async () => {
+      rig.rig().refs.producerTransportRef.current?.close();
+      world.producers.forEach((producer) => producer.closeTransport());
+      rig.rig().refs.producerMapRef.current.set("host-share", { userId: "host#session", kind: "video", type: "screen" });
+      rig.rig().state.setActiveScreenShareId("host-share");
+    });
+    await act(async () => void rig.rig().socket.ensureProducerTransport());
+    await rig.settle();
+
+    expect(screen.readyState).toBe("ended");
+    expect(rig.rig().state.isScreenSharing).toBe(false);
+    expect(rig.rig().state.meetError?.message).toBe("Screen sharing disabled by host");
+    expect(rig.rig().state.activeScreenShareId).toBe("host-share");
+  });
+
   it("waits for the device when a muted person turns something on before it is ready", async () => {
     world.routeRtpCapabilities = undefined;
     world.holds.add("capture");

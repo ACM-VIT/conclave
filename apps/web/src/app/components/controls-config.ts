@@ -317,7 +317,9 @@ export function buildControlsConfig(p: ControlsBarProps): ControlsConfig {
   const screenShareDescriptor: ControlDescriptor | null = p.onToggleScreenShare ? {
     id: "screen-share",
     icon: Monitor,
-    label: p.screenShareBlock === "audio-only"
+    label: p.screenShareBlock === "host"
+      ? "Screen sharing disabled by host"
+      : p.screenShareBlock === "audio-only"
       ? "Screen sharing disabled in audio-only mode"
       : p.isScreenSharing
         ? "Stop sharing"

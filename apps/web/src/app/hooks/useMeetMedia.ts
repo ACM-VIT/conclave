@@ -147,6 +147,7 @@ interface UseMeetMediaOptions {
   setIsCameraOff: (value: boolean) => void;
   cameraDisabled?: boolean;
   microphoneUnmuteDisabled?: boolean;
+  screenShareDisabledByHost?: boolean;
   cameraEnableDisabled?: boolean;
   isScreenSharing: boolean;
   setIsScreenSharing: (value: boolean) => void;
@@ -533,6 +534,7 @@ export function useMeetMedia({
   setIsCameraOff,
   cameraDisabled = false,
   microphoneUnmuteDisabled = false,
+  screenShareDisabledByHost = false,
   cameraEnableDisabled = false,
   isScreenSharing,
   setIsScreenSharing,
@@ -865,8 +867,8 @@ export function useMeetMedia({
     cameraDisabled || cameraEnableDisabled,
   );
   cameraPublishingDisabledRef.current = cameraDisabled || cameraEnableDisabled;
-  const screenSharePublishingDisabledRef = useRef(cameraDisabled);
-  screenSharePublishingDisabledRef.current = cameraDisabled;
+  const screenSharePublishingDisabledRef = useRef(false);
+  screenSharePublishingDisabledRef.current = cameraDisabled || screenShareDisabledByHost;
   const isScreenSharingRef = useRef(isScreenSharing);
   useEffect(() => {
     isScreenSharingRef.current = isScreenSharing;
@@ -6255,7 +6257,16 @@ export function useMeetMedia({
       return;
     }
 
-    if (screenSharePublishingDisabledRef.current) return;
+    if (screenSharePublishingDisabledRef.current) {
+      if (screenShareDisabledByHost) {
+        setMeetError({
+          code: "UNKNOWN",
+          message: "Screen sharing disabled by host",
+          recoverable: true,
+        });
+      }
+      return;
+    }
 
     if (!canShareScreen()) {
       setMeetError({
@@ -6473,6 +6484,7 @@ export function useMeetMedia({
   }, [
     isObserverMode,
     isScreenSharing,
+    screenShareDisabledByHost,
     activeScreenShareId,
     producerTransportRef,
     screenShareCaptureControllerRef,
