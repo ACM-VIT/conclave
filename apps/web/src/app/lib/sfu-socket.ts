@@ -4,6 +4,7 @@ import { MeetFailure } from "./utils";
 
 export const DIRECT_HEAD_START_MS = 250;
 export const DIRECT_LAST_CHANCE_MS = 2_000;
+export const ASK_AGAIN_MS = 2_000;
 const ROUTE_STORAGE_KEY = "conclave:sfu-route";
 
 type SocketIo = typeof import("socket.io-client").io;
@@ -23,6 +24,11 @@ export class ConnectionCancelled extends Error {
     super("Meeting connection was cancelled");
   }
 }
+
+const hangUp = (socket: Socket): void => {
+  socket.disconnect();
+  socket.io.engine.transport.close();
+};
 
 const openRoute = (
   { io, token, early = false }: SfuSocketRequest,
@@ -49,7 +55,7 @@ const openRoute = (
     };
     const giveUp = (error: Error) =>
       settle(() => {
-        socket.disconnect();
+        hangUp(socket);
         reject(error);
       });
     const cancel = () => giveUp(new ConnectionCancelled());
@@ -129,3 +135,43 @@ export const openSfuSocket = (request: SfuSocketRequest): Promise<Socket> =>
   request.directUrl && readRoute() !== "usual"
     ? raceRoutes(request, request.directUrl)
     : openUsualRoute(request, request.signal);
+
+const linkedTo = (signal: AbortSignal): AbortController => {
+  const link = new AbortController();
+  if (signal.aborted) link.abort();
+  signal.addEventListener("abort", () => link.abort(), { once: true, signal: link.signal });
+  return link;
+};
+
+const untilItAnswersAgain = (url: string, signal: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    let question = linkedTo(signal);
+    const ask = (next: () => void) =>
+      void fetch(new URL("/health", url), {
+        mode: "no-cors",
+        cache: "no-store",
+        signal: question.signal,
+      }).then(next, ignore);
+    const askAgain = setInterval(() => {
+      question.abort();
+      question = linkedTo(signal);
+      ask(resolve);
+    }, ASK_AGAIN_MS);
+    const stop = () => clearInterval(askAgain);
+    signal.addEventListener("abort", stop, { once: true });
+    ask(stop);
+  });
+
+export const openSfuSocketAfterOutage = async (request: SfuSocketRequest): Promise<Socket> => {
+  const fromBefore = linkedTo(request.signal);
+  const dial = openSfuSocket({ ...request, signal: fromBefore.signal });
+  const answersAgain = untilItAnswersAgain(request.url, fromBefore.signal).then(() => null);
+  let socket: Socket | null = null;
+  try {
+    socket = await Promise.race([dial, answersAgain]);
+  } finally {
+    fromBefore.abort();
+    dial.then((late) => (late === socket ? undefined : late.disconnect())).catch(ignore);
+  }
+  return socket ?? openSfuSocket(request);
+};

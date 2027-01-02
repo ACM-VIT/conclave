@@ -15,6 +15,7 @@ import type { Socket } from "socket.io-client";
 import type { Device } from "mediasoup-client";
 import {
   BACKGROUND_TRANSPORT_DISCONNECT_GRACE_MS,
+  JOIN_ROUTE_PATIENCE_MS,
   MAX_RECONNECT_ATTEMPTS,
   MEETS_ICE_SERVERS,
   RECONNECT_DELAY_MS,
@@ -36,7 +37,7 @@ import {
 } from "../lib/joined-room";
 import type { AskForJoinInfo, JoinInfoAnswer } from "../lib/join-info-request";
 import type { EarlyConnections } from "../lib/early-connection";
-import { ConnectionCancelled, openSfuSocket } from "../lib/sfu-socket";
+import { ConnectionCancelled, openSfuSocket, openSfuSocketAfterOutage } from "../lib/sfu-socket";
 import {
   awaitConfirmation,
   isLoadedFor,
@@ -8454,6 +8455,11 @@ export function useMeetSocket({
             });
             lastJoinInfoSourceRef.current =
               !cachedToken && joinInfoPlan.source === "held" ? "held" : "fresh";
+            const fallback = joinInfoPlan.source === "fresh" ? joinInfoPlan.fallback : null;
+            const routeRequest = new AbortController();
+            const giveUpOnRoute = () => routeRequest.abort();
+            request.signal.addEventListener("abort", giveUpOnRoute, { once: true });
+            if (fallback) setTimeout(giveUpOnRoute, JOIN_ROUTE_PATIENCE_MS);
             const tokenPromise = cachedToken
               ? Promise.resolve(cachedToken)
               : joinInfoPlan.source === "held"
@@ -8462,11 +8468,13 @@ export function useMeetSocket({
                     user,
                     isHost: isAdmin,
                     joinMode,
-                    signal: request.signal,
+                    signal: routeRequest.signal,
                   }).catch((error: unknown) => {
                     if (
-                      !joinInfoPlan.fallback ||
-                      getReconnectFailureKind(error) !== "transient"
+                      !fallback ||
+                      request.signal.aborted ||
+                      (!routeRequest.signal.aborted &&
+                        getReconnectFailureKind(error) !== "transient")
                     ) {
                       throw error;
                     }
@@ -8475,7 +8483,7 @@ export function useMeetSocket({
                       error,
                     );
                     lastJoinInfoSourceRef.current = "held";
-                    return joinInfoPlan.fallback;
+                    return fallback;
                   });
 
             const [joinInfo, { io }] = await Promise.all([
@@ -8516,7 +8524,7 @@ export function useMeetSocket({
             earlyUseRef.current = earlySocket ? "socket" : answerInHand?.cameEarly ? "answer" : null;
             const socket =
               earlySocket ??
-              (await openSfuSocket({
+              (await (options?.reconnectJoinInfo ? openSfuSocketAfterOutage : openSfuSocket)({
                 io,
                 url: sfuUrlOverride ?? sfuUrl,
                 directUrl: sfuUrlOverride ? undefined : directSfuUrl,

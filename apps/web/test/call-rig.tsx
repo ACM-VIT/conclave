@@ -346,7 +346,7 @@ type FakeSocket = {
   disconnect: () => FakeSocket;
   timeout: (ms: number) => { emit: (event: string, ...args: unknown[]) => FakeSocket };
   dispatch: (event: string, ...args: unknown[]) => void;
-  io: { on: () => void; off: () => void };
+  io: { on: () => void; off: () => void; engine: { transport: { close: () => void } } };
 };
 
 export type RigOptions = {
@@ -642,7 +642,8 @@ export class CallRig {
     };
   }
 
-  fetch = (_url: string, init?: RequestInit): Promise<unknown> => {
+  fetch = (url: string | URL, init?: RequestInit): Promise<unknown> => {
+    if (new URL(url, "http://web.rig.test").pathname === "/health") return Promise.resolve();
     const signal = init?.signal ?? null;
     const requestedAt = Date.now();
     return new Promise((resolve, reject) => {
@@ -832,7 +833,7 @@ export class CallRig {
         },
       }),
       dispatch: (event, ...args) => listeners.emit(event, ...args),
-      io: { on() {}, off() {} },
+      io: { on() {}, off() {}, engine: { transport: { close() {} } } },
     };
     this.sockets.push(socket);
     window.setTimeout(() => {

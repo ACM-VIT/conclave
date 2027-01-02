@@ -685,7 +685,7 @@ const createSocket = (world: World) => {
   const socket = {
     id: "socket-1",
     connected: false,
-    io: { on() {}, off() {}, engine: { on() {}, off() {} }, opts: {} },
+    io: { on() {}, off() {}, engine: { on() {}, off() {}, close() {}, transport: { close() {} } }, opts: {} },
     on: vi.fn((event: string, handler: (...args: never[]) => void) => {
       const set = handlers.get(event) ?? new Set();
       set.add(handler);
