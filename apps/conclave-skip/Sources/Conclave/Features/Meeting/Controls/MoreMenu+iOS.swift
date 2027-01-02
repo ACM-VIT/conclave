@@ -439,14 +439,11 @@ struct MoreRowLabel: View {
     let systemImage: String
 
     var body: some View {
-        Label {
-            Text(title)
-            if let subtitle {
-                Text(subtitle)
-            }
-        } icon: {
-            Image(systemName: systemImage)
+        Text(title)
+        if let subtitle {
+            Text(subtitle)
         }
+        Image(systemName: systemImage)
     }
 }
 
