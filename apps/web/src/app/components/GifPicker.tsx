@@ -100,6 +100,7 @@ function GifPicker({
     };
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
+        event.preventDefault();
         setIsOpen(false);
       }
     };

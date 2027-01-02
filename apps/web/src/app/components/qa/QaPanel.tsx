@@ -211,7 +211,9 @@ export function QaPanel({
       data-testid="qa-panel"
       aria-label="Q&A"
       onKeyDown={(event) => {
-        if (event.key === "Escape") onClose();
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        onClose();
       }}
       className="safe-area-pt safe-area-pb fixed bottom-0 right-0 top-0 z-40 flex w-full flex-col overflow-hidden border-l animate-panel-in sm:w-[360px]"
       style={{

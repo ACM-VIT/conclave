@@ -55,7 +55,7 @@ const dockAnnouncement = () =>
     .map((region) => region.textContent)
     .join("");
 const openFlyout = async () => {
-  const face = container.querySelector<HTMLButtonElement>("button[aria-expanded]");
+  const face = container.querySelector<HTMLButtonElement>("button[aria-controls]");
   await act(async () => face?.click());
   return [...container.querySelectorAll("[data-tray] button")].map((row) => row.textContent);
 };
@@ -69,7 +69,7 @@ describe("activities dock", () => {
 
   it("puts a transcript that needs attention on the dock button and announces it", async () => {
     await render({ hasActiveApp: true, transcriptStatus: "error" });
-    expect(container.querySelector("button[aria-expanded]")?.getAttribute("aria-label")).toBe(
+    expect(container.querySelector("button[aria-controls]")?.getAttribute("aria-label")).toBe(
       "Transcript needs attention",
     );
     expect(dockAnnouncement()).toBe("App in use. Transcript needs attention");
@@ -80,4 +80,14 @@ describe("activities dock", () => {
     expect(dockAnnouncement()).toBe("");
     expect(await openFlyout()).toEqual(["Games", "Apps", "Transcript"]);
   });
+});
+
+it.each(["Reactions", "More options"])("closes %s with Escape", async (name) => {
+  await render({ reactionOptions: [{ id: "clap", label: "Clap", kind: "emoji", value: "👏" }] });
+  const button = container.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)!;
+  await act(async () => button.click());
+  expect(button.getAttribute("aria-expanded")).toBe("true");
+
+  await act(async () => void button.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+  expect(button.getAttribute("aria-expanded")).toBe("false");
 });

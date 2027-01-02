@@ -2724,24 +2724,29 @@ export default function MeetsMainContent({
           <div
             ref={controlsDockRef}
             data-in-call-controls
+            inert={shareFullscreen.isChromeHidden}
             className={`flex flex-col items-center gap-2 ${
               shareFullscreen.isOpen
                 ? `absolute inset-x-0 bottom-0 z-30 bg-[#18181b] px-4 pt-3 pb-[calc(env(safe-area-inset-bottom,0px)+12px)] transition-opacity duration-200 motion-reduce:transition-none ${
-                    shareFullscreen.isChromeHidden ? "pointer-events-none opacity-0" : ""
+                    shareFullscreen.isChromeHidden ? "opacity-0" : ""
                   }`
                 : "safe-area-pb w-full"
             }`}
             style={shareFullscreen.isOpen ? { right: dockedPanelReserve } : undefined}
           >
             <ControlsBar {...controlsBarProps} />
-            <CommandPalette
-              controls={controlsBarProps}
-              clientId={clientId}
-              onSendChatMessage={handleSendChat}
-            />
-            <ShortcutsHelpDialog />
           </div>
         ))}
+      {isJoined && !isWebinarAttendee ? (
+        <>
+          <CommandPalette
+            controls={controlsBarProps}
+            clientId={clientId}
+            onSendChatMessage={handleSendChat}
+          />
+          <ShortcutsHelpDialog />
+        </>
+      ) : null}
 
       {/* Apps covers a running game while it is open, so the panel apps
           stay reachable. The game goes on underneath and is back when Apps

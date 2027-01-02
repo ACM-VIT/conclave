@@ -598,6 +598,7 @@ function ChatPanel({
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Escape") {
+      e.preventDefault();
       if (replyTarget && onCancelReply) {
         onCancelReply();
         return;

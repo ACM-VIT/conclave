@@ -73,7 +73,9 @@ export function PollsPanel({
       data-testid="polls-panel"
       aria-label="Polls"
       onKeyDown={(event) => {
-        if (event.key === "Escape") onClose();
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        onClose();
       }}
       className="safe-area-pt safe-area-pb fixed right-0 top-0 bottom-0 z-40 flex w-full flex-col border-l border-white/10 bg-[#18181b] animate-panel-in sm:w-[360px]"
       style={{ fontFamily: "'PolySans Trial', sans-serif" }}

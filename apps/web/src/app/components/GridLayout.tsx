@@ -3048,10 +3048,12 @@ const PresentationVideoTile = memo(function PresentationVideoTile({
     >
       {compact ? null : (
         <div
+          ref={fullscreen?.headerRef}
+          inert={fullscreen?.isChromeHidden}
           className={`flex shrink-0 items-center gap-2 pl-3.5 pr-1.5 text-[12.5px] font-medium text-[#fafafa]/85 ${
             isFullscreen
               ? `absolute inset-x-0 top-0 z-10 bg-[#131316] transition-opacity duration-200 motion-reduce:transition-none ${
-                  fullscreen?.isChromeHidden ? "pointer-events-none opacity-0" : ""
+                  fullscreen?.isChromeHidden ? "opacity-0" : ""
                 }`
               : ""
           }`}

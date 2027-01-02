@@ -292,7 +292,7 @@ it("shows only a pinned share until another layout is chosen", () => {
 it("fills the screen with the share, downloads no camera behind it and gives the way back", () => {
   const toggle = vi.fn();
   const render = stageHarness(["bob", "carol"], "auto");
-  const open = { isOpen: true, isChromeHidden: false, toggle };
+  const open = { isOpen: true, isChromeHidden: false, toggle, headerRef: { current: null } };
   const grid = render("auto", DESKTOP, true, null, { ...open, isOpen: false });
   const picture = () => grid.querySelector("[data-meet-presentation-video]")!.parentElement!;
   act(() => picture().dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
@@ -304,8 +304,13 @@ it("fills the screen with the share, downloads no camera behind it and gives the
   expect(shownPeople()).toEqual([]);
   expect(grid.getAttribute("data-meet-room-tiling-visible-ids")).toBe("");
   expect(host!.querySelector("[data-meet-detached-self-view]")).toBeNull();
-  act(() => grid.querySelector<HTMLButtonElement>('button[aria-label="Exit full screen"]')!.click());
+  const wayBack = () => grid.querySelector<HTMLButtonElement>('button[aria-label="Exit full screen"]')!;
+  act(() => wayBack().click());
   expect(toggle).toHaveBeenCalledTimes(3);
+  expect(wayBack().closest("[inert]")).toBeNull();
+
+  render("auto", DESKTOP, true, null, { ...open, isChromeHidden: true });
+  expect(wayBack().closest("[inert]")).not.toBeNull();
 });
 
 it("leaves full screen with Escape, with the browser and when the share ends", async () => {
