@@ -40,6 +40,7 @@ import type {
 } from "../lib/types";
 import type { MutedTalkNote } from "../hooks/useMutedTalkNote";
 import { HOTKEYS } from "../lib/hotkeys";
+import type { ScreenShareBlock } from "../lib/screen-share-block";
 
 export interface ControlsBarProps {
   compact?: boolean;
@@ -54,10 +55,8 @@ export interface ControlsBarProps {
   mutedTalkNote?: MutedTalkNote;
   isCameraOff: boolean;
   isCameraEnableDisabled?: boolean;
-  isScreenShareDisabledByHost?: boolean;
   isAudioOnly?: boolean;
   isScreenSharing: boolean;
-  activeScreenShareId: string | null;
   isChatOpen: boolean;
   isTranscriptOpen?: boolean;
   isAiSettingsOpen?: boolean;
@@ -70,6 +69,7 @@ export interface ControlsBarProps {
   onToggleMute: () => void;
   onToggleCamera: () => void;
   onToggleScreenShare?: () => void;
+  screenShareBlock?: ScreenShareBlock | null;
   onToggleChat: () => void;
   onToggleTranscript?: () => void;
   onToggleHandRaised: () => void;
@@ -213,10 +213,6 @@ function canManageDevPlayground(p: ControlsBarProps): boolean {
 }
 
 export function buildControlsConfig(p: ControlsBarProps): ControlsConfig {
-  const canStartScreenShare = !p.activeScreenShareId || p.isScreenSharing;
-  const screenShareDisabled =
-    !canStartScreenShare ||
-    Boolean((p.isAudioOnly || p.isScreenShareDisabledByHost) && !p.isScreenSharing);
   const appsPanelOwnsApps = Boolean(p.onToggleApps);
 
   const sideControls: ControlDescriptor[] = [];
@@ -321,18 +317,16 @@ export function buildControlsConfig(p: ControlsBarProps): ControlsConfig {
   const screenShareDescriptor: ControlDescriptor | null = p.onToggleScreenShare ? {
     id: "screen-share",
     icon: Monitor,
-    label: p.isScreenShareDisabledByHost && !p.isScreenSharing
+    label: p.screenShareBlock === "host"
       ? "Screen sharing disabled by host"
-      : p.isAudioOnly && !p.isScreenSharing
+      : p.screenShareBlock === "audio-only"
       ? "Screen sharing disabled in audio-only mode"
-      : !canStartScreenShare
-      ? "Someone else is presenting"
       : p.isScreenSharing
         ? "Stop sharing"
         : "Share screen",
     hotkey: HOTKEYS.toggleScreenShare.keys,
     variant: p.isScreenSharing ? "active" : "default",
-    disabled: screenShareDisabled,
+    disabled: Boolean(p.screenShareBlock),
     onPress: p.onToggleScreenShare,
   } : null;
 

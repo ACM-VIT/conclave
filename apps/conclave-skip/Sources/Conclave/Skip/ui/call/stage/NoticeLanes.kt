@@ -314,6 +314,7 @@ internal fun noticeToastMessage(notice: MeetingNotice): String = when (notice.ki
     NoticeKind.hostCameraOff -> conclaveString("stg_toast_host_camera")
     NoticeKind.hostLoweredHand -> conclaveString("stg_toast_host_hand")
     NoticeKind.hostStoppedShare -> conclaveString("stg_toast_host_share")
+    NoticeKind.presenterReplaced -> conclaveString("stg_toast_presenter_replaced", notice.name)
     NoticeKind.becameHost -> conclaveString("stg_toast_became_host")
     NoticeKind.lostHost -> conclaveString("stg_toast_lost_host")
     NoticeKind.routeChanged -> conclaveString("stg_toast_route", notice.name)

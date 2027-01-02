@@ -83,6 +83,7 @@ enum NoticeKind {
     static let hostCameraOff = "hostCameraOff"
     static let hostLoweredHand = "hostLoweredHand"
     static let hostStoppedShare = "hostStoppedShare"
+    static let presenterReplaced = "presenterReplaced"
     static let becameHost = "becameHost"
     static let lostHost = "lostHost"
     static let routeChanged = "routeChanged"
@@ -109,8 +110,8 @@ enum NoticeKind {
                                         veryPoorConnection, permission, invite, notificationsOff]
 
     static let eventToastKinds: [String] = [joined, left, handRaised, hostMutedYou, hostCameraOff, hostLoweredHand,
-                                            hostStoppedShare, becameHost, lostHost, routeChanged, actionFailed, rateLimited,
-                                            voteOpened, resumedMuted, qualityLowered, chatPreview]
+                                            hostStoppedShare, presenterReplaced, becameHost, lostHost, routeChanged, actionFailed,
+                                            rateLimited, voteOpened, resumedMuted, qualityLowered, chatPreview]
 
     static let localToastKinds: [String] = [blockedExplanation, endingForEveryone, endFailed, routeFailed, linkCopied,
                                             lockFailed, shareFailed]
@@ -125,6 +126,7 @@ enum StageEventKind {
     static let hostCameraOff = "hostCameraOff"
     static let hostLoweredHand = "hostLoweredHand"
     static let hostStoppedShare = "hostStoppedShare"
+    static let presenterReplaced = "presenterReplaced"
     static let becameHost = "becameHost"
     static let lostHost = "lostHost"
     static let routeChanged = "routeChanged"
@@ -542,6 +544,25 @@ enum MeetingNoticePolicy {
                                   expiresAtMillis: expiresAtMillis)
     }
 
+    static func events(forEnforcedMedia notification: AdminMediaEnforcedNotification) -> [StageEvent] {
+        var events: [StageEvent] = []
+        for producer in notification.closedProducers {
+            guard let lost = lostMediaEvent(producer, replacedBy: notification.replacedBy) else { continue }
+            if !events.contains(lost) { events.append(lost) }
+        }
+        return events
+    }
+
+    private static func lostMediaEvent(_ producer: AdminMediaProducer, replacedBy: PresenterName?) -> StageEvent? {
+        if producer.type == ProducerType.screen.rawValue {
+            guard let replacedBy else { return StageEvent.make(kind: StageEventKind.hostStoppedShare) }
+            return StageEvent.make(kind: StageEventKind.presenterReplaced, userId: replacedBy.userId, name: replacedBy.displayName)
+        }
+        if producer.kind == "audio" { return StageEvent.make(kind: StageEventKind.hostMutedYou) }
+        if producer.kind == "video" { return StageEvent.make(kind: StageEventKind.hostCameraOff) }
+        return nil
+    }
+
     static func toast(fromEvent event: StageEvent) -> MeetingNotice? {
         switch event.kind {
         case StageEventKind.userJoined:
@@ -560,6 +581,8 @@ enum MeetingNoticePolicy {
             return MeetingNotice.make(kind: NoticeKind.hostLoweredHand)
         case StageEventKind.hostStoppedShare:
             return MeetingNotice.make(kind: NoticeKind.hostStoppedShare)
+        case StageEventKind.presenterReplaced:
+            return MeetingNotice.make(kind: NoticeKind.presenterReplaced, userId: event.userId, name: event.name)
         case StageEventKind.becameHost:
             return MeetingNotice.make(kind: NoticeKind.becameHost, severity: NoticeSeverity.success)
         case StageEventKind.lostHost:

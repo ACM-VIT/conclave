@@ -10,7 +10,6 @@ import type {
 import {
   ChartBar,
   Globe,
-  Headphones,
   Loader2,
   MessageCircleQuestion,
   Mic,
@@ -22,10 +21,12 @@ import type { RoomInfo } from "@/lib/sfu-types";
 import ChatOverlay from "./ChatOverlay";
 import MeetingPanelBoundary, { meetingPanelKey } from "./MeetingPanelBoundary";
 import AttendeeEntry from "./AttendeeEntry";
+import AudioOnlyNotice from "./AudioOnlyNotice";
 import JoinScreen, { type MeetingMedia } from "./JoinScreen";
 import type { RoomAiController } from "../hooks/useRoomAi";
 import { useAndroidUpsell } from "../hooks/useAndroidUpsell";
 import { useElementSize } from "../hooks/useElementSize";
+import { useShareFullscreen } from "../hooks/useShareFullscreen";
 import { useMeetingDrafts } from "../hooks/useMeetingDrafts";
 import type { ConfirmAiUse } from "../hooks/useAiConsent";
 import ControlsBar, { type ControlsBarProps } from "./ControlsBar";
@@ -132,7 +133,7 @@ import { hasUnseenMeetingQuestion, useMeetingQa } from "../hooks/useMeetingQa";
 import { useMeetingPolls } from "../hooks/useMeetingPolls";
 import { recapProblemText, useMeetingRecap } from "../hooks/useMeetingRecap";
 import { useReconnectHold } from "../hooks/useHeldThroughReconnect";
-import { canShareScreen } from "../lib/media-captures";
+import type { ScreenShareBlock } from "../lib/screen-share-block";
 import { panelAppNeedsServerUpdate } from "../lib/panel-app-availability";
 import {
   GAME_DOCK_DEFAULT_WIDTH,
@@ -204,6 +205,8 @@ interface MeetsMainContentProps {
   setDisplayNameInput: Dispatch<SetStateAction<string>>;
   presentationStream: MediaStream | null;
   presenterName: string;
+  hiddenPresenterName: string | null;
+  onShowHiddenScreenShare: () => void;
   presentationProducerId?: string | null;
   screenShareControlState: CapturedSurfaceControlState;
   screenShareCaptureController: CaptureControllerLike | null;
@@ -267,6 +270,7 @@ interface MeetsMainContentProps {
   toggleMute: () => void;
   toggleCamera: () => void;
   toggleScreenShare: () => void;
+  screenShareBlock: ScreenShareBlock | null;
   toggleChat: () => void;
   toggleHandRaised: () => void;
   sendReaction: (reaction: ReactionOption) => void;
@@ -487,6 +491,8 @@ export default function MeetsMainContent({
   setDisplayNameInput,
   presentationStream,
   presenterName,
+  hiddenPresenterName,
+  onShowHiddenScreenShare,
   presentationProducerId = null,
   screenShareControlState,
   screenShareCaptureController,
@@ -548,6 +554,7 @@ export default function MeetsMainContent({
   toggleMute,
   toggleCamera,
   toggleScreenShare,
+  screenShareBlock,
   toggleChat,
   toggleHandRaised,
   sendReaction,
@@ -1972,9 +1979,22 @@ export default function MeetsMainContent({
     controlsDockRef,
     isJoined && !isWebinarAttendee,
   );
+  const shareFullscreen = useShareFullscreen(
+    isJoined &&
+      !isWebinarAttendee &&
+      !isLocalPresenter &&
+      !meetingAppOwnsStage &&
+      !sharedBrowserStage &&
+      Boolean(effectivePresentationStream),
+    controlsDockRef,
+  );
   const mainContentStyle =
     isJoined && !isWebinarAttendee
-      ? { paddingRight: `calc(1rem + ${dockedPanelReserve}px)` }
+      ? {
+          paddingRight: shareFullscreen.isOpen
+            ? dockedPanelReserve
+            : `calc(1rem + ${dockedPanelReserve}px)`,
+        }
       : undefined;
   const stageWidth = viewportWidth - dockedPanelReserve;
   const isControlsBarTight = !isMobile && isJoined && stageWidth < 900;
@@ -2059,8 +2079,6 @@ export default function MeetsMainContent({
     isCameraEnableDisabled: isParticipantCameraActivationBlocked,
     isAudioOnly: viewSettings.audioOnlyMode,
     isScreenSharing,
-    isScreenShareDisabledByHost: !isAdmin && !isParticipantScreenShareAllowed,
-    activeScreenShareId,
     isChatOpen,
     isTranscriptOpen,
     isTranscriptLive: transcript.isLive,
@@ -2070,7 +2088,8 @@ export default function MeetsMainContent({
     reactionOptions,
     onToggleMute: toggleMute,
     onToggleCamera: toggleCamera,
-    onToggleScreenShare: canShareScreen() ? toggleScreenShare : undefined,
+    onToggleScreenShare: screenShareBlock === "unsupported" ? undefined : toggleScreenShare,
+    screenShareBlock,
     onToggleChat: handleToggleChat,
     onToggleTranscript: handleToggleTranscript,
     isAiSettingsOpen: isAiPanelOpen,
@@ -2186,7 +2205,7 @@ export default function MeetsMainContent({
       data-reconnecting={isRecoveringMeeting || undefined}
       className={`flex-1 flex flex-col relative ${
         isJoined
-          ? isWebinarAttendee
+          ? isWebinarAttendee || shareFullscreen.isOpen
             ? "overflow-hidden p-0"
             : "overflow-hidden p-4"
           : "overflow-y-auto p-0"
@@ -2261,15 +2280,12 @@ export default function MeetsMainContent({
             />
           ) : null}
           <InCallNotice show={viewSettings.audioOnlyMode}>
-            <InCallNoticeCard
-              icon={Headphones}
-              title="Audio-only mode is on"
-              actionLabel="Turn off"
-              onAction={() =>
-                onViewSettingsChange((current) => ({
-                  ...current,
-                  audioOnlyMode: false,
-                }))
+            <AudioOnlyNotice
+              hiddenPresenterName={hiddenPresenterName}
+              isStageTaken={meetingAppOwnsStage || sharedBrowserOwnsStage}
+              onShowScreen={onShowHiddenScreenShare}
+              onTurnOff={() =>
+                onViewSettingsChange((current) => ({ ...current, audioOnlyMode: false }))
               }
             />
           </InCallNotice>
@@ -2607,9 +2623,7 @@ export default function MeetsMainContent({
             </div>
           )}
         </WebinarView>
-      ) : ActiveMeetingApp &&
-        !isWatchHiddenLocally &&
-        (!isDevPlaygroundActive || isDevPlaygroundEnabled) ? (
+      ) : ActiveMeetingApp && meetingAppOwnsStage ? (
         <MeetingAppLayout
           stageId="app"
           fullStageBelowLarge
@@ -2695,6 +2709,7 @@ export default function MeetsMainContent({
           getDisplayName={resolveDisplayName}
           sidePanelReserve={dockedPanelReserve}
           isMobile={isMobile}
+          shareFullscreen={isLocalPresenter ? undefined : shareFullscreen}
           soloInvite={
             invitePhase ? (
               <MeetingInvite
@@ -2735,17 +2750,29 @@ export default function MeetsMainContent({
           <div
             ref={controlsDockRef}
             data-in-call-controls
-            className="safe-area-pb flex w-full flex-col items-center gap-2"
+            inert={shareFullscreen.isChromeHidden}
+            className={`flex flex-col items-center gap-2 ${
+              shareFullscreen.isOpen
+                ? `absolute inset-x-0 bottom-0 z-30 bg-[#18181b] px-4 pt-3 pb-[calc(env(safe-area-inset-bottom,0px)+12px)] transition-opacity duration-200 motion-reduce:transition-none ${
+                    shareFullscreen.isChromeHidden ? "opacity-0" : ""
+                  }`
+                : "safe-area-pb w-full"
+            }`}
+            style={shareFullscreen.isOpen ? { right: dockedPanelReserve } : undefined}
           >
             <ControlsBar {...controlsBarProps} />
-            <CommandPalette
-              controls={controlsBarProps}
-              clientId={clientId}
-              onSendChatMessage={handleSendChat}
-            />
-            <ShortcutsHelpDialog />
           </div>
         ))}
+      {isJoined && !isWebinarAttendee ? (
+        <>
+          <CommandPalette
+            controls={controlsBarProps}
+            clientId={clientId}
+            onSendChatMessage={handleSendChat}
+          />
+          <ShortcutsHelpDialog />
+        </>
+      ) : null}
 
       {/* Apps covers a running game while it is open, so the panel apps
           stay reachable. The game goes on underneath and is back when Apps

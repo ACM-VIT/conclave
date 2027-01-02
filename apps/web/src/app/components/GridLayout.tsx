@@ -31,6 +31,7 @@ import {
   useRef,
   useState,
 } from "react";
+import type { ShareFullscreen } from "../hooks/useShareFullscreen";
 import { useSmartParticipantOrder } from "../hooks/useSmartParticipantOrder";
 import { useStableSpeakerId } from "../hooks/useStableSpeakerId";
 import {
@@ -53,14 +54,12 @@ import TileNameplate from "./TileNameplate";
 import {
   stageRailClass,
   stageRailStyle,
-  stageRailTileClass,
   stageRectSize,
   stageSplitClass,
 } from "./stage-layout";
 import ParticipantVideo from "./ParticipantVideo";
 import { Avatar } from "@conclave/ui-tokens/web";
 import {
-  chooseStageMode,
   computeGridLayout,
   type GridTilePosition,
   type GridLayoutResult,
@@ -69,9 +68,12 @@ import {
   clampMeetViewTiles,
   DEFAULT_MEET_VIEW_SETTINGS,
   MEET_VIEW_MIN_TILES,
+  PRESENTATION_TILE_ID,
+  resolveMeetViewMode,
+  SELF_TILE_ID,
+  toggleMeetViewPin,
   type MeetSelfViewCorner,
   type MeetSelfViewMode,
-  type MeetViewMode,
   type MeetViewSettings,
 } from "../lib/meet-view";
 import { createPlaybackRecoveryScheduler } from "../lib/playback-recovery";
@@ -86,7 +88,7 @@ import { computeTileChrome } from "../lib/tile-chrome";
 import {
   LOCAL_TILE_ID,
   OVERFLOW_TILE_ID,
-  PRESENTATION_TILE_ID,
+  countStageCameras,
   resolveMeetingStageLayout,
   resolveTiledGridPlacement,
   type MeetingStageTile,
@@ -95,6 +97,7 @@ import {
   ROOM_TILING_METADATA_INTERVAL_MS,
   usePublishStagePlacement,
 } from "../hooks/usePublishStagePlacement";
+import { SHARE_HEADER_HEIGHT } from "../lib/stage-split";
 import { readVideoAspect, resolveTileAspect } from "../lib/tile-video-framing";
 import { logCallError } from "../lib/call-error-capture";
 
@@ -132,6 +135,7 @@ interface GridLayoutProps {
   sidePanelReserve?: number;
   isMobile?: boolean;
   soloInvite?: ReactNode;
+  shareFullscreen?: ShareFullscreen;
 }
 
 const WARM_BUFFER_TILES = 4;
@@ -258,9 +262,11 @@ const FLIP_DURATION_MS = 220;
 const REFLOW_DURATION_MS = 280;
 const FLIP_EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
 const FONT_SANS = "'PolySans Trial', system-ui, sans-serif";
-const LOCAL_STAGE_ID = "__local__";
+const LOCAL_CAMERA = { kind: "local" } as const;
 
-type EffectiveMeetViewMode = MeetViewMode | "sideBySide";
+const remoteCamera = (participant: Participant | null) =>
+  participant ? { kind: "remote" as const, participant } : null;
+
 type ResolvedSelfViewMode = Exclude<MeetSelfViewMode, "auto">;
 type SelfPresentationView = "placeholder" | "preview";
 type MeetRoomTilingWarmReason =
@@ -369,16 +375,12 @@ const hasLiveTrack = (
 const hasLiveVideo = (stream: MediaStream | null | undefined) =>
   hasLiveTrack(stream, "video");
 
-const presentingLabel = ({
-  presenterName,
-  isPresenterAway,
-  compact,
-}: {
-  presenterName: string;
-  isPresenterAway: boolean;
-  compact: boolean;
-}) => {
-  if (compact) return isPresenterAway ? "Reconnecting" : "Presenting";
+const trackAspect = (stream: MediaStream | null) => {
+  const { width = 0, height = 0 } = stream?.getVideoTracks()[0]?.getSettings() ?? {};
+  return width > 0 && height > 0 ? width / height : null;
+};
+
+const presentingLabel = (presenterName: string, isPresenterAway: boolean) => {
   if (isPresenterAway) return `${presenterName} is reconnecting`;
   return presenterName === "You" ? "You're presenting" : `${presenterName} is presenting`;
 };
@@ -837,6 +839,7 @@ function GridLayout({
   sidePanelReserve = 0,
   isMobile = false,
   soloInvite = null,
+  shareFullscreen,
 }: GridLayoutProps) {
   const isPresenterAway =
     participants.get(presentationPresenterId ?? "")?.connectionStatus?.state ===
@@ -852,7 +855,7 @@ function GridLayout({
     x: number;
     y: number;
   } | null>(null);
-  const [pinnedId, setPinnedId] = useState<string | null>(null);
+  const pinnedId = viewSettings.pinnedTileId;
   const [fullVideoTileIds, setFullVideoTileIds] = useState<Set<string>>(
     () => new Set(),
   );
@@ -878,16 +881,10 @@ function GridLayout({
     return callback;
   }, []);
   const togglePin = useCallback(
-    (userId: string) => setPinnedId((prev) => (prev === userId ? null : userId)),
-    [],
+    (tileId: string) => onViewSettingsChange?.((current) => toggleMeetViewPin(current, tileId)),
+    [onViewSettingsChange],
   );
-  const toggleLocalPin = useCallback(
-    () =>
-      setPinnedId((prev) =>
-        prev === LOCAL_STAGE_ID ? null : LOCAL_STAGE_ID,
-      ),
-    [],
-  );
+  const toggleLocalPin = useCallback(() => togglePin(SELF_TILE_ID), [togglePin]);
   const toggleFullVideoTile = useCallback((tileId: string) => {
     setFullVideoTileIds((prev) => {
       const next = new Set(prev);
@@ -901,7 +898,7 @@ function GridLayout({
   }, []);
   const canRenderSelfView = true;
   const isLocalActiveSpeaker = activeSpeakerId === currentUserId;
-  const isLocalPinned = pinnedId === LOCAL_STAGE_ID;
+  const isLocalPinned = pinnedId === SELF_TILE_ID;
   const hasPresentation = hasLiveVideo(presentationStream);
   const [presentationFrame, setPresentationFrame] = useState<{
     stream: MediaStream;
@@ -930,7 +927,9 @@ function GridLayout({
         }
       : undefined;
   const presentationAspect =
-    presentationFrame && presentationFrame.stream === presentationStream ? presentationFrame.aspect : null;
+    presentationFrame && presentationFrame.stream === presentationStream
+      ? presentationFrame.aspect
+      : trackAspect(presentationStream);
   const hasPresentationZoom = Boolean(
     presentationCaptureControl?.controller && selfPresentationView === "preview",
   );
@@ -1043,11 +1042,8 @@ function GridLayout({
     ]
   );
   const roomSpeakerParticipantIds = useMemo(
-    () => [
-      ...(canRenderSelfView ? [currentUserId] : []),
-      ...remoteInput.map((participant) => participant.userId),
-    ],
-    [canRenderSelfView, currentUserId, remoteInput],
+    () => remoteInput.map((participant) => participant.userId),
+    [remoteInput],
   );
   const featuredSpeakerId = useStableSpeakerId({
     primarySpeakerId: activeSpeakerId,
@@ -1070,42 +1066,16 @@ function GridLayout({
     : "tile";
   const shouldShowSelfAsTile =
     canRenderSelfView && (effectiveSelfViewMode === "tile" || isLocalPinned);
-  const isLocalFeaturedSpeaker = featuredSpeakerId === currentUserId;
   const featuredRemoteParticipant =
-    featuredSpeakerId && featuredSpeakerId !== currentUserId
-      ? remoteInput.find((participant) => participant.userId === featuredSpeakerId) ??
-        null
-      : null;
-  const hasFeaturedVideoSpeaker =
-    isLocalFeaturedSpeaker
-      ? shouldShowSelfAsTile && !isCameraOff && hasLiveVideo(localStream)
-      : Boolean(
-          featuredRemoteParticipant &&
-            participantHasLiveVideo(featuredRemoteParticipant),
-        );
-  const autoStageMode = chooseStageMode({
-    count: remoteInput.length + (canRenderSelfView ? 1 : 0),
-    presenting: hasPresentation,
-    pinned: Boolean(pinnedId),
-    hasActiveVideoSpeaker: hasFeaturedVideoSpeaker,
-  });
-  const effectiveViewMode: EffectiveMeetViewMode =
-    viewSettings.mode === "auto"
-      ? autoStageMode === "sidebar" ||
-        autoStageMode === "spotlight" ||
-        autoStageMode === "sideBySide"
-        ? autoStageMode
-        : "tiled"
-      : viewSettings.mode;
-  const pinsCameraOverPresentation =
-    Boolean(pinnedId) && pinnedId !== PRESENTATION_TILE_ID && hasPresentation;
-  const renderedViewMode: EffectiveMeetViewMode =
-    pinsCameraOverPresentation &&
-    (effectiveViewMode === "tiled" || effectiveViewMode === "spotlight")
-      ? "sidebar"
-      : pinnedId && effectiveViewMode === "tiled"
-        ? "spotlight"
-        : effectiveViewMode;
+    remoteInput.find((participant) => participant.userId === featuredSpeakerId) ?? null;
+  const isShareFullscreen = Boolean(shareFullscreen?.isOpen) && hasPresentation;
+  const gridPadding = isShareFullscreen ? 0 : GRID_PADDING;
+  const renderedViewMode = isShareFullscreen
+    ? "spotlight"
+    : resolveMeetViewMode(viewSettings, {
+        count: remoteInput.length + (canRenderSelfView ? 1 : 0),
+        presenting: hasPresentation,
+      });
   const usesAutoDynamicCrop =
     viewSettings.mode === "auto" && renderedViewMode === "tiled";
   const gridVideoObjectFit: "cover" | "contain" = usesAutoDynamicCrop
@@ -1143,6 +1113,9 @@ function GridLayout({
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
+
+  const gridUsableWidth = Math.max(0, gridSize.width - gridPadding * 2);
+  const gridUsableHeight = Math.max(0, gridSize.height - gridPadding * 2);
 
   const prevReserveRef = useRef(sidePanelReserve);
   useLayoutEffect(() => {
@@ -1183,16 +1156,12 @@ function GridLayout({
   const maxGridTiles =
     renderedViewMode === "spotlight"
       ? 1
-      : renderedViewMode === "sidebar" || renderedViewMode === "sideBySide"
+      : renderedViewMode === "sidebar"
         ? Math.min(requestedMaxTiles, 8)
         : usesMeasuredAutoTileLimit
           ? autoGridTileLimit
           : requestedMaxTiles;
-  const wantsStageLayout =
-    renderedViewMode === "sidebar" ||
-    renderedViewMode === "sideBySide" ||
-    renderedViewMode === "spotlight" ||
-    Boolean(pinnedId);
+  const wantsStageLayout = renderedViewMode !== "tiled";
   const hasGridPresentationTile = hasPresentation && !wantsStageLayout;
   const gridReservedTiles =
     (shouldShowSelfAsTile ? 1 : 0) + (hasGridPresentationTile ? 1 : 0);
@@ -1205,14 +1174,58 @@ function GridLayout({
     maxRemoteWithoutOverflow,
     isOverflowOpen,
   });
+  const pinnedParticipant =
+    remoteInput.find((participant) => participant.userId === pinnedId) ?? null;
+  const stageInput = useMemo(
+    () => wantsStageLayout
+      ? {
+          size: { width: gridUsableWidth, height: gridUsableHeight },
+          pinnedCamera: isShareFullscreen
+            ? null
+            : isLocalPinned ? LOCAL_CAMERA : remoteCamera(pinnedParticipant),
+          share: stageShare,
+          spotlight: renderedViewMode === "spotlight",
+          selfView: {
+            mode: isShareFullscreen ? "hidden" as const : effectiveSelfViewMode,
+            corner: requestedSelfViewCorner,
+          },
+          galleryOpen: isOverflowOpen,
+          maxTiles: maxGridTiles,
+        }
+      : null,
+    [
+      effectiveSelfViewMode,
+      gridUsableHeight,
+      gridUsableWidth,
+      isLocalPinned,
+      isOverflowOpen,
+      isShareFullscreen,
+      maxGridTiles,
+      pinnedParticipant,
+      renderedViewMode,
+      requestedSelfViewCorner,
+      stageShare,
+      wantsStageLayout,
+    ],
+  );
+  const stageCameraCount = useMemo(
+    () => stageInput && countStageCameras({
+      ...stageInput,
+      participants: remoteInput,
+      preferredCamera: remoteCamera(featuredRemoteParticipant ?? remoteInput[0] ?? null),
+    }),
+    [featuredRemoteParticipant, remoteInput, stageInput],
+  );
   const orderedRemoteParticipants = useSmartParticipantOrder(
     remoteInput,
-    activeSpeakerId,
+    stageInput && activeSpeakerId === pinnedId ? null : activeSpeakerId,
     {
       promoteDelayMs: ROOM_TILING_PROMOTE_DELAY_MS,
       minSwitchIntervalMs: ROOM_TILING_MIN_SWITCH_INTERVAL_MS,
-      minParticipantsForReorder: maxRemoteWithoutOverflow + 1,
-      visibleParticipantLimit: maxVisibleRemoteParticipants,
+      minParticipantsForReorder: (stageCameraCount ?? maxRemoteWithoutOverflow) + 1,
+      visibleParticipantLimit: stageCameraCount === null
+        ? maxVisibleRemoteParticipants
+        : stageCameraCount - Number(pinnedParticipant !== null),
     },
   );
   const orderedRemoteParticipantIds = useMemo(
@@ -1241,25 +1254,17 @@ function GridLayout({
       return next.size === prev.size ? prev : next;
     });
   }, [orderedRemoteParticipantIds]);
-  const pinnedParticipant =
-    pinnedId && pinnedId !== LOCAL_STAGE_ID && pinnedId !== PRESENTATION_TILE_ID
-      ? orderedRemoteParticipants.find((p) => p.userId === pinnedId) ?? null
-      : null;
+  const isPinStale =
+    pinnedId === PRESENTATION_TILE_ID
+      ? !hasPresentation
+      : pinnedId !== null && !isLocalPinned && pinnedParticipant === null;
   useEffect(() => {
-    if (
-      pinnedId &&
-      pinnedId !== LOCAL_STAGE_ID &&
-      pinnedId !== PRESENTATION_TILE_ID &&
-      !orderedRemoteParticipants.some((p) => p.userId === pinnedId)
-    ) {
-      setPinnedId(null);
+    if (isPinStale && pinnedId) {
+      onViewSettingsChange?.((current) =>
+        current.pinnedTileId === pinnedId ? toggleMeetViewPin(current, pinnedId) : current,
+      );
     }
-  }, [pinnedId, orderedRemoteParticipants]);
-  useEffect(() => {
-    if (pinnedId === PRESENTATION_TILE_ID && !hasPresentation) {
-      setPinnedId(null);
-    }
-  }, [pinnedId, hasPresentation]);
+  }, [isPinStale, onViewSettingsChange, pinnedId]);
   const isSolo = allRemoteParticipants.length === 0 && !hasPresentation;
   const visibleParticipants = useMemo(() => {
     if (maxVisibleRemoteParticipants <= 0) {
@@ -1278,64 +1283,20 @@ function GridLayout({
     );
   }, [orderedRemoteParticipants, visibleParticipants]);
   const preferredRemoteParticipant = featuredRemoteParticipant ?? orderedRemoteParticipants[0] ?? null;
-  const companionParticipant = useMemo(() => {
-    if (renderedViewMode !== "sideBySide" || !hasPresentation) return null;
-    return featuredRemoteParticipant && participantHasLiveVideo(featuredRemoteParticipant)
-      ? featuredRemoteParticipant
-      : orderedRemoteParticipants.find(participantHasLiveVideo) ?? null;
-  }, [featuredRemoteParticipant, hasPresentation, orderedRemoteParticipants, renderedViewMode]);
-  const stageLayout = useMemo(() => {
-    if (!wantsStageLayout) return null;
-    const local = { kind: "local" } as const;
-    const useFeaturedSelf = isLocalFeaturedSpeaker && hasFeaturedVideoSpeaker;
-    const remoteTile = (participant: Participant | null) =>
-      participant ? { kind: "remote" as const, participant } : null;
-
-    return resolveMeetingStageLayout({
-      size: {
-        width: Math.max(0, gridSize.width - GRID_PADDING * 2),
-        height: Math.max(0, gridSize.height - GRID_PADDING * 2),
-      },
+  const stageLayout = useMemo(
+    () => stageInput && resolveMeetingStageLayout({
+      ...stageInput,
       participants: orderedRemoteParticipants,
-      pinnedCamera: isLocalPinned ? local : remoteTile(pinnedParticipant),
-      preferredCamera: useFeaturedSelf ? local : remoteTile(preferredRemoteParticipant),
-      companionCamera: renderedViewMode === "sideBySide" && stageShare
-        ? useFeaturedSelf ? local : remoteTile(companionParticipant)
-        : null,
-      share: stageShare,
-      spotlight: renderedViewMode === "spotlight",
-      selfView: { mode: effectiveSelfViewMode, corner: requestedSelfViewCorner },
-      galleryOpen: isOverflowOpen,
-      maxTiles: maxGridTiles,
-    });
-  }, [
-    companionParticipant,
-    effectiveSelfViewMode,
-    gridSize,
-    hasFeaturedVideoSpeaker,
-    isLocalFeaturedSpeaker,
-    isLocalPinned,
-    isOverflowOpen,
-    maxGridTiles,
-    orderedRemoteParticipants,
-    pinnedParticipant,
-    preferredRemoteParticipant,
-    renderedViewMode,
-    requestedSelfViewCorner,
-    stageShare,
-    wantsStageLayout,
-  ]);
+      preferredCamera: remoteCamera(preferredRemoteParticipant),
+    }),
+    [orderedRemoteParticipants, preferredRemoteParticipant, stageInput],
+  );
   const usesStageLayout = stageLayout !== null;
   const usesSpotlightLayout = usesStageLayout && renderedViewMode === "spotlight";
   const stageMainKind = stageLayout?.main.kind ?? null;
   const stageMainParticipantId = stageLayout?.main.kind === "remote"
     ? stageLayout.main.participant.userId
     : null;
-  const sideBySideCompanionKind = stageLayout?.companion?.kind ?? null;
-  const sideBySideCompanionParticipantId = stageLayout?.companion?.kind === "remote"
-    ? stageLayout.companion.participant.userId
-    : null;
-  const usesSideBySideLayout = sideBySideCompanionKind !== null;
   const stageRailFixedTileCount = stageLayout?.fixedRailCount ?? 0;
   const stageRailTileCount = stageLayout ? stageLayout.rail.length + Number(stageLayout.overflow) : 0;
   const stageRailCapacity = stageLayout?.railSlots ?? 0;
@@ -1462,8 +1423,6 @@ function GridLayout({
     visibleParticipants,
   ]);
   const totalParticipants = tiledGridTileIds.length;
-  const gridUsableWidth = Math.max(0, gridSize.width - GRID_PADDING * 2);
-  const gridUsableHeight = Math.max(0, gridSize.height - GRID_PADDING * 2);
   const isMobilePortraitGrid = isMobilePortrait(
     isMobile,
     gridUsableWidth,
@@ -1912,8 +1871,6 @@ function GridLayout({
       featuredSpeakerId,
       requestedMode: viewSettings.mode,
       renderedMode: renderedViewMode,
-      effectiveMode: effectiveViewMode,
-      autoStageMode,
       dynamicCrop: usesAutoDynamicCrop,
       presenting: hasPresentation,
       presentation: {
@@ -1968,16 +1925,6 @@ function GridLayout({
         candidateMainKind: stageMainKind ?? "none",
         rects: stageLayout?.rects ?? null,
         mainParticipantId: usesStageLayout ? stageMainParticipantId : null,
-        sideCompanionKind: usesSideBySideLayout
-          ? sideBySideCompanionKind ?? "none"
-          : "none",
-        sideCompanionId:
-          usesSideBySideLayout && sideBySideCompanionKind === "local"
-            ? currentUserId
-            : usesSideBySideLayout
-              ? sideBySideCompanionParticipantId
-              : null,
-        sideBySide: usesSideBySideLayout,
         spotlight: usesSpotlightLayout,
       },
       selfView: {
@@ -2010,10 +1957,8 @@ function GridLayout({
       featuredSpeakerId,
       actualSelfViewPlacement,
       autoGridTileLimit,
-      autoStageMode,
       currentUserId,
       effectiveSelfViewMode,
-      effectiveViewMode,
       fullVideoTileIdList,
       gridSize.height,
       gridSize.width,
@@ -2046,8 +1991,6 @@ function GridLayout({
       roomTilingScores,
       roomTilingWarmIds,
       selfViewPlacement,
-      sideBySideCompanionKind,
-      sideBySideCompanionParticipantId,
       stageLayout,
       stagePlacement,
       stageRailCapacity,
@@ -2057,7 +2000,6 @@ function GridLayout({
       stageRailRemoteCapacity,
       totalParticipants,
       usesAutoDynamicCrop,
-      usesSideBySideLayout,
       usesSpotlightLayout,
       usesStageLayout,
       viewSettings.mode,
@@ -2188,7 +2130,7 @@ function GridLayout({
     [registerTile],
   );
 
-  const renderStageTile = (tile: MeetingStageTile, slot: "main" | "companion" | "rail") => {
+  const renderStageTile = (tile: MeetingStageTile, slot: "main" | "rail") => {
     switch (tile.kind) {
       case "presentation":
         return presentationStream ? (
@@ -2203,6 +2145,7 @@ function GridLayout({
             onFrameAspect={slot === "main" ? reportPresentationFrame : undefined}
             isPinned={pinnedId === PRESENTATION_TILE_ID}
             onTogglePin={() => togglePin(PRESENTATION_TILE_ID)}
+            fullscreen={slot === "main" ? shareFullscreen : undefined}
           />
         ) : null;
       case "local":
@@ -2221,7 +2164,7 @@ function GridLayout({
             onTogglePin={toggleLocalPin}
             tracking={localVideoTracking}
             videoObjectFit={slot === "main" ? "contain" : undefined}
-            cropPosition={slot !== "main" ? localTrackingObjectPosition : undefined}
+            cropPosition={slot === "rail" ? localTrackingObjectPosition : undefined}
           />
         );
       case "remote": {
@@ -2239,8 +2182,8 @@ function GridLayout({
             onAdminClick={onParticipantClick}
             isPinned={pinnedId === participant.userId}
             onTogglePin={togglePin}
-            isFullVideoShown={slot !== "rail" && fullVideoTileIds.has(participant.userId)}
-            onToggleFullVideo={slot !== "rail" ? toggleFullVideoTile : undefined}
+            isFullVideoShown={slot === "main" && fullVideoTileIds.has(participant.userId)}
+            onToggleFullVideo={slot === "main" ? toggleFullVideoTile : undefined}
           />
         );
       }
@@ -2249,34 +2192,28 @@ function GridLayout({
 
   const stageRail = stage && stageRailTileCount > 0 ? (
     <div
-      className={stage.companion
-        ? stage.split.mode === "stack"
-          ? "flex h-full min-w-0 flex-1 flex-row gap-3 overflow-x-auto overflow-y-hidden pb-1"
-          : "flex flex-none flex-col gap-3 overflow-y-auto overflow-x-hidden pr-1"
-        : stageRailClass(stage)}
-      style={!stage.companion
-        ? stageRailStyle(stage)
-        : stage.split.mode === "side" && stage.rects.railBox
-          ? { height: stage.rects.railBox.height }
-          : undefined}
+      className={stageRailClass(stage)}
+      style={stageRailStyle(stage)}
       data-meet-stage-rail
     >
-      {stage.rail.map((tile) => (
+      {stage.rail.map((tile, index) => (
         <div
           key={tile.kind === "remote" ? tile.participant.userId : tile.kind}
-          className={`${stageRailTileClass(stage)} max-h-full`}
+          className="relative shrink-0"
+          style={stageRectSize(stage.rects.rail[index])}
         >
           {renderStageTile(tile, "rail")}
         </div>
       ))}
-      {stage.overflow ? (
+      {stage.rects.overflow ? (
         <button
           type="button"
           onClick={() => setIsOverflowOpen((prev) => !prev)}
           aria-expanded={showOverflowGallery}
           aria-label={`Show ${hiddenParticipantsCount} more participants`}
           title={`Show ${hiddenParticipantsCount} more participants`}
-          className={`acm-video-tile group flex flex-col items-center justify-center bg-[#131316] text-[#fafafa] transition-colors hover:border-[#fafafa]/15 ${stageRailTileClass(stage)}`}
+          className="acm-video-tile @container group flex flex-col items-center justify-center bg-[#131316] text-[#fafafa] transition-colors hover:border-[#fafafa]/15 shrink-0"
+          style={stageRectSize(stage.rects.overflow)}
         >
           <div className="absolute inset-2 grid grid-cols-2 grid-rows-2 gap-1 opacity-30 transition-opacity duration-200 group-hover:opacity-50">
             {overflowPreviewParticipants.map((participant) => (
@@ -2287,12 +2224,12 @@ function GridLayout({
               />
             ))}
           </div>
-          <div className="relative z-10 flex flex-col items-center gap-2 px-4 text-center">
+          <div className="relative z-10 flex flex-col items-center gap-2 px-2 text-center">
             <span className="text-[24px] font-semibold leading-none text-[#fafafa]">
               +{hiddenParticipantsCount}
             </span>
-            <span className="flex items-center gap-1.5 rounded-full border border-[#fafafa]/12 bg-[#0a0a0b]/70 px-2.5 py-1 text-[12.5px] font-medium text-[#fafafa]/85 transition-colors group-hover:text-[#fafafa]">
-              <Users size={16} strokeWidth={1.75} />
+            <span className="flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[#fafafa]/12 bg-[#0a0a0b]/70 px-2.5 py-1 text-[12.5px] font-medium text-[#fafafa]/85 transition-colors group-hover:text-[#fafafa]">
+              <Users size={16} strokeWidth={1.75} className="@max-[140px]:hidden" />
               Show all
             </span>
           </div>
@@ -2329,10 +2266,6 @@ function GridLayout({
         data-meet-view-layout={usesStageLayout ? renderedViewMode : "tiled"}
         data-meet-view-requested={viewSettings.mode}
         data-meet-view-effective={renderedViewMode}
-        data-meet-view-base-effective={effectiveViewMode}
-        data-meet-view-pinned-spotlight={
-          pinnedId && effectiveViewMode === "tiled" ? "true" : "false"
-        }
         data-meet-view-dynamic-crop={
           usesAutoDynamicCrop ? "true" : "false"
         }
@@ -2354,9 +2287,6 @@ function GridLayout({
         }
         data-meet-view-grid-video-fit={gridVideoObjectFit}
         data-meet-view-full-video-tiles={fullVideoTileIdList.join(",")}
-        data-meet-view-auto-mode={
-          viewSettings.mode === "auto" ? autoStageMode : undefined
-        }
         data-meet-view-presenting={hasPresentation ? "true" : "false"}
         data-meet-view-presentation-presenter={presentationPresenterId ?? ""}
         data-meet-view-grid-presentation={
@@ -2366,16 +2296,6 @@ function GridLayout({
           usesStageLayout ? stageMainKind ?? "none" : "none"
         }
         data-meet-view-stage-candidate-kind={stageMainKind ?? "none"}
-        data-meet-view-side-companion-kind={
-          usesSideBySideLayout ? sideBySideCompanionKind ?? "none" : "none"
-        }
-        data-meet-view-side-companion={
-          usesSideBySideLayout
-            ? sideBySideCompanionKind === "local"
-              ? currentUserId
-              : sideBySideCompanionParticipantId ?? "none"
-            : "none"
-        }
         data-meet-view-ordered-count={orderedRemoteParticipants.length}
         data-meet-view-visible-count={roomTilingRemoteVisibleIds.length}
         data-meet-view-hidden-count={hiddenParticipantsCount}
@@ -2430,7 +2350,7 @@ function GridLayout({
         data-meet-room-tiling-warm-hold={RECENTLY_VISIBLE_WARM_HOLD_MS}
         data-meet-room-tiling-warm-reasons={roomTilingWarmReasonsJson}
         data-meet-room-tiling-scores={roomTilingScoresJson}
-        className={`relative flex min-h-0 min-w-0 flex-1 p-4 ${
+        className={`relative flex min-h-0 min-w-0 flex-1 ${isShareFullscreen ? "p-0" : "p-4"} ${
           usesMobileScrollGrid
             ? "overflow-y-auto overflow-x-hidden"
             : "overflow-hidden"
@@ -2459,11 +2379,6 @@ function GridLayout({
             key="meeting-stage"
             className={stageSplitClass(stage)}
             data-meet-stage-split={stage.split.mode}
-            data-meet-side-by-side={usesSideBySideLayout || undefined}
-            data-meet-side-by-side-companion-kind={sideBySideCompanionKind ?? undefined}
-            data-meet-side-by-side-companion={sideBySideCompanionKind === "local"
-              ? currentUserId
-              : sideBySideCompanionParticipantId ?? undefined}
           >
             <div
               className="relative min-h-0 min-w-0 flex-1"
@@ -2482,19 +2397,7 @@ function GridLayout({
               ) : null}
             </div>
 
-            {stage.companion ? (
-              <div
-                className={stage.split.mode === "stack"
-                  ? "flex w-full shrink-0 flex-row gap-3"
-                  : "flex shrink-0 flex-col gap-3"}
-                style={stageRailStyle(stage)}
-              >
-                <div className="relative min-h-0 min-w-0 flex-[1.15]">
-                  {renderStageTile(stage.companion, "companion")}
-                </div>
-                {stageRail}
-              </div>
-            ) : stageRail}
+            {stageRail}
           </div>
         ) : (
           <>
@@ -2515,6 +2418,7 @@ function GridLayout({
               onFrameAspect={reportPresentationFrame}
               isPinned={pinnedId === PRESENTATION_TILE_ID}
               onTogglePin={() => togglePin(PRESENTATION_TILE_ID)}
+              fullscreen={shareFullscreen}
             />
           </div>
         ) : null}
@@ -2898,6 +2802,9 @@ const OverflowPreviewTile = memo(function OverflowPreviewTile({
   );
 });
 
+const shareActionClass =
+  "inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[#fafafa]/70 transition-colors duration-100 hover:bg-white/[0.08] hover:text-[#fafafa]";
+
 const PresentationVideoTile = memo(function PresentationVideoTile({
   stream,
   presenterName,
@@ -2909,6 +2816,7 @@ const PresentationVideoTile = memo(function PresentationVideoTile({
   onFrameAspect,
   isPinned = false,
   onTogglePin,
+  fullscreen,
 }: {
   stream: MediaStream;
   presenterName: string;
@@ -2926,8 +2834,11 @@ const PresentationVideoTile = memo(function PresentationVideoTile({
   onFrameAspect?: (stream: MediaStream, aspect: number) => void;
   isPinned?: boolean;
   onTogglePin?: () => void;
+  fullscreen?: ShareFullscreen;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
+  const isFullscreen = fullscreen?.isOpen ?? false;
+  const fullscreenLabel = isFullscreen ? "Exit full screen" : "Full screen";
   const wheelForwardTargetRef = useRef<HTMLDivElement>(null);
   const forwardedWheelElementRef = useRef<Element | null>(null);
   const wheelForwardPromiseRef = useRef<Promise<void> | null>(null);
@@ -3134,7 +3045,9 @@ const PresentationVideoTile = memo(function PresentationVideoTile({
       onPointerDownCapture={
         showCaptureControls ? () => void startForwardingWheel() : undefined
       }
-      className="acm-video-tile group relative flex h-full w-full overflow-hidden bg-[#131316]"
+      className={`acm-video-tile group relative flex h-full w-full flex-col overflow-hidden bg-[#131316] ${
+        isFullscreen ? "!rounded-none !border-0" : ""
+      }`}
       data-meet-presentation-tile
       data-meet-presentation-presenter-id={presenterId ?? undefined}
       data-meet-presentation-size={size}
@@ -3142,127 +3055,173 @@ const PresentationVideoTile = memo(function PresentationVideoTile({
         showCaptureControls ? "available" : "unavailable"
       }
     >
-      <video
-        ref={videoRef}
-        onLoadedMetadata={reportFrame}
-        onResize={reportFrame}
-        autoPlay
-        muted
-        playsInline
-        data-meet-presentation-video="true"
-        data-meet-video-stream-type="screen"
-        className={`h-full w-full bg-black object-contain ${
-          showChooser ? "opacity-0" : ""
-        }`}
-      />
-      {showChooser && selfView && (
-        <StageNotice
-          icon={MonitorUp}
-          title="You’re sharing your screen"
-          detail="Everyone in the call can already see it — this is just what you see on your end."
-          compact={size !== "stage"}
-          action={{
-            label: "Preview my screen",
-            onClick: () => selfView.onModeChange("preview"),
-          }}
-        />
-      )}
-      {!showChooser && (
-        <StageSourcePill
-          icon={MonitorUp}
-          label={presentingLabel({ presenterName, isPresenterAway, compact })}
-          compact={compact}
+      {compact ? null : (
+        <div
+          ref={fullscreen?.headerRef}
+          inert={fullscreen?.isChromeHidden}
+          className={`flex shrink-0 items-center gap-2 pl-3.5 pr-1.5 text-[12.5px] font-medium text-[#fafafa]/85 ${
+            isFullscreen
+              ? `absolute inset-x-0 top-0 z-10 bg-[#131316] transition-opacity duration-200 motion-reduce:transition-none ${
+                  fullscreen?.isChromeHidden ? "opacity-0" : ""
+                }`
+              : ""
+          }`}
+          style={{ height: SHARE_HEADER_HEIGHT }}
+          data-meet-presentation-header
         >
-          {selfView && !compact && (
+          {showChooser ? null : (
             <>
-              <span className="h-3 w-px shrink-0 bg-[#fafafa]/14" />
-              <button
-                type="button"
-                onClick={() => selfView.onModeChange("placeholder")}
-                className="shrink-0 text-[12px] font-medium text-[#fafafa]/70 transition-colors duration-100 hover:text-[#fafafa]"
-              >
-                Hide preview
-              </button>
+              <MonitorUp
+                size={15}
+                strokeWidth={1.75}
+                className="shrink-0 text-[#F95F4A]"
+                aria-hidden="true"
+              />
+              <span className="min-w-0 truncate">{presentingLabel(presenterName, isPresenterAway)}</span>
+              {selfView ? (
+                <button
+                  type="button"
+                  onClick={() => selfView.onModeChange("placeholder")}
+                  className="shrink-0 font-medium text-[#fafafa]/60 transition-colors duration-100 hover:text-[#fafafa]"
+                >
+                  Hide preview
+                </button>
+              ) : null}
             </>
           )}
-        </StageSourcePill>
-      )}
-      {showCaptureControls && (
-        <div
-          className="absolute bottom-3 right-3 flex items-center gap-1 rounded-full border border-[#fafafa]/10 bg-black/65 p-1 shadow-[0_10px_24px_rgba(0,0,0,0.35)] backdrop-blur-md"
-          data-meet-captured-surface-controls
-        >
-          <button
-            type="button"
-            onClick={(event) => {
-              event.stopPropagation();
-              void runCaptureZoomAction(
-                captureController?.decreaseZoomLevel?.bind(captureController),
-              );
-            }}
-            className={captureControlButtonClass}
-            title="Zoom out shared tab"
-            aria-label="Zoom out shared tab"
-            disabled={!canZoomOut}
-          >
-            <Minus size={16} strokeWidth={1.75} />
-          </button>
-          <span className="min-w-12 px-1 text-center text-[12px] font-medium tabular-nums text-[#fafafa]/78">
-            {captureZoomLabel}
+          <span className="ml-auto flex shrink-0 items-center gap-1">
+            {onTogglePin && !isFullscreen ? (
+              <button
+                type="button"
+                onClick={onTogglePin}
+                className={shareActionClass}
+                title={isPinned ? "Unpin" : "Pin to spotlight"}
+                aria-label={isPinned ? "Unpin" : "Pin to spotlight"}
+                aria-pressed={isPinned}
+              >
+                {isPinned ? <PinOff size={15} strokeWidth={1.75} /> : <Pin size={15} strokeWidth={1.75} />}
+              </button>
+            ) : null}
+            {fullscreen ? (
+              <button
+                type="button"
+                onClick={fullscreen.toggle}
+                className={shareActionClass}
+                title={fullscreenLabel}
+                aria-label={fullscreenLabel}
+              >
+                {isFullscreen ? <Minimize2 size={15} strokeWidth={1.75} /> : <Maximize2 size={15} strokeWidth={1.75} />}
+              </button>
+            ) : null}
           </span>
-          <button
-            type="button"
-            onClick={(event) => {
-              event.stopPropagation();
-              void runCaptureZoomAction(
-                captureController?.increaseZoomLevel?.bind(captureController),
-              );
-            }}
-            className={captureControlButtonClass}
-            title="Zoom in shared tab"
-            aria-label="Zoom in shared tab"
-            disabled={!canZoomIn}
-          >
-            <Plus size={16} strokeWidth={1.75} />
-          </button>
-          <span className="mx-0.5 h-4 w-px bg-[#fafafa]/12" />
-          <button
-            type="button"
-            onClick={(event) => {
-              event.stopPropagation();
-              void runCaptureZoomAction(
-                captureController?.resetZoomLevel?.bind(captureController),
-              );
-            }}
-            className={captureControlButtonClass}
-            title="Reset shared tab zoom"
-            aria-label="Reset shared tab zoom"
-          >
-            <RotateCcw size={15} strokeWidth={1.75} />
-          </button>
         </div>
       )}
-      {onTogglePin && (
+      <div className="relative min-h-0 w-full flex-1" onDoubleClick={fullscreen?.toggle}>
+        <video
+          ref={videoRef}
+          onLoadedMetadata={reportFrame}
+          onResize={reportFrame}
+          autoPlay
+          muted
+          playsInline
+          data-meet-presentation-video="true"
+          data-meet-video-stream-type="screen"
+          className={`h-full w-full bg-black object-contain ${
+            showChooser ? "opacity-0" : ""
+          }`}
+        />
+        {showChooser && selfView && (
+          <StageNotice
+            icon={MonitorUp}
+            title="You’re sharing your screen"
+            detail="Everyone in the call can already see it — this is just what you see on your end."
+            compact={size !== "stage"}
+            action={{
+              label: "Preview my screen",
+              onClick: () => selfView.onModeChange("preview"),
+            }}
+          />
+        )}
+        {compact && !showChooser ? (
+          <StageSourcePill
+            icon={MonitorUp}
+            label={isPresenterAway ? "Reconnecting" : "Presenting"}
+            compact
+          />
+        ) : null}
+        {showCaptureControls && (
+          <div
+            className="absolute bottom-3 right-3 flex items-center gap-1 rounded-full border border-[#fafafa]/10 bg-black/65 p-1 shadow-[0_10px_24px_rgba(0,0,0,0.35)] backdrop-blur-md"
+            data-meet-captured-surface-controls
+          >
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                void runCaptureZoomAction(
+                  captureController?.decreaseZoomLevel?.bind(captureController),
+                );
+              }}
+              className={captureControlButtonClass}
+              title="Zoom out shared tab"
+              aria-label="Zoom out shared tab"
+              disabled={!canZoomOut}
+            >
+              <Minus size={16} strokeWidth={1.75} />
+            </button>
+            <span className="min-w-12 px-1 text-center text-[12px] font-medium tabular-nums text-[#fafafa]/78">
+              {captureZoomLabel}
+            </span>
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                void runCaptureZoomAction(
+                  captureController?.increaseZoomLevel?.bind(captureController),
+                );
+              }}
+              className={captureControlButtonClass}
+              title="Zoom in shared tab"
+              aria-label="Zoom in shared tab"
+              disabled={!canZoomIn}
+            >
+              <Plus size={16} strokeWidth={1.75} />
+            </button>
+            <span className="mx-0.5 h-4 w-px bg-[#fafafa]/12" />
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                void runCaptureZoomAction(
+                  captureController?.resetZoomLevel?.bind(captureController),
+                );
+              }}
+              className={captureControlButtonClass}
+              title="Reset shared tab zoom"
+              aria-label="Reset shared tab zoom"
+            >
+              <RotateCcw size={15} strokeWidth={1.75} />
+            </button>
+          </div>
+        )}
+      </div>
+      {compact && onTogglePin ? (
         <button
           type="button"
           onClick={(event) => {
             event.stopPropagation();
             onTogglePin();
           }}
-          className={`absolute right-3 top-3 inline-flex items-center justify-center rounded-full border border-[#fafafa]/10 bg-black/60 text-[#fafafa]/82 transition-[border-color,color,opacity] duration-[120ms] hover:border-[#F95F4A]/40 hover:text-[#fafafa] focus-visible:opacity-100 ${
-            compact ? "h-7 w-7" : "h-9 w-9"
-          } ${isPinned ? "opacity-100" : "opacity-0 group-hover:opacity-100"}`}
+          className={`absolute right-3 top-3 inline-flex h-7 w-7 items-center justify-center rounded-full border border-[#fafafa]/10 bg-black/60 text-[#fafafa]/82 transition-[border-color,color,opacity] duration-[120ms] hover:border-[#F95F4A]/40 hover:text-[#fafafa] focus-visible:opacity-100 ${
+            isPinned ? "opacity-100" : "opacity-0 group-hover:opacity-100"
+          }`}
           title={isPinned ? "Unpin" : "Pin to spotlight"}
           aria-label={isPinned ? "Unpin" : "Pin to spotlight"}
           aria-pressed={isPinned}
         >
-          {isPinned ? (
-            <PinOff size={compact ? 14 : 18} strokeWidth={1.75} />
-          ) : (
-            <Pin size={compact ? 14 : 18} strokeWidth={1.75} />
-          )}
+          {isPinned ? <PinOff size={14} strokeWidth={1.75} /> : <Pin size={14} strokeWidth={1.75} />}
         </button>
-      )}
+      ) : null}
     </div>
   );
 });
