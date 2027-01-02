@@ -2441,7 +2441,7 @@ const runSeed = async (seed: number, steps: number, produceRoundTripMs = world.p
         await quiesce(model);
       }
       for (let look = 0; look <= LIVENESS_TICKS + refusedAttempts && notLive(world, current.rig()).length > 0; look += 1) {
-        await act(async () => window.dispatchEvent(new Event("focus")));
+        await act(async () => ["blur", "focus"].forEach((type) => window.dispatchEvent(new Event(type))));
         await quiesce(model);
       }
       const waitedFrom = Date.now();

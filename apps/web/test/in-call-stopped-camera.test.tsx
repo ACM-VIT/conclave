@@ -270,6 +270,25 @@ describe("a stopped camera has one owner", () => {
     await pass(10_000);
     expect(notLive(world, call())).toEqual([]);
   });
+
+  it("is tried once when the person comes back to the page, and not when they leave it", async () => {
+    world.failCaptures = ["video"];
+    await act(async () => camera()?.lose());
+    await wait(100_000);
+    const before = cameraRequests().length;
+    const setHidden = async (isHidden: boolean) => {
+      Object.defineProperty(document, "hidden", { configurable: true, value: isHidden });
+      await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+      await rig.settle();
+    };
+    await act(async () => window.dispatchEvent(new Event("blur")));
+    await setHidden(true);
+    expect(cameraRequests()).toHaveLength(before);
+    await setHidden(false);
+    await act(async () => window.dispatchEvent(new Event("focus")));
+    await rig.settle();
+    expect(cameraRequests()).toHaveLength(before + 1);
+  });
 });
 
 describe("a camera that gives pictures", () => {

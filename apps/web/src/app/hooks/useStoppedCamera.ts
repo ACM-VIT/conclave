@@ -66,13 +66,24 @@ export function useStoppedCamera({
       },
     });
     const interval = window.setInterval(watch.check, CAMERA_CHECK_MS);
-    window.addEventListener("focus", watch.wake);
-    document.addEventListener("visibilitychange", watch.wake);
+    let isAway = false;
+    const leave = () => {
+      isAway = true;
+    };
+    const lookIfBack = () => {
+      if (document.hidden) return leave();
+      if (isAway) watch.wake();
+      isAway = false;
+    };
+    window.addEventListener("blur", leave);
+    window.addEventListener("focus", lookIfBack);
+    document.addEventListener("visibilitychange", lookIfBack);
     watchRef.current = watch;
     return () => {
       watchRef.current = null;
-      window.removeEventListener("focus", watch.wake);
-      document.removeEventListener("visibilitychange", watch.wake);
+      window.removeEventListener("blur", leave);
+      window.removeEventListener("focus", lookIfBack);
+      document.removeEventListener("visibilitychange", lookIfBack);
       window.clearInterval(interval);
       watch.close();
     };
