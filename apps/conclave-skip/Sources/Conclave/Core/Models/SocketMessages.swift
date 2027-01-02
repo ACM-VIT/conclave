@@ -1133,6 +1133,11 @@ struct RoomPolicyMutationResponse: Codable {
     }
 }
 
+struct PresenterName: Codable, Equatable {
+    let userId: String
+    let displayName: String
+}
+
 struct AdminMediaEnforcedNotification: Codable {
     let roomId: String?
     let userId: String?
@@ -1141,6 +1146,7 @@ struct AdminMediaEnforcedNotification: Codable {
     let type: String?
     let action: String?
     let reason: String?
+    let replacedBy: PresenterName?
     let producers: [AdminMediaProducer]?
 
     var closedProducers: [AdminMediaProducer] {

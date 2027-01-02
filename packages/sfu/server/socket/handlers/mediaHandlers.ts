@@ -6,6 +6,7 @@ import {
   senderPacketCountsRequestSchema,
   type SenderPacketCountsAnswer,
 } from "@conclave/meeting-core/sender-packet-counts";
+import type { PresenterName } from "@conclave/meeting-core/public-name";
 import { readProducerPacketCounts } from "../../producerPacketCounts.js";
 import type {
   AbortConsumerHandoffData,
@@ -15,6 +16,7 @@ import type {
   ConsumeResponse,
   ConsumerTelemetryNotification,
   ProduceData,
+  ProduceRefusal,
   ProduceResponse,
   ProducerInfo,
   SetConsumerPreferencesBatchData,
@@ -71,6 +73,11 @@ const findOtherPresenter = (room: Room, client: Client): string | null => {
   const presenter = shareId ? room.getProducerInfoById(shareId)?.producerUserId : undefined;
   return presenter && presenter !== client.id ? presenter : null;
 };
+
+const nameOf = (room: Room, userId: string): PresenterName => ({
+  userId,
+  displayName: toDisplayName(room, userId),
+});
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   Boolean(value && typeof value === "object" && !Array.isArray(value));
@@ -679,7 +686,7 @@ export const registerMediaHandlers = (context: ConnectionContext): void => {
     "produce",
     async (
       data: ProduceData,
-      callback: (response: ProduceResponse | { error: string }) => void,
+      callback: (response: ProduceResponse | ProduceRefusal) => void,
     ) => {
       let capacityTransitionReservation:
         | WebcamReceiverCapacityTransitionReservation
@@ -796,7 +803,10 @@ export const registerMediaHandlers = (context: ConnectionContext): void => {
                 currentClient.id,
               );
             } else if (existingScreenShareInfo.producerUserId !== appData.takeOverFrom) {
-              respond(callback, { error: SCREEN_SHARE_TAKEN });
+              respond(callback, {
+                error: SCREEN_SHARE_TAKEN,
+                presenter: nameOf(room, existingScreenShareInfo.producerUserId),
+              });
               return;
             }
           }
@@ -902,18 +912,16 @@ export const registerMediaHandlers = (context: ConnectionContext): void => {
         const otherPresenter = isScreenShareVideo
           ? findOtherPresenter(room, currentClient)
           : null;
-        const screenShareConflictError = (() => {
+        const screenShareConflict = (() => {
           if (otherPresenter && (producer.closed || otherPresenter !== appData.takeOverFrom)) {
-            return SCREEN_SHARE_TAKEN;
+            return { error: SCREEN_SHARE_TAKEN, presenter: nameOf(room, otherPresenter) };
           }
-          if (isScreenShareAudio) {
-            return currentClient.getProducer("video", "screen")
-              ? null
-              : "Screen share audio requires an active screen share";
+          if (isScreenShareAudio && !currentClient.getProducer("video", "screen")) {
+            return { error: "Screen share audio requires an active screen share" };
           }
           return null;
         })();
-        if (screenShareConflictError) {
+        if (screenShareConflict) {
           if (capacityTransitionReservation) {
             room.cancelWebcamReceiverCapacityTransition(
               capacityTransitionReservation,
@@ -923,7 +931,7 @@ export const registerMediaHandlers = (context: ConnectionContext): void => {
           try {
             producer.close();
           } catch {}
-          respond(callback, { error: screenShareConflictError });
+          respond(callback, screenShareConflict);
           return;
         }
 
@@ -1017,13 +1025,15 @@ export const registerMediaHandlers = (context: ConnectionContext): void => {
         }
 
         if (otherPresenter) {
+          const replacedBy = nameOf(room, currentClient.id);
           closeClientProducers({
             io,
             state,
             room,
             userId: otherPresenter,
             selector: { types: ["screen"] },
-            reason: `${toDisplayName(room, currentClient.id)} is presenting now`,
+            reason: `${replacedBy.displayName} is presenting now`,
+            replacedBy,
           });
         }
         if (isScreenShareVideo) {

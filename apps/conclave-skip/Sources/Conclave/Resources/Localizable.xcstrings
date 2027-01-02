@@ -149,6 +149,9 @@
     "%@ is presenting" : {
       "extractionState" : "manual"
     },
+    "%@ is presenting now" : {
+      "extractionState" : "manual"
+    },
     "%@ is presenting. Only one person can share at a time." : {
       "extractionState" : "manual"
     },

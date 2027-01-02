@@ -491,6 +491,24 @@ struct STG5NoticePolicyTests {
         #expect(stage.toast?.kind == NoticeKind.hostMutedYou)
     }
 
+    @Test func losingTheShareNamesTheNewPresenterOrSaysAHostDidIt() throws {
+        func toast(_ replacedBy: String) throws -> MeetingNotice? {
+            let json = "{\"roomId\":\"room-a\",\"userId\":\"you\",\"action\":\"closed\"" + replacedBy
+                + ",\"producers\":[{\"producerId\":\"p1\",\"kind\":\"video\",\"type\":\"screen\"},"
+                + "{\"producerId\":\"p2\",\"kind\":\"audio\",\"type\":\"screen\"}]}"
+            let lost = try JSONDecoder().decode(AdminMediaEnforcedNotification.self, from: Data(json.utf8))
+            let center = MeetingNoticeCenter()
+            _ = center.applyState(host(), nowMillis: 0)
+            for event in MeetingNoticePolicy.events(forEnforcedMedia: lost) { _ = center.post(event, nowMillis: 0) }
+            #expect(center.queue.isEmpty)
+            return center.toast
+        }
+
+        let replaced = try toast(",\"replacedBy\":{\"userId\":\"amara\",\"displayName\":\"Amara\"}")
+        #expect(replaced?.kind == NoticeKind.presenterReplaced && replaced?.name == "Amara")
+        #expect(try toast("")?.kind == NoticeKind.hostStoppedShare)
+    }
+
     @Test func recoveryPostsReconnectingAndReconnectedAnnouncements() {
         let clock = Clock()
         let stage = presenter(clock)

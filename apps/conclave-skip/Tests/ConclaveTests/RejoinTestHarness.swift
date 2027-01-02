@@ -233,6 +233,7 @@ final class RejoinHarness {
             type: nil,
             action: "closed",
             reason: nil,
+            replacedBy: nil,
             producers: [AdminMediaProducer(producerId: producerId, kind: kind, type: type)]
         ))
         return await settle { self.viewModel.state.errorMessage != nil }

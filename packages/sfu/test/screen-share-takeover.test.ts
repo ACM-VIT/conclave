@@ -8,8 +8,9 @@ import { Room } from "../config/classes/Room.js";
 import { registerMediaHandlers } from "../server/socket/handlers/mediaHandlers.js";
 import { createSfuState } from "../server/state.js";
 
-type Answer = { producerId?: string; error?: string };
-type Sent = { reason?: string; producerId?: string };
+type Presenter = { userId: string; displayName: string };
+type Answer = { producerId?: string; error?: string; presenter?: Presenter };
+type Sent = { producerId?: string; replacedBy?: Presenter };
 type Handler = (data: unknown, callback: (answer: Answer) => void) => Promise<void>;
 
 const VP8 = { mimeType: "video/VP8", payloadType: 96, clockRate: 90_000 };
@@ -87,7 +88,7 @@ const startCall = async (...names: string[]) => {
       client,
       shareScreen: (takeOverFrom?: string) => publish("video", takeOverFrom),
       shareSound: () => publish("audio"),
-      told: () => payloadsOf("admin:mediaEnforced").map(({ reason }) => reason),
+      told: () => payloadsOf("admin:mediaEnforced").map(({ replacedBy }) => replacedBy),
       sawClose: () => payloadsOf("producerClosed").map(({ producerId }) => producerId),
     };
   });
@@ -113,7 +114,7 @@ describe("taking over presenting", () => {
     expect(second.error).toBeUndefined();
     expect(shares()).toEqual(["amara video"]);
     expect(room.screenShareProducerId).toBe(second.producerId);
-    expect(priya.told()).toEqual(["Amara is presenting now"]);
+    expect(priya.told()).toEqual([{ userId: "amara", displayName: "Amara" }]);
     expect(ben.sawClose()).toContain(first.producerId);
   });
 
@@ -126,8 +127,23 @@ describe("taking over presenting", () => {
 
     const won = answers.filter(({ producerId }) => producerId);
     expect(won).toHaveLength(1);
-    expect(answers.filter(({ error }) => error === "Screen is already being shared")).toHaveLength(1);
     expect(shares()).toHaveLength(1);
     expect(room.screenShareProducerId).toBe(won[0]?.producerId);
+    const winner = answers[0].producerId ? "Amara" : "Ben";
+    expect(answers.filter(({ error }) => error)).toEqual([
+      { error: "Screen is already being shared", presenter: { userId: winner.toLowerCase(), displayName: winner } },
+    ]);
+  });
+
+  it("tells a presenter who comes back to a taken slot who presents now", async () => {
+    const { room, people } = await startCall("Priya", "Amara");
+    const [priya, amara] = people;
+    const { producerId } = await amara.shareScreen();
+
+    expect(await priya.shareScreen()).toEqual({
+      error: "Screen is already being shared",
+      presenter: { userId: "amara", displayName: "Amara" },
+    });
+    expect(room.screenShareProducerId).toBe(producerId);
   });
 });

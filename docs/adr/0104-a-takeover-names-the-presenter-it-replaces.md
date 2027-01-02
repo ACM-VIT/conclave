@@ -9,14 +9,15 @@ A room has one presenting slot. Until now a second person could not present: the
 
 Between the question and the new share the browser shows its own picker, which can stay open for minutes. In that time the presenter can stop, somebody else can start, or a second person can answer the same question. The picker can also be cancelled.
 
-Phones in calls today stop their capture on `admin:mediaEnforced` and show its `reason` as it is. They know no other message for losing a share.
+`admin:mediaEnforced` is how a presenter learns that the server ended their share. Until now only a host could cause it, so phones never show its `reason`: they say that a host stopped the share. Telling the two cases apart by the words in `reason` would break with the next change of wording.
 
 ## Decision
 
 1. The `produce` of the new screen video carries `takeOverFrom`, the user ID of the presenter the person agreed to replace. The SFU replaces the current share only when that user is still the presenter. Any other share is refused, as before.
 2. The first share stops only once the new producer exists, in the same synchronous step that claims the slot. A cancelled picker, a failed capture or a new presenter who has left changes nothing for the first one.
-3. The replaced presenter gets the existing `admin:mediaEnforced` with "<name> is presenting now". Everyone else gets the usual `producerClosed` and then `newProducer`.
-4. Anyone who may publish a screen may take over, as in Google Meet. Observers and attendees are refused before this check.
+3. The replaced presenter gets the existing `admin:mediaEnforced` with `replacedBy`, the user ID and name of the new presenter. A host who stops a share sends none, so a client says "<name> is presenting now" in the first case and names the host in the second. Everyone else gets the usual `producerClosed` and then `newProducer`.
+4. A refused share names who holds the slot in `presenter`, for somebody who was replaced while they were not connected.
+5. Anyone who may publish a screen may take over, as in Google Meet. Observers and attendees are refused before this check.
 
 ## Consequences
 
@@ -34,9 +35,11 @@ Phones in calls today stop their capture on `admin:mediaEnforced` and show its `
 ## Code
 
 - `packages/sfu/server/socket/handlers/mediaHandlers.ts`: `findOtherPresenter`, `takeOverFrom`
-- `packages/sfu/server/admin/controlPlane.ts`: `closeClientProducers`
+- `packages/sfu/server/admin/controlPlane.ts`: `closeClientProducers`, `replacedBy`
+- `packages/meeting-core/src/public-name.ts`: `PresenterName`
+- `apps/conclave-skip/Sources/Conclave/Features/Meeting/Stage/MeetingNoticePolicy.swift`: `forEnforcedMedia`
 - `apps/web/src/app/hooks/usePresentInstead.ts`: `usePresentInstead`
 - `apps/web/src/app/lib/webcam-codec.ts`: `produceScreenShareTrack`
 - `apps/web/src/app/hooks/useMeetSocket.ts`: `setActiveScreenShareId`
-- `packages/sfu/test/screen-share-takeover.test.ts`: one share is left after a takeover, and after two at once
+- `packages/sfu/test/screen-share-takeover.test.ts`: one share is left after a takeover, and after two at once; who presents now is named
 - `apps/web/test/screen-share-takeover.test.tsx`: the question, a cancelled picker, and the share that stays

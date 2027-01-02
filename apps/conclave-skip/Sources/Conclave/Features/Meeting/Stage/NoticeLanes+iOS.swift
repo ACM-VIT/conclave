@@ -293,6 +293,8 @@ enum NoticeCopy {
             return ConclaveStrings.text("A host lowered your hand.")
         case NoticeKind.hostStoppedShare:
             return ConclaveStrings.text("A host stopped your screen share.")
+        case NoticeKind.presenterReplaced:
+            return ConclaveStrings.format("%@ is presenting now", notice.name)
         case NoticeKind.becameHost:
             return ConclaveStrings.text("You’re now a host.")
         case NoticeKind.lostHost:
