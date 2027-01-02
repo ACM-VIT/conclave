@@ -246,15 +246,13 @@ export const applyHostGrant = (
 };
 
 const promoteNextAdmin = (room: Room): Admin[] | null => {
-  const present = [...room.clients.values()].flatMap((client) => {
+  const candidates = [...room.clients.values()].flatMap((client) => {
     if (client instanceof Admin || client.isObserver || client.isWebinarAttendee) return [];
-    return room.userKeysById.get(client.id) ?? [];
+    const userKey = room.userKeysById.get(client.id);
+    if (!userKey) return [];
+    return [{ userKey, rank: 2 * Number(room.isAbsent(client.id)) + Number(isGuestUserKey(userKey)) }];
   });
-  const accountsFirst = [
-    ...present.filter((userKey) => !isGuestUserKey(userKey)),
-    ...present.filter(isGuestUserKey),
-  ];
-  for (const userKey of accountsFirst) {
+  for (const { userKey } of candidates.sort((one, other) => one.rank - other.rank)) {
     const promoted = applyHostGrant(room, { userKey, basis: "fallback" });
     if (promoted && promoted.length > 0) return promoted;
   }
@@ -388,7 +386,7 @@ const toParticipantSnapshot = (
     cameraOff: !hasLiveVideo,
     producerTransportConnected: Boolean(client.producerTransport),
     consumerTransportConnected: Boolean(client.consumerTransport),
-    pendingDisconnect: room.hasPendingDisconnect(client.id),
+    pendingDisconnect: room.isAbsent(client.id),
     producers,
     consumerCount: consumers.length,
     consumers,
@@ -1226,14 +1224,13 @@ export const clearAllRaisedHands = (io: SocketIOServer, room: Room): number => {
  * Deterministically remove a client from a room RIGHT NOW as part of a
  * moderation action (kick / block).
  *
- * Why this exists: a normal network drop schedules a ~15s disconnect grace
- * (Room.scheduleDisconnect / disconnectHandlers) during which the client's
- * producers keep flowing. If a host kicks/blocks that user concurrently, calling
- * `socket.disconnect(true)` on the already-dead socket is a no-op and does NOT
- * cancel the pending grace, so media would keep flowing for the full grace
- * window. Here the seat ends at once through `teardownClient`, the same
- * teardown a disconnect runs, so media, a transcript relay and everything
- * else the seat holds stop now.
+ * Why this exists: a normal network drop keeps the seat for a while
+ * (`seatAbsence.ts`), during which the client's producers keep flowing. If a
+ * host kicks/blocks that user concurrently, calling `socket.disconnect(true)`
+ * on the already-dead socket is a no-op and does NOT cancel the pending grace,
+ * so media would keep flowing for the full grace window. Here the seat ends at
+ * once through `teardownClient`, the same teardown a disconnect runs, so media,
+ * a transcript relay and everything else the seat holds stop now.
  */
 export const forceRemoveClientNow = (options: {
   io: SocketIOServer;
@@ -1249,6 +1246,43 @@ export const forceRemoveClientNow = (options: {
   cleanupRoom(state, room);
   if (removed && handOff) ensureHost(io, state, room);
   return removed;
+};
+
+export const vacateSeat = (options: {
+  state: SfuState;
+  room: Room;
+  userId: string;
+  peers: Peers;
+  replacedBy?: string;
+}): void => {
+  const { state, room, userId, peers, replacedBy } = options;
+  const roomKey = room.channelId;
+  for (const removal of room.apps.clearUserAwareness(userId)) {
+    peers.emit("apps:awareness", {
+      appId: removal.appId,
+      awarenessUpdate: removal.awarenessUpdate,
+    } satisfies AppsAwarenessData);
+  }
+
+  room.removeClient(userId);
+  if (replacedBy) {
+    state.transcriptRelays.handOver({ roomKey, fromUserId: userId, toUserId: replacedBy });
+    return;
+  }
+  state.transcriptRelays.releaseSeat({ roomKey, userId }).catch((error) => {
+    Logger.warn(`Transcript SFU relay stop for ${userId} in room ${roomKey} failed: ${error}`);
+  });
+};
+
+export const tellWhoLeft = (options: {
+  room: Room;
+  seat: Client;
+  peers: Peers;
+  replacedBy?: string;
+}): void => {
+  const { room, seat, peers, replacedBy } = options;
+  if (seat.isWebinarAttendee) return;
+  peers.emit("userLeft", { userId: seat.id, roomId: room.id, ...(replacedBy ? { replacedBy } : {}) });
 };
 
 /**
@@ -1267,39 +1301,20 @@ export const teardownClient = (options: {
   userId: string;
   // Who is told the seat left: the room, or everyone in it but the leaving
   // socket when it is moving to another room.
-  peers?: { emit: (event: string, payload: unknown) => unknown };
+  peers?: Peers;
+  replacedBy?: string;
 }): { removed: boolean; wasAdmin: boolean } => {
   const { io, state, room, userId } = options;
   const target = room.getClient(userId);
-  // Cancel any in-flight disconnect grace so the timer cannot run again.
-  room.clearPendingDisconnect(userId);
+  room.regainLine(userId);
   if (!target) return { removed: false, wasAdmin: false };
 
-  const roomChannelId = room.channelId;
   const wasAdmin = target instanceof Admin && !target.isObserver;
-  const peers = options.peers ?? io.to(roomChannelId);
+  const peers = options.peers ?? io.to(room.channelId);
 
-  // Clear awareness before removing the client so peers stop seeing its cursor.
-  for (const removal of room.apps.clearUserAwareness(userId)) {
-    peers.emit("apps:awareness", {
-      appId: removal.appId,
-      awarenessUpdate: removal.awarenessUpdate,
-    } satisfies AppsAwarenessData);
-  }
-
-  room.removeClient(userId);
-  state.transcriptRelays
-    .releaseSeat({ roomKey: roomChannelId, userId })
-    .catch((error) => {
-      Logger.warn(
-        `Transcript SFU relay stop for ${userId} in room ${roomChannelId} failed: ${error}`,
-      );
-    });
+  vacateSeat({ state, room, userId, peers, replacedBy: options.replacedBy });
   runDetached("Syncing the room's transcript relay", () => state.transcriptRelays.syncRoom(room));
-
-  if (!target.isWebinarAttendee) {
-    peers.emit("userLeft", { userId, roomId: room.id });
-  }
+  tellWhoLeft({ room, seat: target, peers, replacedBy: options.replacedBy });
   emitWebinarAttendeeCountChanged(io, state, room);
   emitWebinarFeedChanged(io, state, room);
   const quality = room.updateVideoQuality();

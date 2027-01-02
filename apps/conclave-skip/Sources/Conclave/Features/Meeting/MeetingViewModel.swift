@@ -61,6 +61,7 @@ enum PendingPreAckRosterEvent {
     case handRaised(HandRaisedNotification)
     case participantMuted(ParticipantMutedNotification)
     case participantCameraOff(ParticipantCameraOffNotification)
+    case participantConnectionState(ParticipantConnectionStateNotification)
 
     var roomId: String? {
         switch self {
@@ -79,6 +80,8 @@ enum PendingPreAckRosterEvent {
         case .participantMuted(let notification):
             return notification.roomId
         case .participantCameraOff(let notification):
+            return notification.roomId
+        case .participantConnectionState(let notification):
             return notification.roomId
         }
     }
@@ -961,7 +964,7 @@ final class MeetingViewModel {
                 return normalizedParticipantUserId(notification.userId).map(state.isRemoteParticipantUserId) ?? false
             case .participantCameraOff(let notification):
                 return normalizedParticipantUserId(notification.userId).map(state.isRemoteParticipantUserId) ?? false
-            case .userLeft, .activeSpeakerChanged:
+            case .userLeft, .activeSpeakerChanged, .participantConnectionState:
                 return false
             }
         }) {
@@ -2265,6 +2268,10 @@ final class MeetingViewModel {
             let eventContext = self.currentSocketEventContext()
             Task { @MainActor in
                 guard self.isCurrentSocketEvent(eventContext, roomId: notification.roomId) else { return }
+                if self.shouldBufferRoomSnapshotDuringJoin {
+                    self.appendPendingPreAckRosterEvent(.participantConnectionState(notification))
+                    return
+                }
                 self.applyParticipantConnectionState(notification)
             }
         }
@@ -3878,6 +3885,8 @@ final class MeetingViewModel {
                 endShellRefreshBatch()
                 await applyParticipantCameraOffNotification(notification, context: replayContext)
                 beginShellRefreshBatch()
+            case .participantConnectionState(let notification):
+                applyParticipantConnectionState(notification)
             }
         }
         endShellRefreshBatch()
