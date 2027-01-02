@@ -2767,7 +2767,7 @@ export function useMeetMedia({
       known,
       devices,
       { microphone: !isFollowing, speaker: !followsSystem(selectedAudioOutputDeviceId) },
-      [mayAskAgain ? null : lostMicrophoneIdRef.current, selectedAudioOutputDeviceId],
+      [mayAskAgain ? null : lostMicrophoneIdRef.current, selectedAudioInputDeviceId, selectedAudioOutputDeviceId],
     );
     if (offer) setConnectedDeviceOffer(offer);
     else dismissConnectedDevice();
