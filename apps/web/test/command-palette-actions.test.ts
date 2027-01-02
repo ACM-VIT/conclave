@@ -56,7 +56,7 @@ describe("buildPaletteActions", () => {
 
   it("disables new video publishing in audio-only mode", () => {
     const actions = buildPaletteActions(
-      baseProps({ isAudioOnly: true }),
+      baseProps({ isAudioOnly: true, screenShareBlock: "audio-only" }),
       noDevices,
     );
     const camera = actions.find((action) => action.id === "camera");

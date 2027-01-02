@@ -131,7 +131,7 @@ import { hasUnseenMeetingQuestion, useMeetingQa } from "../hooks/useMeetingQa";
 import { useMeetingPolls } from "../hooks/useMeetingPolls";
 import { recapProblemText, useMeetingRecap } from "../hooks/useMeetingRecap";
 import { useReconnectHold } from "../hooks/useHeldThroughReconnect";
-import { canShareScreen } from "../lib/media-captures";
+import type { ScreenShareBlock } from "../lib/screen-share-block";
 import { panelAppNeedsServerUpdate } from "../lib/panel-app-availability";
 import {
   GAME_DOCK_DEFAULT_WIDTH,
@@ -264,6 +264,7 @@ interface MeetsMainContentProps {
   toggleMute: () => void;
   toggleCamera: () => void;
   toggleScreenShare: () => void;
+  screenShareBlock: ScreenShareBlock | null;
   toggleChat: () => void;
   toggleHandRaised: () => void;
   sendReaction: (reaction: ReactionOption) => void;
@@ -558,6 +559,7 @@ export default function MeetsMainContent({
   toggleMute,
   toggleCamera,
   toggleScreenShare,
+  screenShareBlock,
   toggleChat,
   toggleHandRaised,
   sendReaction,
@@ -2093,7 +2095,8 @@ export default function MeetsMainContent({
     reactionOptions,
     onToggleMute: toggleMute,
     onToggleCamera: toggleCamera,
-    onToggleScreenShare: canShareScreen() ? toggleScreenShare : undefined,
+    onToggleScreenShare: screenShareBlock === "unsupported" ? undefined : toggleScreenShare,
+    screenShareBlock,
     onToggleChat: handleToggleChat,
     onToggleTranscript: handleToggleTranscript,
     isAiSettingsOpen: isAiPanelOpen,

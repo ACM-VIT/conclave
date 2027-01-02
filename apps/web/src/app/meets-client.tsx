@@ -170,6 +170,7 @@ import {
 } from "./lib/network-information";
 import { resolveEffectiveCameraPublishSettings } from "./lib/media-quality-settings";
 import { isSelfViewMirrored, writeMirrorMyVideo } from "./lib/mirror-my-video";
+import { findScreenShareBlock } from "./lib/screen-share-block";
 import { ServerError } from "./lib/server-error";
 import {
   clearMediaDeviceError,
@@ -2360,7 +2361,16 @@ export default function MeetsClient({
     }
     return null;
   }, [activeScreenShareId, isScreenSharing, participants]);
-  const presentInstead = usePresentInstead({ presenterId, toggleScreenShare });
+  const screenShareBlock = findScreenShareBlock({
+    isScreenSharing,
+    isWatching: isWebinarAttendee,
+    isAudioOnly: viewSettings.audioOnlyMode,
+  });
+  const presentInstead = usePresentInstead({
+    presenterId,
+    isBlocked: screenShareBlock !== null,
+    toggleScreenShare,
+  });
 
   useHotkey(HOTKEYS.toggleScreenShare.keys, presentInstead.shareScreen, {
     enabled: connectionState === "joined",
@@ -3528,6 +3538,7 @@ export default function MeetsClient({
         toggleMute={toggleMute}
         toggleCamera={toggleCamera}
         toggleScreenShare={presentInstead.shareScreen}
+        screenShareBlock={screenShareBlock}
         toggleChat={toggleChat}
         toggleHandRaised={toggleHandRaised}
         sendReaction={sendReaction}

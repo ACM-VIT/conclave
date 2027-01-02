@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import PresentInsteadDialog from "../src/app/components/PresentInsteadDialog";
 import { usePresentInstead } from "../src/app/hooks/usePresentInstead";
+import { findScreenShareBlock } from "../src/app/lib/screen-share-block";
 import { createInCallRig, installMediaWorld, World, type InCallRig } from "./in-call-rig";
 
 const OLD_SHARE_CLEANED_UP_MS = 1700;
@@ -85,8 +86,14 @@ describe("the share button while somebody presents", () => {
   let root: Root;
   const toggleScreenShare = vi.fn(async () => {});
 
-  function Call({ presenterId }: { presenterId: string | null }) {
-    const { isAsking, shareScreen, answer } = usePresentInstead({ presenterId, toggleScreenShare });
+  type Mode = { isWatching?: boolean; isAudioOnly?: boolean };
+
+  function Call({ presenterId, isWatching = false, isAudioOnly = false }: Mode & { presenterId: string | null }) {
+    const { isAsking, shareScreen, answer } = usePresentInstead({
+      presenterId,
+      isBlocked: findScreenShareBlock({ isScreenSharing: false, isWatching, isAudioOnly }) !== null,
+      toggleScreenShare,
+    });
     return (
       <>
         <button type="button" onClick={shareScreen}>Share screen</button>
@@ -95,13 +102,14 @@ describe("the share button while somebody presents", () => {
     );
   }
 
-  const show = (presenterId: string | null) => act(async () => root.render(<Call presenterId={presenterId} />));
+  const show = (presenterId: string | null, mode?: Mode) =>
+    act(async () => root.render(<Call presenterId={presenterId} {...mode} />));
   const press = (label: string) =>
     act(async () => [...host.querySelectorAll("button")].find((button) => button.textContent === label)?.click());
   const dialog = () => host.querySelector("[role=dialog]")?.textContent ?? null;
 
   beforeEach(() => {
-    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    installMediaWorld(new World());
     toggleScreenShare.mockClear();
     host = document.body.appendChild(document.createElement("div"));
     root = createRoot(host);
@@ -135,6 +143,17 @@ describe("the share button while somebody presents", () => {
     expect(dialog()).toBeNull();
 
     await show("priya");
+    expect(dialog()).toBeNull();
+  });
+
+  it.each([{ isAudioOnly: true }, { isWatching: true }])("asks nobody who cannot share: %o", async (mode) => {
+    await show("priya", mode);
+    await press("Share screen");
+    expect(dialog()).toBeNull();
+
+    await show("priya");
+    await press("Share screen");
+    await show("priya", mode);
     expect(dialog()).toBeNull();
   });
 });
