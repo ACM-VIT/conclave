@@ -29,7 +29,7 @@ class S1bJoinIdentityBridgeTests {
     private fun home(rejoinId: String?, rows: List<RecentMeetingRow>): HomeSnapshot = HomeSnapshot(
         revision = 1, noticeKind = HomeNoticeKind.none,
         card = if (rejoinId == null) null
-        else HomeCard(kind = HomeCardKind.left, recentId = rejoinId, roomLabel = "Rejoin", endedAtText = "", minutes = 0),
+        else HomeCard(kind = HomeCardKind.left, recentId = rejoinId, roomLabel = "Rejoin", endedAtText = "", minutes = 0, isWebinar = false),
         recents = skip.lib.Array(rows), isSignedIn = false, accountName = "", accountSeed = "", updateRequired = false, storeURL = "",
     )
 

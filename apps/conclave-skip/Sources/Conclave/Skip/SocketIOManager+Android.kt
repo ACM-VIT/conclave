@@ -196,6 +196,7 @@ internal object SocketEvent {
     val setVideoQuality = SfuServerEvent.setVideoQuality.rawValue
     val redirect = SfuServerEvent.redirect.rawValue
     val kicked = SfuServerEvent.kicked.rawValue
+    val seatMoved = SfuServerEvent.seatMoved.rawValue
     val roomClosed = SfuServerEvent.roomClosed.rawValue
     val roomEnded = SfuServerEvent.roomEnded.rawValue
     val roomRecoveryPass = SfuServerEvent.roomRecoveryPass.rawValue
@@ -271,6 +272,7 @@ internal class SocketIOManager {
     internal var onHostChanged: ((HostChangedNotification) -> Unit)? = null
     internal var onAdminUsersChanged: ((AdminUsersChangedNotification) -> Unit)? = null
     internal var onKicked: ((KickedNotification) -> Unit)? = null
+    internal var onSeatMoved: ((SeatMovedNotification) -> Unit)? = null
     internal var onRoomClosed: ((RoomClosedNotification) -> Unit)? = null
     internal var onRoomEnded: ((RoomEndedNotification) -> Unit)? = null
     internal var onServerRestarting: ((ServerRestartingNotification) -> Unit)? = null
@@ -3739,6 +3741,13 @@ internal class SocketIOManager {
                 ?: KickedNotification(reason = null, roomId = null)
             if (!terminalRoomEventMatchesActiveOrPending(notification.roomId)) return@Listener
             onKicked?.invoke(notification)
+        })
+
+        socket.on(SocketEvent.seatMoved, Emitter.Listener { args ->
+            if (this.socket !== socket) return@Listener
+            val notification = decode<SeatMovedNotification>(args.firstOrNull()) ?: return@Listener
+            if (!terminalRoomEventMatchesActiveOrPending(notification.roomId)) return@Listener
+            onSeatMoved?.invoke(notification)
         })
 
         socket.on(SocketEvent.roomClosed, Emitter.Listener { args ->

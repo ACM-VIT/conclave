@@ -1847,6 +1847,15 @@ final class MeetingViewModel {
             }
         }
 
+        socketManager.onSeatMoved = { [weak self] notification in
+            guard let self = self else { return }
+            let eventContext = self.currentSocketEventContext()
+            Task { @MainActor in
+                guard self.isCurrentSocketEvent(eventContext, roomId: notification.roomId) else { return }
+                await self.finishMeetingEnded(showNotice: false, message: nil, outcome: .moved)
+            }
+        }
+
         socketManager.onRoomClosed = { [weak self] notification in
             guard let self = self else { return }
             let eventContext = self.currentSocketEventContext()

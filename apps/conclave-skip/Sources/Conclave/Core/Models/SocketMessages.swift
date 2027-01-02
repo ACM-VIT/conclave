@@ -1601,6 +1601,10 @@ struct RoomClosedNotification: Codable {
     let reason: String?
 }
 
+struct SeatMovedNotification: Codable {
+    let roomId: String?
+}
+
 struct KickedNotification: Codable {
     let reason: String?
     let roomId: String?

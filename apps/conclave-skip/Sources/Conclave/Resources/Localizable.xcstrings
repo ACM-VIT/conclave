@@ -5705,6 +5705,9 @@
     "This version can’t join meetings" : {
       "extractionState" : "manual"
     },
+    "This webinar has ended" : {
+      "extractionState" : "manual"
+    },
     "Try again" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -6808,6 +6811,9 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "Your call moved" : {
+      "extractionState" : "manual"
+    },
     "Your camera and mic stay off" : {
       "extractionState" : "manual"
     },
@@ -6915,6 +6921,9 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "Your webinar moved" : {
+      "extractionState" : "manual"
+    },
     "Your word: %@" : {
       "extractionState" : "manual"
     },
@@ -6928,6 +6937,9 @@
       "extractionState" : "manual"
     },
     "You’ll stay in this call as a guest." : {
+      "extractionState" : "manual"
+    },
+    "You’re in it on another device." : {
       "extractionState" : "manual"
     },
     "You’re Invited on Stage" : {

@@ -425,6 +425,10 @@
     <string name="pm_home_lost_connection">You lost your connection</string>
     <string name="pm_home_ended_by_host">The host ended the meeting</string>
     <string name="pm_home_removed">You were removed</string>
+    <string name="pm_home_moved">Your call moved</string>
+    <string name="pm_home_webinar_moved">Your webinar moved</string>
+    <string name="pm_home_moved_detail">You’re in it on another device.</string>
+    <string name="pm_home_webinar_ended">This webinar has ended</string>
     <string name="pm_length_minutes">%1$d min</string>
     <string name="pm_length_hours">%1$d hr</string>
     <string name="pm_length_hours_minutes">%1$d hr %2$d min</string>

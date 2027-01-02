@@ -61,7 +61,7 @@ enum RecentMeetingsPolicy {
 
     static func rejoinCandidate(_ records: [RecentMeetingRecord], nowMillis: Double) -> RecentMeetingRecord? {
         guard let newest = records.first, newest.endedAtMillis > 0 else { return nil }
-        guard let end = newest.recentEnd, end == .left || end == .connectionLost else { return nil }
+        guard let end = newest.recentEnd, end == .left || end == .connectionLost || end == .moved else { return nil }
         guard nowMillis - newest.endedAtMillis < rejoinWindowMillis else { return nil }
         return newest
     }

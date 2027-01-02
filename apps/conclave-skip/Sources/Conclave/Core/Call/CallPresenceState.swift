@@ -13,7 +13,7 @@ enum CallSurfaceStatus: String, CaseIterable, Equatable {
 }
 
 enum CallEndReason: String, CaseIterable, Equatable {
-    case none, userLeft, endedByHost, removed, denied, connectionLost, serverDisconnected, joinFailed, cancelledWhileWaiting
+    case none, userLeft, endedByHost, moved, removed, denied, connectionLost, serverDisconnected, joinFailed, cancelledWhileWaiting
 }
 
 enum AudioInterruptionKind: String, CaseIterable, Equatable {

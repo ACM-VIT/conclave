@@ -19,7 +19,7 @@ enum MeetingNoticeKind: String, CaseIterable, Equatable {
 }
 
 enum MeetingTerminalOutcomeKind: String, CaseIterable, Equatable {
-    case left, endedByYou, endedByHost, roomClosed, removed, denied, joinFailed, connectionLost, serverDisconnected
+    case left, endedByYou, endedByHost, roomClosed, moved, removed, denied, joinFailed, connectionLost, serverDisconnected
 }
 
 enum MeetingEntryOrigin: String, CaseIterable, Equatable {

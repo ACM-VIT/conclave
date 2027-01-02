@@ -150,7 +150,7 @@ struct PremeetingPresenterTests {
                 #expect(decide(phase, outcome: kind) == PremeetingRootDecision.failedEntry, "\(kind) before the call")
             }
         }
-        for kind in [MeetingTerminalOutcomeKind.left, .endedByYou] {
+        for kind in [MeetingTerminalOutcomeKind.left, .endedByYou, .moved] {
             #expect(decide(.outcome, outcome: kind) == PremeetingRootDecision.home, "\(kind)")
         }
         #expect(PremeetingRootPolicy.recentEnd(.serverDisconnected, entryOrigin: .initial) == .connectionLost)

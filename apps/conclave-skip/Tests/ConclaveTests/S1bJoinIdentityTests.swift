@@ -25,7 +25,7 @@ struct S1bJoinIdentityTests {
     private func home(rejoinId: String?, rows: [RecentMeetingRow]) -> HomeSnapshot {
         var card: HomeCard? = nil
         if let rejoinId {
-            card = HomeCard(kind: .left, recentId: rejoinId, roomLabel: "Rejoin", endedAtText: "", minutes: 0)
+            card = HomeCard(kind: .left, recentId: rejoinId, roomLabel: "Rejoin", endedAtText: "", minutes: 0, isWebinar: false)
         }
         return HomeSnapshot(revision: 1, noticeKind: .none, card: card, recents: rows, isSignedIn: false,
                             accountName: "", accountSeed: "", updateRequired: false, storeURL: "")

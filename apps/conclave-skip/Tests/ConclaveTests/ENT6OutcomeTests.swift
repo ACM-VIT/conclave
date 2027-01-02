@@ -43,7 +43,7 @@ struct ENT6OutcomeTests {
                 "a cancelled join never replaces an earlier call's context")
         #expect(RejoinContextPolicy.decision(kind: .joinFailed, entryOrigin: .recovery, hasBeenAdmittedThisSession: true) == .capture)
         #expect(RejoinContextPolicy.decision(kind: .joinFailed, entryOrigin: .initial, hasBeenAdmittedThisSession: false) == .keep)
-        for kind in [MeetingTerminalOutcomeKind.removed, .denied, .endedByHost, .endedByYou, .roomClosed] {
+        for kind in [MeetingTerminalOutcomeKind.moved, .removed, .denied, .endedByHost, .endedByYou, .roomClosed] {
             #expect(RejoinContextPolicy.decision(kind: kind, entryOrigin: .recovery, hasBeenAdmittedThisSession: true) == .clear, "\(kind)")
         }
         #expect(RejoinContextPolicy.matches(rejoinRoomId: " Lily-Zoro-Iris ", roomId: "lily-zoro-iris"))
@@ -55,7 +55,7 @@ struct ENT6OutcomeTests {
         let cards: [(MeetingTerminalOutcomeKind, MeetingEntryOrigin, HomeCardKind)] = [
             (.left, .initial, .left), (.connectionLost, .initial, .lostConnection), (.serverDisconnected, .initial, .lostConnection),
             (.joinFailed, .recovery, .lostConnection), (.removed, .initial, .removed), (.endedByHost, .initial, .endedByHost),
-            (.roomClosed, .initial, .closed)
+            (.roomClosed, .initial, .closed), (.moved, .initial, .moved)
         ]
         for (kind, origin, card) in cards {
             let presenter = presenter()
@@ -74,7 +74,7 @@ struct ENT6OutcomeTests {
     }
 
     @Test func aCardOffersRejoinOrACloseButtonNeverBoth() {
-        let rejoins: Set<HomeCardKind> = [.left, .lostConnection]
+        let rejoins: Set<HomeCardKind> = [.left, .lostConnection, .moved]
         let closes: Set<HomeCardKind> = [.endedByHost, .closed, .removed]
         for kind in HomeCardKind.allCases {
             #expect(kind.canRejoin == rejoins.contains(kind), "\(kind)")
@@ -97,6 +97,19 @@ struct ENT6OutcomeTests {
         #expect(presenter.home.recents.first?.roomId == Self.room)
         presenter.apply(outcome(.endedByHost).withIdentity(isSignedIn: false, accountName: "x", accountSeed: ""))
         #expect(presenter.home.card == nil, "a closed card does not come back")
+    }
+
+    @Test func aViewerReadsThatTheWebinarEndedAndNotTheMeeting() {
+        for kind in [MeetingTerminalOutcomeKind.endedByHost, .roomClosed, .moved] {
+            for isViewer in [false, true] {
+                let presenter = presenter()
+                presenter.apply(PremeetingInputs.make(callSession: 1, phase: .inCall, roomLabel: Self.room, isWebinarAttendee: isViewer,
+                                                      hasBeenAdmittedThisSession: true, currentRoomId: Self.room,
+                                                      currentJoinMode: isViewer ? .webinarAttendee : .meeting))
+                presenter.apply(outcome(kind))
+                #expect(presenter.home.card?.isWebinar == isViewer, "\(kind)")
+            }
+        }
     }
 
     @Test func aRejoinCardIsNotClosedByMistake() {

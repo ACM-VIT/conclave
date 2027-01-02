@@ -237,6 +237,7 @@ private enum SocketEvent {
     static let setVideoQuality = SfuServerEvent.setVideoQuality.rawValue
     static let redirect = SfuServerEvent.redirect.rawValue
     static let kicked = SfuServerEvent.kicked.rawValue
+    static let seatMoved = SfuServerEvent.seatMoved.rawValue
     static let roomClosed = SfuServerEvent.roomClosed.rawValue
     static let roomEnded = SfuServerEvent.roomEnded.rawValue
     static let roomRecoveryPass = SfuServerEvent.roomRecoveryPass.rawValue
@@ -329,6 +330,7 @@ final class SocketIOManager {
     var onHostChanged: ((HostChangedNotification) -> Void)?
     var onAdminUsersChanged: ((AdminUsersChangedNotification) -> Void)?
     var onKicked: ((KickedNotification) -> Void)?
+    var onSeatMoved: ((SeatMovedNotification) -> Void)?
     var onRoomClosed: ((RoomClosedNotification) -> Void)?
     var onRoomEnded: ((RoomEndedNotification) -> Void)?
     var onServerRestarting: ((ServerRestartingNotification) -> Void)?
@@ -2448,6 +2450,14 @@ final class SocketIOManager {
                 ?? KickedNotification(reason: nil, roomId: nil)
             guard self.terminalRoomEventMatchesActiveOrPending(notification.roomId) else { return }
             self.onKicked?(notification)
+        }
+
+        socket.on(SocketEvent.seatMoved) { [weak self] data, _ in
+            guard let self,
+                  self.socket === socket,
+                  let notification = data.first.flatMap({ self.decode(SeatMovedNotification.self, from: $0) }),
+                  self.terminalRoomEventMatchesActiveOrPending(notification.roomId) else { return }
+            self.onSeatMoved?(notification)
         }
 
         socket.on(SocketEvent.roomClosed) { [weak self] data, _ in
