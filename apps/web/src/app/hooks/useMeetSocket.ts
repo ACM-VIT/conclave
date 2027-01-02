@@ -4034,6 +4034,13 @@ export function useMeetSocket({
       pendingProducerRetryTimeoutRef,
     ],
   );
+  useEffect(
+    () => () => {
+      if (pendingProducerRetryTimeoutRef.current) window.clearTimeout(pendingProducerRetryTimeoutRef.current);
+      pendingProducerRetryTimeoutRef.current = null;
+    },
+    [pendingProducerRetryTimeoutRef],
+  );
 
   const attemptIceRestart = useCallback(
     async (
