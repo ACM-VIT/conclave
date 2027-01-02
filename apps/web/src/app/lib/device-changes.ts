@@ -39,7 +39,7 @@ export const connectedDevice = (
   taken: readonly (string | null | undefined)[],
 ): ConnectedDevice | null => {
   const added = (kind: MediaDeviceKind) =>
-    devices.find(
+    devices.filter(
       (device) =>
         device.kind === kind &&
         device.label &&
@@ -48,8 +48,9 @@ export const connectedDevice = (
         !taken.includes(device.deviceId) &&
         !known.some((other) => other.kind === kind && other.deviceId === device.deviceId),
     );
-  const microphone = offers.microphone ? added("audioinput") : undefined;
-  const speaker = offers.speaker ? added("audiooutput") : undefined;
+  const [microphone] = offers.microphone ? added("audioinput") : [];
+  const speakers = offers.speaker ? added("audiooutput") : [];
+  const speaker = microphone ? speakers.find(({ groupId }) => groupId && groupId === microphone.groupId) : speakers[0];
   const device = microphone ?? speaker;
   return device
     ? { label: spokenLabel(device.label), microphoneId: microphone?.deviceId, speakerId: speaker?.deviceId }

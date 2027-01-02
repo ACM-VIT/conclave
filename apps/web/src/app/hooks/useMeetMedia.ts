@@ -221,6 +221,8 @@ interface UseMeetMediaOptions {
   isPublishingJoinMedia?: boolean;
 }
 
+type MicrophoneSwitch = "switched" | "unused" | "failed";
+
 type MediaToggleAnswer =
   | { ok: true }
   | { ok: false; answered: boolean; error: string };
@@ -311,6 +313,8 @@ const hasInputDeviceId = (
 
 const getFallbackInputDeviceId = (devices: readonly MediaDeviceInfo[]) =>
   devices.find((device) => device.label && device.deviceId)?.deviceId;
+
+const mayAskForAnotherMicrophone = (): boolean => detectBrowserFamily(navigator.userAgent) === "firefox";
 
 const DEVICE_CHANGE_SETTLE_MS = 350;
 const CONNECTED_DEVICE_OFFER_MS = 20_000;
@@ -1592,9 +1596,13 @@ export function useMeetMedia({
       );
       if (replacement && picks[replacement.kind] === inputPicksRef.current[replacement.kind]) {
         const { kind, missingId, deviceId } = replacement;
-        if (kind === "audio") lostMicrophoneIdRef.current = missingId;
-        const select = kind === "audio" ? setSelectedAudioInputDeviceId : setSelectedVideoInputDeviceId;
-        select((current) => (current === missingId ? deviceId : current));
+        if (kind === "audio") {
+          const systemId = followsSystem(deviceId) ? deviceId : undefined;
+          lostMicrophoneIdRef.current = missingId;
+          setSelectedAudioInputDeviceId((current) => (current === missingId ? systemId : current));
+        } else {
+          setSelectedVideoInputDeviceId((current) => (current === missingId ? deviceId : current));
+        }
       }
       return stream;
     },
@@ -2380,10 +2388,10 @@ export function useMeetMedia({
 
   const ownsInputDevices = connectionState === "joined" || isEnteringMeeting;
   const switchMicrophone = useCallback(
-    async (deviceId: string | undefined, isNeeded: () => boolean = () => true): Promise<boolean> => {
+    async (deviceId: string | undefined, isNeeded: () => boolean = () => true): Promise<MicrophoneSwitch> => {
       const pick = inputPicksRef.current.audio;
-      if (!ownsInputDevices) return false;
-      let isSwitched = false;
+      let result: MicrophoneSwitch = "failed";
+      if (!ownsInputDevices) return result;
       const liveMicrophone = () => getFirstLiveTrack(localStreamRef.current?.getAudioTracks() ?? []);
       const microphoneInUse = () => {
         const producer = audioProducerRef.current;
@@ -2391,8 +2399,14 @@ export function useMeetMedia({
       };
       const generation = captureGeneration();
       const switchHolds = () => generation === captureGeneration() && !mediaOperationsDisposedRef.current;
+      const maySwitch = () => {
+        if (!switchHolds()) return false;
+        if (microphoneInUse()) return true;
+        result = "unused";
+        return false;
+      };
       await runMicTrackOperation(async () => {
-        if (!switchHolds() || !microphoneInUse() || !isNeeded()) return;
+        if (!maySwitch() || !isNeeded()) return;
 
         const stagedTracks = new Set<MediaStreamTrack>();
         const stopPendingTracks = () => {
@@ -2413,11 +2427,11 @@ export function useMeetMedia({
           const audioTracks = newStream.getAudioTracks();
           for (const track of audioTracks) stagedTracks.add(track);
           const rawAudioTrack = audioTracks[0];
-          if (!rawAudioTrack || !switchHolds() || !microphoneInUse()) return;
+          if (!rawAudioTrack || !maySwitch()) return;
 
           const newAudioTrack = await prepareAudioPublishTrack(rawAudioTrack, generation);
           stagedTracks.add(newAudioTrack);
-          if (!switchHolds() || !microphoneInUse()) return;
+          if (!maySwitch()) return;
 
           setNoiseCancellationTrackEnabled(newAudioTrack, false);
           const previousStream = localStreamRef.current;
@@ -2442,7 +2456,7 @@ export function useMeetMedia({
           stagedTracks.delete(rawAudioTrack);
           stagedTracks.delete(newAudioTrack);
           stopTracksExcept(previousAudioTracks, [newAudioTrack]);
-          isSwitched = true;
+          result = "switched";
         } catch (err) {
           if (switchHolds() && !isCaptureReleased(err)) {
             logCallError("[Meets] Failed to switch audio input device", err);
@@ -2456,7 +2470,7 @@ export function useMeetMedia({
           stopPendingTracks();
         }
       });
-      return isSwitched;
+      return result;
     },
     [
       ownsInputDevices,
@@ -2652,7 +2666,10 @@ export function useMeetMedia({
     if (speakerId) void handleAudioOutputDeviceChange(speakerId);
   }, [connectedDeviceOffer, handleAudioInputDeviceChange, handleAudioOutputDeviceChange]);
 
-  const settleMicrophone = async (devices: readonly MediaDeviceInfo[], isFollowing: boolean): Promise<void> => {
+  const settleMicrophone = async (
+    devices: readonly MediaDeviceInfo[],
+    { isFollowing, mayAskAgain }: { isFollowing: boolean; mayAskAgain: boolean },
+  ): Promise<void> => {
     const microphones = getInputDevices(devices, "audioinput");
     const pick = inputPicksRef.current.audio;
     const isStillWanted = () => pick === inputPicksRef.current.audio;
@@ -2662,10 +2679,11 @@ export function useMeetMedia({
     };
 
     const lostId = lostMicrophoneIdRef.current;
-    if (lostId && hasInputDeviceId(microphones, lostId)) {
+    if (lostId && !mayAskAgain && hasInputDeviceId(microphones, lostId)) {
+      const result = await switchMicrophone(lostId, isStillWanted);
+      if (result === "failed" || !isStillWanted()) return;
       lostMicrophoneIdRef.current = null;
       setSelectedAudioInputDeviceId(lostId);
-      await switchMicrophone(lostId, isStillWanted);
       return;
     }
 
@@ -2686,7 +2704,8 @@ export function useMeetMedia({
       });
       lostMicrophoneIdRef.current = selectedAudioInputDeviceId ?? null;
       setSelectedAudioInputDeviceId(nextDeviceId);
-      if (system) await switchMicrophone(nextDeviceId, () => isStillWanted() && !runsOnSystem());
+      const isWorthAsking = () => !mayAskAgain || microphoneChosen();
+      if (system) await switchMicrophone(nextDeviceId, () => isStillWanted() && !runsOnSystem() && isWorthAsking());
       else if (microphoneChosen() || audioProducerRef.current) requestAudioProducerRecovery();
       return;
     }
@@ -2694,7 +2713,7 @@ export function useMeetMedia({
     const isElsewhere = () => liveMicrophone()?.readyState === "live" && !runsOnSystem();
     if (isFollowing && system && isElsewhere()) {
       if (followedMicrophoneRef.current === deviceBehind(system)) return;
-      if (await switchMicrophone(nextDeviceId, () => isStillWanted() && isElsewhere())) {
+      if ((await switchMicrophone(nextDeviceId, () => isStillWanted() && isElsewhere())) === "switched") {
         followedMicrophoneRef.current = deviceBehind(system);
       }
       return;
@@ -2732,19 +2751,30 @@ export function useMeetMedia({
   const settleDevices = useEffectEvent(async (devices: MediaDeviceInfo[]) => {
     const known = devicesRef.current?.known ?? devices;
     devicesRef.current = { known, latest: devices };
-    const isFollowing =
-      followsSystem(selectedAudioInputDeviceId) && detectBrowserFamily(navigator.userAgent) !== "firefox";
+    const mayAskAgain = mayAskForAnotherMicrophone();
+    const isFollowing = followsSystem(selectedAudioInputDeviceId) && !mayAskAgain;
     const offer = connectedDevice(
       known,
       devices,
       { microphone: !isFollowing, speaker: !followsSystem(selectedAudioOutputDeviceId) },
-      [lostMicrophoneIdRef.current, selectedAudioOutputDeviceId],
+      [mayAskAgain ? null : lostMicrophoneIdRef.current, selectedAudioOutputDeviceId],
     );
     if (offer) setConnectedDeviceOffer(offer);
     else dismissConnectedDevice();
-    await Promise.allSettled([settleMicrophone(devices, isFollowing), settleCamera(devices)]);
+    await Promise.allSettled([settleMicrophone(devices, { isFollowing, mayAskAgain }), settleCamera(devices)]);
   });
   const mayLookAtDevices = useEffectEvent(() => !isMediaRecoveryBlocked());
+
+  useEffect(() => {
+    if (isObserverMode || !isEnteringMeeting) return;
+    devicesRef.current = null;
+    void navigator.mediaDevices?.enumerateDevices?.().then(
+      (devices) => {
+        devicesRef.current ??= { known: devices, latest: devices };
+      },
+      () => {},
+    );
+  }, [isObserverMode, isEnteringMeeting]);
 
   useEffect(() => {
     if (isObserverMode) return;
@@ -3856,12 +3886,12 @@ export function useMeetMedia({
   useEffect(() => {
     if (isObserverMode) return;
     if (connectionState !== "joined") return;
-    const canWarmMutedAudio = isMuted && mediaState.hasAudioPermission;
+    const mayOpenWhileMuted = mediaState.hasAudioPermission && !mayAskForAnotherMicrophone();
     const getReusableAudioTrack = () =>
       getFirstLiveTrack(
         (localStreamRef.current ?? localStream)?.getAudioTracks() ?? [],
       );
-    if (isMuted && !canWarmMutedAudio && !getReusableAudioTrack()) return;
+    if (isMuted && !mayOpenWhileMuted && !getReusableAudioTrack()) return;
     if (isMediaRecoveryBlocked()) return;
 
     let disposed = false;
@@ -3872,7 +3902,7 @@ export function useMeetMedia({
       if (
         !microphoneChosen() &&
         !liveAudioTrack &&
-        !mediaState.hasAudioPermission
+        !mayOpenWhileMuted
       ) {
         return;
       }
@@ -3932,7 +3962,8 @@ export function useMeetMedia({
     const reusableAudioTrack = getFirstLiveTrack(
       (localStreamRef.current ?? localStream)?.getAudioTracks() ?? [],
     );
-    if (isMuted && !mediaState.hasAudioPermission && !reusableAudioTrack) {
+    const mayOpenWhileMuted = mediaState.hasAudioPermission && !mayAskForAnotherMicrophone();
+    if (isMuted && !mayOpenWhileMuted && !reusableAudioTrack) {
       return;
     }
     if (isMediaRecoveryBlocked()) return;
@@ -4035,7 +4066,7 @@ export function useMeetMedia({
             if (microphoneChosen()) requestAudioProducerRecovery();
             return;
           }
-          if (!microphoneChosen() && !mediaState.hasAudioPermission) return;
+          if (!microphoneChosen() && !mayOpenWhileMuted) return;
           const stream = await openDevices(
             "queue",
             { audio: buildAudioConstraints(selectedAudioInputDeviceId) },

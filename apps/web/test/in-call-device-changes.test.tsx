@@ -8,15 +8,39 @@ const HEADSET = [
   { kind: "audiooutput", deviceId: "headset-speaker", label: "Jabra (0b0e:0305)", groupId: "headset" },
 ];
 
+const DOCK = [
+  { kind: "audioinput", deviceId: "webcam-mic", label: "Dock Webcam", groupId: "webcam" },
+  { kind: "audiooutput", deviceId: "monitor-speaker", label: "Monitor", groupId: "monitor" },
+];
+
 let world: World;
 let rig: InCallRig;
 
-const join = async ({ isMuted = false, ...options }: InCallRigOptions & { isMuted?: boolean } = {}) => {
+type JoinOptions = InCallRigOptions & { isMuted?: boolean };
+
+const pressJoin = async ({ isMuted = false, ...options }: JoinOptions = {}) => {
   rig = await createInCallRig(world, options);
   await act(async () => rig.rig().refs.deviceIntents.dispatch({ type: "set", audio: !isMuted, video: false }));
   await act(async () => { await rig.rig().socket.joinRoom(); });
   await rig.settle();
+};
+const join = async (options: JoinOptions = {}) => {
+  await pressJoin(options);
   expect(rig.rig().state.connectionState).toBe("joined");
+};
+const waitOutside = async (options: JoinOptions = {}) => {
+  world.joinAnswer = { status: "waiting" };
+  await pressJoin(options);
+  expect(rig.rig().state.connectionState).toBe("waiting");
+};
+const getLetIn = async () => {
+  world.joinAnswer = null;
+  await act(async () => rig.dispatch("joinApproved"));
+  await vi.waitFor(async () => {
+    await rig.settle();
+    expect(rig.rig().state.connectionState).toBe("joined");
+  });
+  await settled();
 };
 
 const settled = async () => {
@@ -33,15 +57,31 @@ const plugInHeadset = () =>
     world.extraDevices = HEADSET;
     world.unpluggedDevices.clear();
   });
-const unplugHeadset = async (listChangesLater = false) => {
-  await act(async () => {
-    world.extraDevices = [];
-    world.unpluggedDevices.add("headset-mic");
-    world.tracks.filter(({ deviceId }) => deviceId === "headset-mic").forEach((track) => track.lose());
-  });
-  if (listChangesLater) await settled();
-  await devicesChange(() => {});
+const headsetLeavesTheList = () => {
+  world.extraDevices = [];
+  world.unpluggedDevices.add("headset-mic");
 };
+const headsetGoesQuiet = () =>
+  act(async () => world.tracks.filter(({ deviceId }) => deviceId === "headset-mic").forEach((track) => track.lose()));
+const UNPLUGS = {
+  "its sound and the list at once": async () => {
+    headsetLeavesTheList();
+    await headsetGoesQuiet();
+    await devicesChange(() => {});
+  },
+  "its sound first": async () => {
+    headsetLeavesTheList();
+    await headsetGoesQuiet();
+    await settled();
+    await devicesChange(() => {});
+  },
+  "the list first": async () => {
+    await devicesChange(headsetLeavesTheList);
+    await headsetGoesQuiet();
+    await settled();
+  },
+};
+const unplugHeadset = UNPLUGS["its sound and the list at once"];
 
 const microphone = () => rig.rig().refs.localStreamRef.current?.getAudioTracks()[0] as unknown as FakeTrack;
 const sentMicrophone = () => {
@@ -49,6 +89,9 @@ const sentMicrophone = () => {
   return { deviceId, groupId, readyState, enabled };
 };
 const toggleMute = () => act(async () => { await rig.rig().media.toggleMute(); });
+const microphonesOpened = () => vi.mocked(navigator.mediaDevices.getUserMedia).mock.calls.length;
+const useFirefox = () =>
+  vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Macintosh; rv:140.0) Gecko/20100101 Firefox/140.0");
 const offer = () => rig.rig().media.connectedDeviceOffer;
 
 beforeEach(() => {
@@ -61,7 +104,7 @@ afterEach(() => {
   world.releaseAll();
   rig.unmount();
   vi.unstubAllGlobals();
-  vi.clearAllMocks();
+  vi.restoreAllMocks();
 });
 
 describe("ADR 0109: a person who picked no microphone", () => {
@@ -97,6 +140,13 @@ describe("ADR 0109: a person who picked no microphone", () => {
     await act(async () => world.releaseAll());
     await rig.settle();
     expect(sentMicrophone()).toMatchObject({ groupId: "headset", enabled: false });
+  });
+
+  it("is heard on the headset that came while they waited to be let in", async () => {
+    await waitOutside();
+    world.systemMicrophoneGroup = "headset";
+    await getLetIn();
+    expect(sentMicrophone()).toMatchObject({ groupId: "headset", readyState: "live" });
   });
 
   it("is moved after a reconnect when the headset came during it", async () => {
@@ -139,13 +189,29 @@ describe("ADR 0109: a person who picked their microphone", () => {
     expect(offer()).toBeNull();
   });
 
-  it.each([
-    ["with the end of its sound", false],
-    ["after the end of its sound", true],
-  ])("is heard on the system's microphone while theirs is unplugged, and on theirs when it is back (the list changes %s)", async (_, listChangesLater) => {
+  it("is offered the headset that came while they waited to be let in", async () => {
+    await waitOutside({ picks: { audio: "mic-2" } });
+    world.extraDevices = HEADSET;
+    await getLetIn();
+    expect(offer()?.label).toBe("Jabra");
+  });
+
+  it("keeps their speaker when a dock brings a microphone and the speaker of another device", async () => {
+    await join({ picks: { audio: "mic-2" } });
+    await act(async () => { await rig.rig().media.handleAudioOutputDeviceChange("laptop-speaker"); });
+    await devicesChange(() => { world.extraDevices = DOCK; });
+    expect(offer()?.label).toBe("Dock Webcam");
+    await act(async () => rig.rig().media.switchToConnectedDevice());
+    await rig.settle();
+    expect(rig.rig().selected).toMatchObject({ audio: "webcam-mic", speaker: "laptop-speaker" });
+  });
+
+  const unplugs = Object.keys(UNPLUGS) as (keyof typeof UNPLUGS)[];
+
+  it.each(unplugs)("is heard on the system's microphone while theirs is unplugged, and on theirs when it is back (%s)", async (order) => {
     world.extraDevices = HEADSET;
     await join({ picks: { audio: "headset-mic" } });
-    await unplugHeadset(listChangesLater);
+    await UNPLUGS[order]();
     expect(sentMicrophone()).toMatchObject({ deviceId: "default", readyState: "live" });
     await plugInHeadset();
     expect(sentMicrophone()).toMatchObject({ deviceId: "headset-mic", readyState: "live" });
@@ -155,5 +221,58 @@ describe("ADR 0109: a person who picked their microphone", () => {
     await act(async () => { await rig.rig().media.handleAudioInputDeviceChange("mic-2"); });
     await plugInHeadset();
     expect(sentMicrophone().deviceId).toBe("mic-2");
+  });
+
+  it("gets their headset back at the next change when it did not open at first", async () => {
+    world.extraDevices = HEADSET;
+    await join({ picks: { audio: "headset-mic" } });
+    await unplugHeadset();
+    world.refusals.set("getUserMedia", 1);
+    await plugInHeadset();
+    expect(sentMicrophone()).toMatchObject({ deviceId: "default", readyState: "live" });
+    expect(rig.rig().selected.audio).toBe("default");
+    await devicesChange(() => {});
+    expect(sentMicrophone()).toMatchObject({ deviceId: "headset-mic", readyState: "live" });
+    expect(rig.rig().selected.audio).toBe("headset-mic");
+  });
+
+  it.each(unplugs)("follows the system while theirs is unplugged in a browser that lists no default (%s)", async (order) => {
+    world.systemMicrophoneId = "laptop-mic";
+    world.extraDevices = HEADSET;
+    await join({ picks: { audio: "headset-mic" } });
+    await UNPLUGS[order]();
+    expect(sentMicrophone()).toMatchObject({ deviceId: "laptop-mic", readyState: "live" });
+    expect(rig.rig().selected.audio).toBeUndefined();
+    await devicesChange(() => { world.systemMicrophoneId = "earbuds-mic"; });
+    expect(sentMicrophone()).toMatchObject({ deviceId: "earbuds-mic", readyState: "live" });
+  });
+});
+
+describe("ADR 0109: Firefox, which may ask again for every microphone", () => {
+  it("offers a picked headset that is back instead of opening it", async () => {
+    useFirefox();
+    world.extraDevices = HEADSET;
+    await join({ picks: { audio: "headset-mic" } });
+    await unplugHeadset();
+    const opened = microphonesOpened();
+    await plugInHeadset();
+    expect(microphonesOpened()).toBe(opened);
+    expect(offer()?.label).toBe("Jabra");
+    await act(async () => rig.rig().media.switchToConnectedDevice());
+    await rig.settle();
+    expect(sentMicrophone()).toMatchObject({ deviceId: "headset-mic", readyState: "live" });
+  });
+
+  it.each(Object.keys(UNPLUGS) as (keyof typeof UNPLUGS)[])("opens no other microphone for a muted person until they unmute (%s)", async (order) => {
+    useFirefox();
+    world.extraDevices = HEADSET;
+    await join({ picks: { audio: "headset-mic" } });
+    await toggleMute();
+    const opened = microphonesOpened();
+    await UNPLUGS[order]();
+    expect(microphonesOpened()).toBe(opened);
+    await toggleMute();
+    await rig.settle();
+    expect(sentMicrophone()).toMatchObject({ deviceId: "default", readyState: "live", enabled: true });
   });
 });

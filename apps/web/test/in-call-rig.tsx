@@ -35,6 +35,7 @@ export class World {
   unpluggedDevices = new Set<string>();
   extraDevices: Array<{ kind: string; deviceId: string; label: string; groupId: string }> = [];
   systemMicrophoneGroup: string | undefined;
+  systemMicrophoneId = "default";
   joinRefusal: string | null = null;
   joinAnswer: { status: string } | null = null;
   produceRoundTripMs = Number(process.env.IN_CALL_PRODUCE_RTT_MS ?? 0);
@@ -81,7 +82,7 @@ export class World {
   }
 
   track(kind: Kind, source: string, deviceId = "default") {
-    const groupId = kind === "audio" && deviceId === "default" ? this.systemMicrophoneGroup : undefined;
+    const groupId = kind === "audio" && deviceId === this.systemMicrophoneId ? this.systemMicrophoneGroup : undefined;
     const track = new FakeTrack(this, this.nextId(`${source}-${kind}`), kind, source, deviceId, groupId);
     this.tracks.push(track);
     return track;
@@ -762,12 +763,15 @@ export const installMediaWorld = (world: World) => {
         throw error;
       }
       return new FakeStream(
-        kinds.map((kind) => world.track(kind, "device", deviceIdOf(kind === "audio" ? constraints?.audio : constraints?.video))),
+        kinds.map((kind) => {
+          const asked = deviceIdOf(constraints?.[kind]);
+          return world.track(kind, "device", kind === "audio" && asked === "default" ? world.systemMicrophoneId : asked);
+        }),
       ) as unknown as MediaStream;
     }),
     getDisplayMedia: vi.fn(async () => new FakeStream([world.track("video", "screen")]) as unknown as MediaStream),
     enumerateDevices: vi.fn(async () => [
-      { kind: "audioinput", deviceId: "default", label: "Mic", groupId: world.systemMicrophoneGroup ?? "g1" },
+      { kind: "audioinput", deviceId: world.systemMicrophoneId, label: "Mic", groupId: world.systemMicrophoneGroup ?? "g1" },
       { kind: "audioinput", deviceId: "mic-2", label: "Mic 2", groupId: "g2" },
       { kind: "videoinput", deviceId: "default", label: "Camera", groupId: "g3" },
       { kind: "videoinput", deviceId: "cam-2", label: "Camera 2", groupId: "g4" },
