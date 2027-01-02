@@ -25,6 +25,8 @@ The whiteboard, the games and the shared browser had the opposite fault. Room wa
 
 **On a phone held sideways no room is kept for controls that leave by themselves.** They lie on the edge of the picture and on the people for about four seconds after a tap, and then go. When the controls stay, they get their room: with a screen reader or switch control, with "Always show controls", and while you present yourself. Everywhere else the controls have room of their own at all times.
 
+On Android the top bar also holds the banners (ADR 0083), and some of them stay until what they say is over. An activity has its own buttons along its upper edge, such as Leave, so there it keeps the room under the top bar. A shared screen has no buttons and uses it.
+
 **Messages keep off the picture where there is a place for them.** With the people below, a message lies over the people. With the people beside, it lies under the picture and not over the people. On a short window there is no free place, and there it covers the lowest edge of the picture for the few seconds it stays. On Android a banner follows [ADR 0083](0083-android-banners-stay-off-an-open-activity.md).
 
 ## Consequences

@@ -29,9 +29,14 @@ enum SharedStagePolicy {
         kind == StageKind.presentation || kind.isActivity
     }
 
-    static func room(_ viewport: StageViewport) -> StageFrame {
+    static func bannersLieInTheTopBar(_ viewport: StageViewport) -> Bool {
+        viewport.placement == StageChromePlacement.bottomBar && StageLayoutPolicy.isCompactHeight(viewport)
+    }
+
+    static func room(_ viewport: StageViewport, kind: StageKind) -> StageFrame {
         let passing = viewport.passingControls
-        let top = max(0.0, viewport.insetTop - passing.top)
+        let keepsTopBar = kind.isActivity && bannersLieInTheTopBar(viewport)
+        let top = max(0.0, viewport.insetTop - (keepsTopBar ? 0.0 : passing.top))
         let bottom = max(0.0, viewport.insetBottom - passing.bottom)
         let leading = max(0.0, viewport.insetLeading - passing.leading)
         let trailing = max(0.0, viewport.insetTrailing - passing.trailing)
@@ -40,7 +45,7 @@ enum SharedStagePolicy {
     }
 
     static func sharedAlone(viewport: StageViewport, kind: StageKind) -> StageFrame {
-        let room = SharedStagePolicy.room(viewport)
+        let room = SharedStagePolicy.room(viewport, kind: kind)
         return kind.isActivity ? inset(room, by: StageLayoutPolicy.padding(viewport)) : room
     }
 
@@ -84,21 +89,21 @@ enum SharedStagePolicy {
     }
 
     static func arranged(_ place: StagePeoplePlace, viewport: StageViewport, kind: StageKind) -> SharedStagePlan {
-        let room = SharedStagePolicy.room(viewport)
+        let room = SharedStagePolicy.room(viewport, kind: kind)
         let alone = sharedAlone(viewport: viewport, kind: kind)
         let area = inset(room, by: StageLayoutPolicy.padding(viewport))
         let gap = StageLayoutPolicy.gap(viewport)
         switch place {
         case .beside:
             let width = besideTileWidth(viewport: viewport, room: alone, taken: room.maxX - area.maxX + gap, kind: kind)
-            let height = width / SpotlightRailPolicy.columnAspect
+            let height = min(width / SpotlightRailPolicy.columnAspect, max(0.0, (area.height - gap) / 2.0))
             let x = area.maxX - width
             return SharedStagePlan(
                 place: place,
                 shared: StageFrame(slotId: "", x: alone.x, y: alone.y, width: max(0.0, x - gap - alone.x), height: alone.height),
                 people: StageFrame(slotId: "", x: x, y: area.y, width: width, height: area.height),
                 tileWidth: width, tileHeight: height, gap: gap,
-                capacity: fitting(area.height, tile: height, gap: gap)
+                capacity: max(2, fitting(area.height, tile: height, gap: gap))
             )
         case .below:
             let isPhone = StageLayoutPolicy.isCompactPortrait(viewport)

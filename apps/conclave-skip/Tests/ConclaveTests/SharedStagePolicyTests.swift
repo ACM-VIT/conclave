@@ -20,13 +20,13 @@ import Testing
                       controls: StageChromeInsets(top: 56, bottom: short ? 12 : 64, leading: 0, trailing: short ? 64 : 0))
     }
 
-    private static func android(_ name: String, _ width: Double, _ height: Double, trailing: Double = 0,
+    private static func android(_ name: String, _ width: Double, _ height: Double, top: Double = 24, trailing: Double = 0,
                                 controlsStay: Bool = false) -> Window {
         let heightClass = height < 480 ? StageSizeClass.compact : StageSizeClass.medium
         let widthClass = width < 600 ? StageSizeClass.compact : (width < 840 ? StageSizeClass.medium : StageSizeClass.expanded)
         let controls = StageChromeInsets(top: 60, bottom: 76, leading: 0, trailing: 0)
         let viewport = StageViewport(
-            width: width, height: height, insetTop: 24 + 60, insetBottom: 24 + 76, insetLeading: 0, insetTrailing: trailing,
+            width: width, height: height, insetTop: top + 60, insetBottom: 24 + 76, insetLeading: 0, insetTrailing: trailing,
             widthClass: widthClass, heightClass: heightClass, placement: .bottomBar,
             passingControls: StageViewportPolicy.passingControls(controls, heightClass: heightClass, controlsStay: controlsStay))
         return Window(name: name, viewport: viewport, controls: controls)
@@ -52,6 +52,7 @@ import Testing
             android("Android small phone upright", 360, 800),
             android("Android phone sideways", 914, 411, controlsStay: controlsStay),
             android("Android small phone sideways", 800, 360, trailing: 48, controlsStay: controlsStay),
+            android("Android small phone sideways with a camera hole", 800, 360, top: 36, controlsStay: controlsStay),
             android("Android fold open", 673, 841),
             android("Android fold open sideways", 841, 673),
             android("Android tablet upright", 800, 1280),
@@ -136,13 +137,15 @@ import Testing
 
     @Test func aShortStageKeepsNoRoomForControlsThatGoAway() {
         for name in ["iPhone SE sideways", "iPhone sideways", "iPhone Pro Max sideways", "Android phone sideways",
-                     "Android small phone sideways"] {
+                     "Android small phone sideways", "Android small phone sideways with a camera hole"] {
             let passing = Self.window(name)
             let staying = Self.window(name, controlsStay: true)
             for kind in Self.sharedKinds {
                 let wide = Self.stage(passing.viewport, kind: kind, people: 3).main
                 let held = Self.stage(staying.viewport, kind: kind, people: 3)
-                #expect(wide.height == held.main.height + passing.controls.top + passing.controls.bottom, "\(name) \(kind)")
+                let freedTop = name.hasPrefix("Android") && kind.isActivity ? 0 : passing.controls.top
+                #expect(held.people.count >= 2, "\(name) \(kind)")
+                #expect(wide.height == held.main.height + freedTop + passing.controls.bottom, "\(name) \(kind)")
                 for frame in [held.main] + held.people {
                     #expect(frame.y >= staying.viewport.insetTop, "\(name) \(kind)")
                     #expect(frame.maxY <= staying.viewport.height - staying.viewport.insetBottom, "\(name) \(kind)")
