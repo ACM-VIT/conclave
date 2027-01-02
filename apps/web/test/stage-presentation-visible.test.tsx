@@ -1,14 +1,17 @@
 // @vitest-environment happy-dom
-import { act } from "react";
+import { act, type SetStateAction } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import GridLayout from "../src/app/components/GridLayout";
+import MeetViewPanel from "../src/app/components/MeetViewPanel";
 import {
   DEFAULT_MEET_VIEW_SETTINGS,
   type MeetSelfViewCorner,
   type MeetSelfViewMode,
   type MeetViewMode,
+  type MeetViewSettings,
 } from "../src/app/lib/meet-view";
+import { useShareFullscreen, type ShareFullscreen } from "../src/app/hooks/useShareFullscreen";
 import { overlapArea, tileControlsRect, type StageRect } from "../src/app/lib/stage-overlay";
 import type { Participant } from "../src/app/lib/types";
 
@@ -93,28 +96,47 @@ function stageHarness(
     ...cameraParticipant(id),
     ...(id === awayId ? { connectionStatus: { state: "reconnecting" as const } } : {}),
   }]));
-  return (mode: MeetViewMode, size = DESKTOP, presenting = false) => {
+  let settings: MeetViewSettings = { ...DEFAULT_MEET_VIEW_SETTINGS, selfViewMode, selfViewCorner };
+  let draw = () => {};
+  const setSettings = (update: SetStateAction<MeetViewSettings>) => {
+    settings = typeof update === "function" ? update(settings) : update;
+    draw();
+  };
+  return (
+    mode: MeetViewMode,
+    size = DESKTOP,
+    presenting = false,
+    speaker = mode === "auto" ? remoteIds[0] ?? null : null,
+    shareFullscreen?: ShareFullscreen,
+  ) => {
     gridSize = size;
-    act(() => root!.render(
-      <GridLayout
-        localStream={null}
-        isCameraOff
-        isMuted
-        isHandRaised={false}
-        participants={participants}
-        userEmail="local"
-        currentUserId="local"
-        isMirrorCamera={false}
-        activeSpeakerId={mode === "auto" ? remoteIds[0] ?? null : null}
-        getDisplayName={(id) => id}
-        viewSettings={{ ...DEFAULT_MEET_VIEW_SETTINGS, mode, selfViewMode, selfViewCorner }}
-        isMobile={false}
-        presentationStream={presenting ? screen : null}
-        presenterName="carol"
-        presentationPresenterId="carol"
-        sidePanelReserve={DESKTOP.width - size.width}
-      />,
-    ));
+    settings = { ...settings, mode };
+    draw = () => root!.render(
+      <>
+        <GridLayout
+          localStream={null}
+          isCameraOff
+          isMuted
+          isHandRaised={false}
+          participants={participants}
+          userEmail="local"
+          currentUserId="local"
+          isMirrorCamera={false}
+          activeSpeakerId={speaker}
+          getDisplayName={(id) => id}
+          viewSettings={settings}
+          onViewSettingsChange={setSettings}
+          isMobile={false}
+          presentationStream={presenting ? screen : null}
+          presenterName="carol"
+          presentationPresenterId="carol"
+          sidePanelReserve={DESKTOP.width - size.width}
+          shareFullscreen={shareFullscreen}
+        />
+        <MeetViewPanel settings={settings} onSettingsChange={setSettings} onClose={() => {}} />
+      </>,
+    );
+    act(draw);
     return host!.querySelector<HTMLElement>("[data-meet-view-layout]")!;
   };
 }
@@ -211,11 +233,13 @@ it.each(MODES.flatMap((mode) => SELF_VIEWS.map((selfViewMode) => ({ mode, selfVi
   },
 );
 
-it("removes the Auto companion from the layout and subscriptions when its rail cannot fit", () => {
-  const render = stageHarness(["bob", "carol"], "floating");
+it("keeps people beside a share in Auto and drops them when the rail cannot fit", () => {
+  const render = stageHarness(["bob", "carol"], "auto");
   const desktop = render("auto", DESKTOP, true);
-  expect(desktop.querySelector('[data-meet-side-by-side-companion="bob"]')).not.toBeNull();
-  expect(desktop.getAttribute("data-meet-room-tiling-visible-ids")?.split(",")).toContain("bob");
+  const railTiles = [...desktop.querySelectorAll<HTMLElement>("[data-meet-stage-rail] > *")];
+  expect(railTiles).toHaveLength(3);
+  expect(new Set(railTiles.map((tile) => `${tile.style.width} ${tile.style.height}`)).size).toBe(1);
+  expect(desktop.getAttribute("data-meet-room-tiling-visible-ids")).toBe("bob,carol");
 
   const narrow = render("auto", STAGE_SIZES[1], true);
   expect(narrow.querySelector('[data-meet-stage-split="main-only"]')).not.toBeNull();
@@ -223,6 +247,134 @@ it("removes the Auto companion from the layout and subscriptions when its rail c
   expect(narrow.querySelector(".acm-video-tile[data-userid]")).toBeNull();
   expect(narrow.getAttribute("data-meet-room-tiling-visible-ids")).toBe("");
   expect(narrow.getAttribute("data-meet-room-tiling-primary-ids")).toBe("__presentation__");
+});
+
+it.each(["auto", "tiled"] as const)("names the presenter outside the shared picture in %s view", (mode) => {
+  const grid = stageHarness(["bob", "carol"], "auto")(mode, DESKTOP, true);
+  const label = [...grid.querySelectorAll("[data-meet-presentation-tile] span")]
+    .find((element) => element.textContent === "carol is presenting");
+  const picture = grid.querySelector("[data-meet-presentation-video]")!.parentElement!;
+
+  expect(label).toBeDefined();
+  expect(picture.contains(label!)).toBe(false);
+  expect(picture.querySelector("button")).toBeNull();
+});
+
+const chooseLayout = (label: string) => {
+  const option = [...host!.querySelectorAll<HTMLButtonElement>('[data-testid="meet-view-panel"] button[aria-pressed]')]
+    .find((button) => button.textContent === label);
+  act(() => option!.click());
+};
+const shownPeople = () =>
+  [...host!.querySelectorAll<HTMLElement>(".acm-video-tile[data-userid]")].map((tile) => tile.dataset.userid).sort();
+
+it.each(["bob", "yourself"])("keeps the others beside %s when pinned, and Tiled ends the pin", (pinned) => {
+  const grid = stageHarness(["bob", "carol", "dave"], "auto")("auto");
+  if (pinned === "bob") pinRemote(grid, "bob");
+  else act(() => grid.querySelector<HTMLButtonElement>('button[aria-label="Pin to spotlight"]')!.click());
+
+  expect(shownPeople()).toEqual(["bob", "carol", "dave"]);
+  expect(grid.querySelector("[data-meet-stage-main]")?.getAttribute("data-meet-stage-main")).toBe(
+    pinned === "bob" ? "bob" : "local",
+  );
+
+  chooseLayout("Tiled");
+  expect(host!.querySelector("[data-meet-stage-split]")).toBeNull();
+  expect(host!.querySelector('button[aria-label="Unpin"]')).toBeNull();
+  expect(shownPeople()).toEqual(["bob", "carol", "dave"]);
+});
+
+it("shows only a pinned share until another layout is chosen", () => {
+  const grid = stageHarness(["bob", "carol"], "auto")("auto", DESKTOP, true);
+  act(() => grid.querySelector<HTMLButtonElement>('[data-meet-presentation-tile] button[aria-label="Pin to spotlight"]')!.click());
+  expect(shownPeople()).toEqual([]);
+
+  chooseLayout("Sidebar");
+  expect(shownPeople()).toEqual(["bob", "carol"]);
+});
+
+it("fills the screen with the share, downloads no camera behind it and gives the way back", () => {
+  const toggle = vi.fn();
+  const render = stageHarness(["bob", "carol"], "auto");
+  const open = { isOpen: true, isChromeHidden: false, toggle, headerRef: { current: null } };
+  const grid = render("auto", DESKTOP, true, null, { ...open, isOpen: false });
+  const picture = () => grid.querySelector("[data-meet-presentation-video]")!.parentElement!;
+  act(() => picture().dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
+  act(() => grid.querySelector<HTMLButtonElement>('button[aria-label="Full screen"]')!.click());
+  expect(toggle).toHaveBeenCalledTimes(2);
+
+  render("auto", DESKTOP, true, null, open);
+  expect(published().stage.rects!.main).toEqual({ x: 0, y: 0, ...DESKTOP });
+  expect(shownPeople()).toEqual([]);
+  expect(grid.getAttribute("data-meet-room-tiling-visible-ids")).toBe("");
+  expect(host!.querySelector("[data-meet-detached-self-view]")).toBeNull();
+  const wayBack = () => grid.querySelector<HTMLButtonElement>('button[aria-label="Exit full screen"]')!;
+  act(() => wayBack().click());
+  expect(toggle).toHaveBeenCalledTimes(3);
+  expect(wayBack().closest("[inert]")).toBeNull();
+
+  render("auto", DESKTOP, true, null, { ...open, isChromeHidden: true });
+  expect(wayBack().closest("[inert]")).not.toBeNull();
+});
+
+it("leaves full screen with Escape, with the browser and when the share ends", async () => {
+  let fullscreenElement: Element | null = null;
+  const changed = () => document.dispatchEvent(new Event("fullscreenchange"));
+  Object.defineProperty(document, "fullscreenElement", { configurable: true, get: () => fullscreenElement });
+  document.documentElement.requestFullscreen = async () => {
+    fullscreenElement = document.documentElement;
+    changed();
+  };
+  document.exitFullscreen = async () => {
+    fullscreenElement = null;
+    changed();
+  };
+  const controls = { current: null };
+  let state: ShareFullscreen;
+  const Probe = ({ sharing }: { sharing: boolean }) => {
+    state = useShareFullscreen(sharing, controls);
+    return null;
+  };
+  host = document.createElement("div");
+  root = createRoot(host);
+  const show = (sharing: boolean) => act(async () => root!.render(<Probe sharing={sharing} />));
+  const open = () => act(async () => state.toggle());
+
+  await show(true);
+  await open();
+  expect(state!.isOpen).toBe(true);
+  await act(() => document.exitFullscreen());
+  expect(state!.isOpen).toBe(false);
+
+  await open();
+  await show(false);
+  expect(fullscreenElement).toBeNull();
+
+  document.documentElement.requestFullscreen = () => Promise.reject(new Error("not allowed"));
+  await show(true);
+  await open();
+  expect(state!.isOpen).toBe(true);
+  await act(async () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
+  expect(state!.isOpen).toBe(false);
+});
+
+it("brings a hidden person who talks beside the shared screen", () => {
+  vi.useFakeTimers();
+  try {
+    const remoteIds = ["bob", "carol", "dave", "erin", "frank", "grace", "heidi"];
+    const render = stageHarness(remoteIds, "auto");
+    const visible = (grid: HTMLElement) =>
+      grid.getAttribute("data-meet-room-tiling-visible-ids")!.split(",");
+    const before = visible(render("auto", DESKTOP, true));
+    expect(before).not.toContain("heidi");
+
+    const grid = render("auto", DESKTOP, true, "heidi");
+    act(() => vi.advanceTimersByTime(10_000));
+    expect(visible(grid)).toContain("heidi");
+    expect(visible(grid).slice(0, -1)).toEqual(before.slice(0, -1));
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 type PublishedStage = {

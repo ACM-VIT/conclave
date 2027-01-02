@@ -113,42 +113,28 @@ class CallForegroundService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_STOP -> {
-                stopCallService()
-                return START_NOT_STICKY
-            }
-            ACTION_SHARE_START -> {
-                hostProjection()
-                return if (isRunning) START_STICKY else START_NOT_STICKY
-            }
-            ACTION_SHARE_STOP -> {
-                releaseProjection(intent.getBooleanExtra(EXTRA_USER_INITIATED, false))
-                return if (isRunning) START_STICKY else START_NOT_STICKY
-            }
-            ACTION_UPDATE, ACTION_START -> {
+            ACTION_STOP -> stopCallService()
+            ACTION_SHARE_START -> hostProjection()
+            ACTION_SHARE_STOP -> releaseProjection(intent.getBooleanExtra(EXTRA_USER_INITIATED, false))
+            ACTION_UPDATE, ACTION_START -> if (CallNotificationBridge.hasCall) {
                 val next = CallNotificationBridge.newest(CallNotificationModel.fromIntent(intent)) ?: model ?: lastModel
                 show(next, intent.getBooleanExtra(EXTRA_FIXTURE, false), forced = intent.action == ACTION_START)
-                if (isRunning) return START_STICKY
-                releaseCallWakeLock()
-                stopSelf()
-                return START_NOT_STICKY
+                if (!isRunning) releaseCallWakeLock()
+            } else {
+                answerWithoutACall()
             }
-            else -> {
-                if (PipController.isInCall && lastModel != null) {
-                    model = lastModel
-                    return try {
-                        ensureCallWakeLock()
-                        startOrUpdateForeground(forced = true, userInitiated = false)
-                        START_STICKY
-                    } catch (t: Throwable) {
-                        debugLog("[Call] Failed to restore foreground call service: ${t}")
-                        releaseCallWakeLock()
-                        START_NOT_STICKY
-                    }
-                }
-                return START_NOT_STICKY
+            else -> if (!isRunning) {
+                stopCallService()
+                getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID)
             }
         }
+        if (!isRunning) stopSelf(startId)
+        return START_NOT_STICKY
+    }
+
+    private fun answerWithoutACall() {
+        show(next = null, fixture = true, forced = true)
+        stopCallService()
     }
 
     private fun show(next: CallNotificationModel?, fixture: Boolean, forced: Boolean) {
@@ -173,6 +159,7 @@ class CallForegroundService : Service() {
             CallActionDispatcher.handleCurrentNow(SystemCallCommandKind.leave, SystemCallSource.system)
         } finally {
             stopCallService()
+            stopSelf()
         }
         super.onTaskRemoved(rootIntent)
     }
@@ -199,7 +186,6 @@ class CallForegroundService : Service() {
         lastModel = null
         CallActionDispatcher.reportSurface(CallSurfaceStatus.inactive)
         CallActionDispatcher.reportForegroundServiceTypes(microphone = false, camera = false)
-        stopSelf()
     }
 
     private fun ensureCallWakeLock() {
@@ -228,7 +214,6 @@ class CallForegroundService : Service() {
 
     private fun hostProjection() {
         if (!isRunning || fixtureOnly) {
-            if (!isRunning) stopSelf()
             ScreenCaptureManager.onCallHostRefused()
             return
         }
@@ -246,10 +231,7 @@ class CallForegroundService : Service() {
     }
 
     private fun releaseProjection(userInitiated: Boolean) {
-        if (!isRunning) {
-            stopSelf()
-            return
-        }
+        if (!isRunning) return
         try {
             startOrUpdateForeground(forced = false, userInitiated = userInitiated)
         } catch (t: Throwable) {

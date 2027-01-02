@@ -1,3 +1,5 @@
+import { chooseStageMode } from "@conclave/meeting-core";
+
 export type MeetViewMode = "auto" | "tiled" | "spotlight" | "sidebar";
 export type MeetSelfViewMode = "auto" | "tile" | "floating" | "minimized";
 export type MeetSelfViewCorner =
@@ -14,7 +16,11 @@ export interface MeetViewSettings {
   audioOnlyMode: boolean;
   selfViewMode: MeetSelfViewMode;
   selfViewCorner: MeetSelfViewCorner;
+  pinnedTileId: string | null;
 }
+
+export const PRESENTATION_TILE_ID = "__presentation__";
+export const SELF_TILE_ID = "__local__";
 
 export const MEET_VIEW_MIN_TILES = 2;
 export const MEET_VIEW_MAX_TILES = 49;
@@ -27,6 +33,7 @@ export const DEFAULT_MEET_VIEW_SETTINGS: MeetViewSettings = {
   audioOnlyMode: false,
   selfViewMode: "auto",
   selfViewCorner: "bottom-right",
+  pinnedTileId: null,
 };
 
 const MEET_VIEW_MODES = new Set<MeetViewMode>([
@@ -121,5 +128,33 @@ export function normalizeMeetViewSettings(value: unknown): MeetViewSettings {
     selfViewCorner: isMeetSelfViewCorner(value.selfViewCorner)
       ? value.selfViewCorner
       : DEFAULT_MEET_VIEW_SETTINGS.selfViewCorner,
+    pinnedTileId: DEFAULT_MEET_VIEW_SETTINGS.pinnedTileId,
   };
 }
+
+export const chooseMeetViewMode = (
+  settings: MeetViewSettings,
+  mode: MeetViewMode,
+): MeetViewSettings => {
+  const keepsPin =
+    mode === "spotlight" ||
+    (mode === "sidebar" && settings.pinnedTileId !== PRESENTATION_TILE_ID);
+  return { ...settings, mode, pinnedTileId: keepsPin ? settings.pinnedTileId : null };
+};
+
+export const toggleMeetViewPin = (
+  settings: MeetViewSettings,
+  tileId: string,
+): MeetViewSettings => ({
+  ...settings,
+  pinnedTileId: settings.pinnedTileId === tileId ? null : tileId,
+});
+
+export const resolveMeetViewMode = (
+  { mode, pinnedTileId }: Pick<MeetViewSettings, "mode" | "pinnedTileId">,
+  { count, presenting }: { count: number; presenting: boolean },
+): MeetViewMode => {
+  if (pinnedTileId === PRESENTATION_TILE_ID) return "spotlight";
+  if (pinnedTileId) return mode === "spotlight" && !presenting ? "spotlight" : "sidebar";
+  return mode === "auto" ? chooseStageMode({ count, presenting }) : mode;
+};

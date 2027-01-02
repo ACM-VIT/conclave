@@ -100,13 +100,8 @@ private final class ConsentShareCall {
         let calls = call.calls
         calls.hold("joinFetch")
         viewModel.testJoinFetch = { try await calls.pass("joinFetch", generation: 0) }
-        let teardowns = call.joinAttemptCount
-        viewModel.state.connectionState = .reconnecting
-        viewModel.state.isRecoveringConnection = true
-        viewModel.shouldRejoinAfterReconnect = true
-        await viewModel.rejoinIfPossible()
-        guard await settle({ calls.isHolding("joinFetch") }) else { return false }
-        return call.joinAttemptCount == teardowns
+        viewModel.recoverLostLine()
+        return await settle { calls.isHolding("joinFetch") }
     }
 
     func reconfigure() {

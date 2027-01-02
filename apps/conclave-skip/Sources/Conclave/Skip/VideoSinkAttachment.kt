@@ -1,24 +1,82 @@
 package conclave.module
 
 import java.util.Collections
+import java.util.IdentityHashMap
 import java.util.WeakHashMap
 import org.mediasoup.droid.Consumer
 import org.webrtc.VideoSink
 import org.webrtc.VideoTrack
 
 internal object VideoTrackLedger {
-    private val disposed: MutableSet<VideoTrack> = Collections.synchronizedSet(Collections.newSetFromMap(WeakHashMap()))
+    private class Life {
+        var isOver = false
+        val sinks: MutableSet<VideoSink> = Collections.newSetFromMap(IdentityHashMap())
+    }
+
+    private val lives = WeakHashMap<VideoTrack, Life>()
+
+    private fun lifeOf(track: VideoTrack): Life = synchronized(lives) { lives.getOrPut(track) { Life() } }
+
+    fun attach(track: VideoTrack, sink: VideoSink): Boolean {
+        val life = lifeOf(track)
+        return synchronized(life) {
+            if (life.isOver) return@synchronized false
+            try {
+                track.addSink(sink)
+                life.sinks.add(sink)
+                true
+            } catch (_: Throwable) {
+                false
+            }
+        }
+    }
+
+    fun detach(track: VideoTrack, sink: VideoSink) {
+        val life = lifeOf(track)
+        synchronized(life) {
+            if (life.sinks.remove(sink)) takeOff(track, sink)
+        }
+    }
+
+    fun end(track: VideoTrack) {
+        val life = lifeOf(track)
+        synchronized(life) {
+            life.isOver = true
+            val sinks = life.sinks.toList()
+            life.sinks.clear()
+            for (sink in sinks) takeOff(track, sink)
+        }
+    }
+
+    fun end(consumer: Consumer) {
+        (consumer.track as? VideoTrack)?.let { end(it) }
+    }
 
     fun dispose(track: VideoTrack) {
-        disposed.add(track)
+        end(track)
         track.dispose()
     }
 
     fun recordClosed(consumer: Consumer) {
-        (consumer.track as? VideoTrack)?.let { disposed.add(it) }
+        val track = consumer.track as? VideoTrack ?: return
+        val life = lifeOf(track)
+        synchronized(life) {
+            life.isOver = true
+            life.sinks.clear()
+        }
     }
 
-    fun isDisposed(track: VideoTrack): Boolean = disposed.contains(track)
+    fun isOver(track: VideoTrack): Boolean {
+        val life = lifeOf(track)
+        return synchronized(life) { life.isOver }
+    }
+
+    private fun takeOff(track: VideoTrack, sink: VideoSink) {
+        try {
+            track.removeSink(sink)
+        } catch (_: Throwable) {
+        }
+    }
 }
 
 internal class VideoSinkAttachment private constructor(private val track: VideoTrack?, private val sink: VideoSink) {
@@ -27,23 +85,13 @@ internal class VideoSinkAttachment private constructor(private val track: VideoT
     fun detach() {
         if (!attached) return
         attached = false
-        try {
-            track?.removeSink(sink)
-        } catch (_: Throwable) {
-        }
+        track?.let { VideoTrackLedger.detach(it, sink) }
     }
 
     companion object {
         fun attach(track: VideoTrack?, sink: VideoSink): VideoSinkAttachment {
             val attachment = VideoSinkAttachment(track, sink)
-            if (track != null && !VideoTrackLedger.isDisposed(track)) {
-                attachment.attached = try {
-                    track.addSink(sink)
-                    true
-                } catch (_: Throwable) {
-                    false
-                }
-            }
+            attachment.attached = track != null && VideoTrackLedger.attach(track, sink)
             return attachment
         }
     }

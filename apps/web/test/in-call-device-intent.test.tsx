@@ -53,6 +53,8 @@ const join = async ({ mic = true, camera = true, skipMutedMicWarmup = false, ...
   return current;
 };
 
+const cameraSources = () => world.sent.filter(({ kind }) => kind === "video").map(({ source }) => source);
+
 const pendingOf = (hold: Hold) => world.pending.filter((entry) => entry.hold === hold).length;
 
 const until = async (label: string, condition: () => boolean) => {
@@ -322,6 +324,29 @@ describe("a call that shows before its media is ready", () => {
     expect(isOpen()).toBe(false);
     await act(async () => transport.changeState("connected"));
     expect(isOpen()).toBe(true);
+  });
+
+  it("stops capturing the screen when the host turned sharing off while the way to send was being replaced", async () => {
+    const rig = await enter("sendPath");
+    await releaseAll(rig);
+    await act(async () => rig.rig().media.toggleScreenShare());
+    const screen = world.tracks.find((track) => track.source === "screen")!;
+    expect(screen.readyState).toBe("live");
+
+    world.isSharingTurnedOff = true;
+    await act(async () => {
+      rig.rig().refs.producerTransportRef.current?.close();
+      world.producers.forEach((producer) => producer.closeTransport());
+      rig.rig().refs.producerMapRef.current.set("host-share", { userId: "host#session", kind: "video", type: "screen" });
+      rig.rig().state.setActiveScreenShareId("host-share");
+    });
+    await act(async () => void rig.rig().socket.ensureProducerTransport());
+    await rig.settle();
+
+    expect(screen.readyState).toBe("ended");
+    expect(rig.rig().state.isScreenSharing).toBe(false);
+    expect(rig.rig().state.meetError?.message).toBe("Screen sharing disabled by host");
+    expect(rig.rig().state.activeScreenShareId).toBe("host-share");
   });
 
   it("waits for the device when a muted person turns something on before it is ready", async () => {
@@ -688,6 +713,38 @@ describe("a chosen device ends up sending", () => {
     expect(notLive(world, rig.rig())).toEqual([]);
     expect(opened("video")).toBe(2);
     expect(unwanted(world, rig.rig())).toEqual([]);
+  });
+
+  it("a camera whose background is still loading is sent once the background is ready, and never without it", async () => {
+    const rig = await join({ mic: false, hidesRoom: true });
+    await rig.tick(WATCHDOG_MS);
+    expect(rig.rig().state.isCameraOff).toBe(false);
+    expect(cameraSources()).toEqual([]);
+
+    await act(async () => rig.rig().setBackgroundReady(true));
+    expect(await sendingWithin(rig)).toEqual([]);
+
+    await act(async () => rig.rig().setBackgroundReady(false));
+    await act(async () => rig.rig().switchDevice("video", "cam-2"));
+    await rig.tick(WATCHDOG_MS);
+    await act(async () => rig.rig().setBackgroundReady(true));
+    expect(await sendingWithin(rig)).toEqual([]);
+    expect(new Set(cameraSources())).toEqual(new Set(["effects"]));
+    expect(unwanted(world, rig.rig())).toEqual([]);
+  });
+
+  it("a background that the SFU refuses at the join is not replaced by the bare camera", async () => {
+    current = await createInCallRig(world, { hidesRoom: true });
+    current.rig().refs.skipMutedMicWarmupRef.current = true;
+    world.sendsTransportsWithJoin = false;
+    await setIntents(current, false, true);
+    await act(async () => current!.rig().setBackgroundReady(true));
+    world.refusals.set("produce", 3);
+    await act(async () => { await current!.rig().socket.joinRoom(); });
+    await current.settle();
+    await current.tick(WATCHDOG_MS);
+    expect(await sendingWithin(current)).toEqual([]);
+    expect(new Set(cameraSources())).toEqual(new Set(["effects"]));
   });
 
   it("new camera settings wait until the upload can carry the camera again", async () => {
@@ -2295,6 +2352,14 @@ const STEPS_WITH_RECONNECT_PRESSES: typeof STEPS = [
   ],
 ];
 
+const STEPS_WITH_BACKGROUND: typeof STEPS = [
+  ...STEPS_WITH_RECONNECT_PRESSES.filter(([name]) => name !== "toggle video effects"),
+  ...([true, true, false] as const).map((isReady): (typeof STEPS)[number] => [
+    isReady ? "the background is ready" : "the background loads again",
+    (model) => model.rig.rig().setBackgroundReady(isReady),
+  ]),
+];
+
 const quiesce = async (model: Model) => {
   let stableTurns = 0;
   let last = "";
@@ -2320,12 +2385,12 @@ const fail = (seed: number, model: Model, when: string, problems: string[]) => {
   throw new Error(`seed ${seed}: ${when}\n${problems.join("\n")}\nsteps:\n${model.log.join("\n")}`);
 };
 
-const runSeed = async (seed: number, steps: number, produceRoundTripMs = world.produceRoundTripMs, stepList = STEPS) => {
+const runSeed = async (seed: number, steps: number, produceRoundTripMs = world.produceRoundTripMs, stepList = STEPS, hidesRoom = false) => {
   world.produceRoundTripMs = produceRoundTripMs;
   const random = mulberry32(seed);
   const noiseCancellation = random() < 0.5;
-  current = await createInCallRig(world, { noiseCancellation });
-  const model: Model = { rig: current, random, running: new Set(), noiseCancellation, effects: false, effectsUsed: false, deviceFaults: false, lostWhileOpening: new Set(), lastPress: {}, log: [] };
+  current = await createInCallRig(world, { noiseCancellation, hidesRoom });
+  const model: Model = { rig: current, random, running: new Set(), noiseCancellation, effects: false, effectsUsed: hidesRoom, deviceFaults: false, lostWhileOpening: new Set(), lastPress: {}, log: [] };
   const mic = random() < 0.6;
   const camera = random() < 0.6;
   model.log.push(`join with microphone ${mic ? "on" : "off"}, camera ${camera ? "on" : "off"}, noise cancellation ${noiseCancellation ? "on" : "off"}`);
@@ -2467,6 +2532,22 @@ describe("seeded in-call model with presses during a reconnect: each device ends
         world = new World();
         installMediaWorld(world);
         await runSeed(seed, MODEL_STEPS, world.produceRoundTripMs, STEPS_WITH_RECONNECT_PRESSES);
+      }
+    },
+    600_000,
+  );
+});
+
+const BACKGROUND_SEED_COUNT = Number(process.env.IN_CALL_BACKGROUND_MODEL_SEEDS ?? 30);
+
+describe("seeded in-call model with a background on: the bare camera is never sent", () => {
+  it(
+    `seeds ${SEED_FROM} to ${SEED_FROM + BACKGROUND_SEED_COUNT - 1}`,
+    async () => {
+      for (let seed = SEED_FROM; seed < SEED_FROM + BACKGROUND_SEED_COUNT; seed += 1) {
+        world = new World();
+        installMediaWorld(world);
+        await runSeed(seed, MODEL_STEPS, world.produceRoundTripMs, STEPS_WITH_BACKGROUND, true);
       }
     },
     600_000,

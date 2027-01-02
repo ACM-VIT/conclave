@@ -237,10 +237,7 @@ internal fun noticeBannerKind(notice: MeetingNotice): ConclaveBannerKind = when 
 internal fun noticeBannerText(notice: MeetingNotice): String = when (notice.kind) {
     NoticeKind.offline -> conclaveString("stg_banner_offline")
     NoticeKind.captivePortal -> conclaveString("stg_banner_captive_portal")
-    NoticeKind.reconnecting -> {
-        val title = conclaveString("stg_banner_reconnecting")
-        if (notice.count > 0) title + "\n" + conclaveString("stg_banner_attempt", notice.count, notice.total) else title
-    }
+    NoticeKind.reconnecting -> conclaveString("stg_banner_reconnecting")
     NoticeKind.serverRestart -> if (notice.serverText.isNotEmpty()) notice.serverText else conclaveString("stg_banner_server_restart")
     NoticeKind.recapPosting -> conclaveString("ctl_banner_recap")
     NoticeKind.recapFailed -> conclaveString("ctl_banner_recap_failed")
@@ -317,6 +314,7 @@ internal fun noticeToastMessage(notice: MeetingNotice): String = when (notice.ki
     NoticeKind.hostCameraOff -> conclaveString("stg_toast_host_camera")
     NoticeKind.hostLoweredHand -> conclaveString("stg_toast_host_hand")
     NoticeKind.hostStoppedShare -> conclaveString("stg_toast_host_share")
+    NoticeKind.presenterReplaced -> conclaveString("stg_toast_presenter_replaced", notice.name)
     NoticeKind.becameHost -> conclaveString("stg_toast_became_host")
     NoticeKind.lostHost -> conclaveString("stg_toast_lost_host")
     NoticeKind.routeChanged -> conclaveString("stg_toast_route", notice.name)

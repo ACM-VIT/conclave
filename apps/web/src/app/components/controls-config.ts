@@ -40,6 +40,7 @@ import type {
 } from "../lib/types";
 import type { MutedTalkNote } from "../hooks/useMutedTalkNote";
 import { HOTKEYS } from "../lib/hotkeys";
+import type { ScreenShareBlock } from "../lib/screen-share-block";
 
 export interface ControlsBarProps {
   compact?: boolean;
@@ -56,7 +57,6 @@ export interface ControlsBarProps {
   isCameraEnableDisabled?: boolean;
   isAudioOnly?: boolean;
   isScreenSharing: boolean;
-  activeScreenShareId: string | null;
   isChatOpen: boolean;
   isTranscriptOpen?: boolean;
   isAiSettingsOpen?: boolean;
@@ -69,12 +69,14 @@ export interface ControlsBarProps {
   onToggleMute: () => void;
   onToggleCamera: () => void;
   onToggleScreenShare?: () => void;
+  screenShareBlock?: ScreenShareBlock | null;
   onToggleChat: () => void;
   onToggleTranscript?: () => void;
   onToggleHandRaised: () => void;
   onSendReaction: (reaction: ReactionOption) => void;
   onLeave: () => void;
   onEndForEveryone?: () => void;
+  hasOthersInCall?: boolean;
   selectedAudioInputDeviceId?: string;
   selectedAudioOutputDeviceId?: string;
   selectedVideoInputDeviceId?: string;
@@ -135,7 +137,7 @@ export interface ControlsBarProps {
   hasAppWaiting?: boolean;
   /** A toast is up. One-time tips wait, so they do not cover it. */
   isToastShowing?: boolean;
-  isCallStruggling?: boolean;
+  holdTips?: boolean;
   onToggleApps?: () => void;
   isDevPlaygroundEnabled?: boolean;
   isDevPlaygroundActive?: boolean;
@@ -214,9 +216,6 @@ function canManageDevPlayground(p: ControlsBarProps): boolean {
 }
 
 export function buildControlsConfig(p: ControlsBarProps): ControlsConfig {
-  const canStartScreenShare = !p.activeScreenShareId || p.isScreenSharing;
-  const screenShareDisabled =
-    !canStartScreenShare || Boolean(p.isAudioOnly && !p.isScreenSharing);
   const appsPanelOwnsApps = Boolean(p.onToggleApps);
 
   const sideControls: ControlDescriptor[] = [];
@@ -321,16 +320,16 @@ export function buildControlsConfig(p: ControlsBarProps): ControlsConfig {
   const screenShareDescriptor: ControlDescriptor | null = p.onToggleScreenShare ? {
     id: "screen-share",
     icon: Monitor,
-    label: p.isAudioOnly && !p.isScreenSharing
+    label: p.screenShareBlock === "host"
+      ? "Screen sharing disabled by host"
+      : p.screenShareBlock === "audio-only"
       ? "Screen sharing disabled in audio-only mode"
-      : !canStartScreenShare
-      ? "Someone else is presenting"
       : p.isScreenSharing
         ? "Stop sharing"
         : "Share screen",
     hotkey: HOTKEYS.toggleScreenShare.keys,
     variant: p.isScreenSharing ? "active" : "default",
-    disabled: screenShareDisabled,
+    disabled: Boolean(p.screenShareBlock),
     onPress: p.onToggleScreenShare,
   } : null;
 

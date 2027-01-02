@@ -149,6 +149,9 @@
     "%@ is presenting" : {
       "extractionState" : "manual"
     },
+    "%@ is presenting now" : {
+      "extractionState" : "manual"
+    },
     "%@ is presenting. Only one person can share at a time." : {
       "extractionState" : "manual"
     },
@@ -1054,9 +1057,6 @@
       "extractionState" : "manual"
     },
     "Assumed white system label on the accent: %@" : {
-      "extractionState" : "manual"
-    },
-    "Attempt %lld of %lld" : {
       "extractionState" : "manual"
     },
     "Attendee" : {
@@ -5648,6 +5648,9 @@
       "extractionState" : "manual"
     },
     "The host turned off microphones for participants." : {
+      "extractionState" : "manual"
+    },
+    "The host turned off screen sharing for participants." : {
       "extractionState" : "manual"
     },
     "The meeting server is restarting. Try again in a moment." : {

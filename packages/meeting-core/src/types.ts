@@ -639,12 +639,14 @@ export interface MeetError {
     /** Signaling works but this network lets no audio or video through. */
     | "NETWORK_BLOCKED"
     | "JOIN_REJECTED"
+    | "MEETING_ENDED"
     | "UNKNOWN";
   message: string;
   recoverable: boolean;
   /** Set where the cause is known, so reports need not read `message`. */
   reason?: MeetFailureReason;
   device?: MeetMediaDevice;
+  isNotice?: boolean;
   causes?: Partial<Record<"camera" | "microphone", MeetMediaDeviceCause>>;
 }
 

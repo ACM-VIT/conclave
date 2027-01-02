@@ -54,8 +54,8 @@ const settled = async () => {
   await act(async () => new Promise((resolve) => setTimeout(resolve, 450)));
   await rig.settle();
 };
-const devicesChange = async (change: () => void) => {
-  change();
+const devicesChange = async (change: () => void | Promise<void>) => {
+  await act(async () => change());
   await act(async () => world.deviceListeners.forEach((listener) => listener()));
   await settled();
 };
@@ -201,6 +201,16 @@ describe("ADR 0109: a person who picked their microphone", () => {
     world.extraDevices = HEADSET;
     await getLetIn();
     expect(offer()?.label).toBe("Jabra");
+  });
+
+  it("is not offered the headset they picked before the call looked at the new devices", async () => {
+    await join({ picks: { audio: "mic-2" } });
+    await devicesChange(async () => {
+      world.extraDevices = HEADSET;
+      await rig.rig().media.handleAudioInputDeviceChange("headset-mic");
+    });
+    expect(sentMicrophone().deviceId).toBe("headset-mic");
+    expect(offer()).toBeNull();
   });
 
   it("keeps their speaker when a dock brings a microphone and the speaker of another device", async () => {

@@ -101,6 +101,7 @@ final class PremeetingPresenter {
     @ObservationIgnored private var lobbyRouteId = 0
     @ObservationIgnored private var visibleLobbyRouteId = 0
     @ObservationIgnored private var videoIntent = LobbyVideoIntent.inherit
+    @ObservationIgnored private var refusedKind: LobbyMediaKind? = nil
     @ObservationIgnored private var guestNameDraft = ""
     @ObservationIgnored private var inviteCodeDraft = ""
     @ObservationIgnored private var formIssue = LobbyFormIssue.none
@@ -668,6 +669,7 @@ final class PremeetingPresenter {
     func setMicIntent(_ on: Bool) {
         guard lobbyStatus != nil else { return }
         if on && !mayTurnOn(LobbyMediaKind.microphone) {
+            explainRefusal(LobbyMediaKind.microphone)
             return
         }
         lobbyHooks?.setEntryMediaIntent?(on, inputs.cameraIntentOn)
@@ -677,6 +679,7 @@ final class PremeetingPresenter {
         guard lobbyStatus != nil else { return }
         if on && videoIntent == .audioOnly { return }
         if on && !mayTurnOn(LobbyMediaKind.camera) {
+            explainRefusal(LobbyMediaKind.camera)
             return
         }
         if on { videoIntent = .inherit }
@@ -842,11 +845,18 @@ final class PremeetingPresenter {
 
     func permissionRequestFinished(kind: String, granted: Bool) {
         guard !granted, lobbyStatus != nil else { return }
+        explainRefusal(kind == LobbyMediaKind.camera.rawValue ? LobbyMediaKind.camera : LobbyMediaKind.microphone)
         if kind == LobbyMediaKind.microphone.rawValue && inputs.micIntentOn {
             lobbyHooks?.setEntryMediaIntent?(false, inputs.cameraIntentOn)
         } else if kind == LobbyMediaKind.camera.rawValue && inputs.cameraIntentOn {
             lobbyHooks?.setEntryMediaIntent?(inputs.micIntentOn, false)
         }
+    }
+
+    private func explainRefusal(_ kind: LobbyMediaKind) {
+        guard refusedKind != kind else { return }
+        refusedKind = kind
+        refreshMediaSnapshot()
     }
 
     private func mayTurnOn(_ kind: LobbyMediaKind) -> Bool {
@@ -1469,6 +1479,7 @@ final class PremeetingPresenter {
         cancelLobbyTasks()
         lobbyRouteId = target.routeId
         videoIntent = .inherit
+        refusedKind = nil
         guestNameDraft = inputs.isSignedIn ? "" : DisplayNamePolicy.capped(inputs.accountName)
         inviteCodeDraft = ""
         formIssue = LobbyFormIssue.none
@@ -1567,7 +1578,8 @@ final class PremeetingPresenter {
             device: device,
             avatarName: name,
             avatarSeed: inputs.isSignedIn ? inputs.accountSeed : "",
-            audioOnlyOn: videoIntent == .audioOnly
+            audioOnlyOn: videoIntent == .audioOnly,
+            refusedKind: refusedKind
         ))
     }
 

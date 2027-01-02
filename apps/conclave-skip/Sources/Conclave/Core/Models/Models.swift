@@ -11,44 +11,6 @@ enum ConnectionState: String, Equatable {
     case error
 }
 
-enum ConnectionRecoveryWatchdogPolicy {
-
-    static let stallSeconds: Double = 25.0
-
-    static let hardCapSeconds: Double = 120.0
-
-    static let tickSeconds: Double = 8.0
-
-    enum Action: String, Equatable {
-
-        case wait
-
-        case forceRejoin
-
-        case fail
-
-        case standDown
-    }
-
-    static func action(
-        secondsSinceRecoveryStarted: Double,
-        secondsSinceLastJoinActivity: Double,
-        connectionState: ConnectionState,
-        isIntentionalLeave: Bool
-    ) -> Action {
-        if isIntentionalLeave { return .standDown }
-        switch connectionState {
-        case .joined, .waiting, .error, .disconnected:
-            return .standDown
-        case .connecting, .connected, .joining, .reconnecting:
-            break
-        }
-        if secondsSinceRecoveryStarted >= hardCapSeconds { return .fail }
-        if secondsSinceLastJoinActivity >= stallSeconds { return .forceRejoin }
-        return .wait
-    }
-}
-
 enum AdminNoticeLevel: String, Equatable {
     case info
     case warning

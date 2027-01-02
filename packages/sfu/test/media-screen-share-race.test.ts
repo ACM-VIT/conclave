@@ -34,6 +34,7 @@ describe("screen share ownership across the produce await", () => {
       get screenShareProducerId() { return screenShareProducerId; },
       getProducerInfoById: (id: string) =>
         id === "other-share" ? { producerUserId: "other-user" } : null,
+      getDisplayNameForUser: () => "Other",
       setScreenShareProducer,
       clearScreenShareProducer: vi.fn(),
       rtpParametersMatchCurrentWebcamCodecPolicy: () => true,
@@ -90,6 +91,9 @@ describe("screen share ownership across the produce await", () => {
     expect(setScreenShareProducer).not.toHaveBeenCalled();
     expect(addProducer).not.toHaveBeenCalled();
     expect(screenShareProducerId).toBe("other-share");
-    expect(callback).toHaveBeenCalledWith({ error: "Screen is already being shared" });
+    expect(callback).toHaveBeenCalledWith({
+      error: "Screen is already being shared",
+      presenter: { userId: "other-user", displayName: "Other" },
+    });
   });
 });

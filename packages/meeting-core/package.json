@@ -18,6 +18,7 @@
     "./guest-pass-identifiers": "./src/guest-pass-identifiers.ts",
     "./host-commands": "./src/host-commands.ts",
     "./meeting-identity.server": "./src/meeting-identity.server.ts",
+    "./own-seats": "./src/own-seats.ts",
     "./participant-reducer": "./src/participant-reducer.ts",
     "./public-name": "./src/public-name.ts",
     "./report": "./src/report.ts",

@@ -26,7 +26,7 @@ Everything else follows from these two. A seat is without its person, `isAbsent`
 3. **The server keeps listening while somebody is away**, every second. Media that comes back before the signalling does takes the notice away and lets the shared screen go on.
 4. **After 15 seconds of silence the server stops waiting** where waiting costs others something: a shared screen blocks the next presenter, and a second seat of the same person shows them twice. It then closes the line itself, if it is still open, and ends the share. A presenter with a stalled line and one with a closed line are so the same case: the client joins again and shares again without a click if the screen is free, and says so if somebody else took it. Until then the label on the shared picture says that the presenter is reconnecting.
 5. **A seat with a closed line ends 120 seconds after the person was last heard.**
-6. **A person who comes back takes their absent seat.** The join ends every absent seat of the same person: the same account key, or for a guest a key bound to the same pass, proven by a token for this room. A name proves nothing, and neither does a link the server could not record. A seat that is not absent is another device and stays.
+6. **A person who comes back takes their absent seat.** The join ends every absent seat of the same person: the same account key, or for a guest a key bound to the same pass, proven by a token for this room. A name proves nothing, and neither does a link the server could not record. A seat that is not absent is another device and stays, unless the person moves it ([ADR 0115](0115-opening-a-call-twice-asks-before-you-are-in-it-twice.md)).
 7. **A return can be faster than the server's notice.** The old seat is then shown away like any other, and passes to the later seat of the same person after the 15 seconds. A device that only stalls for a few seconds is never ended for a second one.
 8. **A viewer never takes or ends a seat on stage.** Somebody who opens the viewer page after their stage tab fell silent is a viewer next to a dropped speaker, and the speaker's seat waits as usual.
 9. **Every seat that passes on does so in one way**, `vacateSeat`: captions move to the new seat, and `userLeft` names it in `replacedBy`. Clients go by that id and never by the name, because two guests may share a name. The web swaps the tile where it stands, with no sound and no second tile.
@@ -60,7 +60,7 @@ A line the server closes is closed on the transport level. The client then joins
 
 - `packages/sfu/config/classes/LostLine.ts`: `LostLine`
 - `packages/sfu/server/seatAbsence.ts`: `watchLine`, `dropSeat`, `listen`, `stopWaiting`, `tellWhoIsAway`, `tellReturned`
-- `packages/sfu/config/classes/Room.ts`: `lostLines`, `isAbsent`, `presentCount`, `laterSeatOfSamePerson`
+- `packages/sfu/config/classes/Room.ts`: `lostLines`, `isAbsent`, `countOthersPresent`, `laterSeatOfSamePerson`
 - `packages/sfu/server/admin/controlPlane.ts`: `vacateSeat`, `tellWhoLeft`, `promoteNextAdmin`
 - `packages/sfu/server/socket/handlers/joinRoom.ts`: `staleSameIdentitySeats`
 - `packages/meeting-core/src/participant-reducer.ts`: `REPLACE_PARTICIPANT`

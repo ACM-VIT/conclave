@@ -223,6 +223,41 @@ struct ENT4PermissionPrimingTests {
         #expect(hooks.settingsOpened == 1)
     }
 
+    private func androidLine(_ presenter: PremeetingPresenter) -> LobbyStatusRowModel? {
+        LobbyStatusPolicy.row(media: presenter.lobbyMedia, supportsRationale: true)
+    }
+
+    @Test func aTapOnARefusedCameraSaysSoAndOffersTheSettingsEvenWhileTheMicrophoneIsRefusedToo() {
+        let hooks = ENT4HookRecorder()
+        let presenter = presenter(hooks: hooks)
+        presenter.lobbyDidAppear(routeId: openLobby(presenter))
+        presenter.applyPermissions(microphone: .denied, camera: .denied, canAskAgainMicrophone: true, canAskAgainCamera: false)
+        #expect(androidLine(presenter)?.kind == .microphone)
+
+        presenter.setCameraIntent(true)
+
+        #expect(androidLine(presenter) == LobbyStatusRowModel(kind: .camera, mediaKind: .camera, restricted: false, action: .openSettings))
+        #expect(hooks.permissionRequests.isEmpty && hooks.intents.isEmpty)
+
+        presenter.applyPermissions(microphone: .denied, camera: .granted, canAskAgainMicrophone: true, canAskAgainCamera: true)
+        #expect(androidLine(presenter)?.kind == .microphone, "the camera is allowed again, the microphone is still refused")
+    }
+
+    @Test func theLineFollowsTheDeviceThatWasJustRefused() {
+        let hooks = ENT4HookRecorder()
+        let presenter = presenter(hooks: hooks)
+        presenter.lobbyDidAppear(routeId: openLobby(presenter))
+        presenter.applyPermissions(microphone: .denied, camera: .denied, canAskAgainMicrophone: true, canAskAgainCamera: true)
+
+        presenter.setCameraIntent(true)
+        presenter.permissionRequestFinished(kind: "camera", granted: false)
+        #expect(androidLine(presenter)?.kind == .camera)
+
+        presenter.setMicIntent(true)
+        presenter.permissionRequestFinished(kind: "microphone", granted: false)
+        #expect(androidLine(presenter)?.kind == .microphone)
+    }
+
     @Test func aRevokedCameraKeepsTheIntentAndStartsThePreviewOnceGranted() {
         let hooks = ENT4HookRecorder()
         let presenter = presenter(hooks: hooks)

@@ -10,7 +10,7 @@ export const CARD_PRIMARY =
 export const CARD_GHOST =
   "inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl short-screen:h-11 border border-white/10 bg-white/[0.04] text-[15px] font-medium text-[#fafafa] transition-colors duration-150 hover:bg-white/[0.08] disabled:opacity-50";
 export const CARD_JOIN_INLINE =
-  "inline-flex h-12 shrink-0 items-center justify-center rounded-xl px-5 short-screen:h-11 border border-white/10 bg-white/[0.06] text-[15px] font-medium text-[#fafafa] transition-colors duration-150 hover:bg-white/[0.1] disabled:cursor-not-allowed disabled:bg-white/[0.03] disabled:text-[#fafafa]/40";
+  "inline-flex h-12 w-[76px] shrink-0 items-center justify-center rounded-xl short-screen:h-11 border border-white/10 bg-white/[0.06] text-[15px] font-medium text-[#fafafa] transition-colors duration-150 hover:bg-white/[0.1] disabled:cursor-not-allowed disabled:bg-white/[0.03] disabled:text-[#fafafa]/40";
 export const CARD_JOIN_BAR =
   "max-sm:sticky max-sm:bottom-0 max-sm:z-10 max-sm:-mx-5 max-sm:-my-[11px] max-sm:bg-[#0e0e10] max-sm:px-5 max-sm:py-[11px] max-sm:shadow-[0_0_0_1px_#0e0e10]";
 export const CARD_LABEL = "block text-[11.5px] font-semibold text-[#fafafa]/40";

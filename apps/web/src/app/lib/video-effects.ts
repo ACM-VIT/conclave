@@ -1050,7 +1050,7 @@ const normalizeCustomBackgroundName = (value: unknown) => {
   return normalized.slice(0, 80);
 };
 
-const LOST_BACKGROUND: BackgroundEffectId = "blur-strong";
+export const LOST_BACKGROUND: BackgroundEffectId = "blur-strong";
 
 export const withCustomBackgroundPicture = (
   effects: VideoEffectsState,

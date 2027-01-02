@@ -225,7 +225,7 @@ export const TELEMETRY_EVENTS = {
   }),
   meet_call_rated: z.object({
     rating: z.number().int().min(1).max(5),
-    outcome: z.enum(["left", "connectionLost", "endedByYou", "endedByHost", "removed"]),
+    outcome: z.enum(["left", "connectionLost", "endedByYou", "endedByHost", "removed", "moved"]),
     durationSeconds: z.number().int().min(0).max(7 * 24 * 3600),
   }),
   meet_audio_playback_recovered: z.object({ kind: AUDIO_KIND }),

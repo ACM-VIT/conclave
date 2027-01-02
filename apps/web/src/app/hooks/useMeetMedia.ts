@@ -67,6 +67,7 @@ import {
   mergeMediaDeviceError,
   type MediaDeviceFailures,
 } from "../lib/utils";
+import { presentingNow, ScreenShareTakenError } from "../lib/screen-share-taken";
 import { acquireLocalTracks, settleLocalTracks } from "../lib/media-acquisition";
 import {
   createCapturedSurfaceControlState,
@@ -142,6 +143,7 @@ import {
   type WebcamTopologyReplacementTarget,
 } from "../lib/webcam-topology-transition";
 import type { ConnectionQualityStats } from "./useConnectionQuality";
+import { useOwnScreenShare } from "./useOwnScreenShare";
 import { useStoppedCamera } from "./useStoppedCamera";
 import { logCallError } from "../lib/call-error-capture";
 
@@ -158,11 +160,12 @@ interface UseMeetMediaOptions {
   setIsCameraOff: (value: boolean) => void;
   cameraDisabled?: boolean;
   microphoneUnmuteDisabled?: boolean;
+  screenShareDisabledByHost?: boolean;
   cameraEnableDisabled?: boolean;
   isScreenSharing: boolean;
   setIsScreenSharing: (value: boolean) => void;
   activeScreenShareId: string | null;
-  setActiveScreenShareId: (value: string | null) => void;
+  setActiveScreenShareId: React.Dispatch<React.SetStateAction<string | null>>;
   localStream: MediaStream | null;
   setLocalStream: React.Dispatch<React.SetStateAction<MediaStream | null>>;
   setMeetError: React.Dispatch<React.SetStateAction<MeetError | null>>;
@@ -188,6 +191,8 @@ interface UseMeetMediaOptions {
   dataSaverMode?: boolean;
   activeVideoEffectsCount?: number;
   shouldUsePreferredVideoPublishTrack?: boolean;
+  hidesRoomRef?: React.RefObject<boolean>;
+  isAwaitingBackground?: boolean;
   getVideoPublishTrackRef?: React.MutableRefObject<
     ((stream?: MediaStream | null) => MediaStreamTrack | null) | null
   >;
@@ -564,6 +569,7 @@ export function useMeetMedia({
   setIsCameraOff,
   cameraDisabled = false,
   microphoneUnmuteDisabled = false,
+  screenShareDisabledByHost = false,
   cameraEnableDisabled = false,
   isScreenSharing,
   setIsScreenSharing,
@@ -588,6 +594,8 @@ export function useMeetMedia({
   dataSaverMode = false,
   activeVideoEffectsCount = 0,
   shouldUsePreferredVideoPublishTrack = activeVideoEffectsCount > 0,
+  hidesRoomRef,
+  isAwaitingBackground = false,
   getVideoPublishTrackRef,
   onPreferredVideoPublishTrackRejected,
   socketRef,
@@ -642,6 +650,7 @@ export function useMeetMedia({
     (signature: string) => Promise<void>
   >(async () => {});
   const isCameraHeldBackRef = useRef(isCameraHeldBack);
+  const isAwaitingBackgroundRef = useRef(isAwaitingBackground);
   const hasDeferredCameraUpdateRef = useRef(false);
   const applyLatestScreenShareQualitySettingsRef = useRef<
     (signature: string) => Promise<void>
@@ -885,8 +894,8 @@ export function useMeetMedia({
     cameraDisabled || cameraEnableDisabled,
   );
   cameraPublishingDisabledRef.current = cameraDisabled || cameraEnableDisabled;
-  const screenSharePublishingDisabledRef = useRef(cameraDisabled);
-  screenSharePublishingDisabledRef.current = cameraDisabled;
+  const screenSharePublishingDisabledRef = useRef(false);
+  screenSharePublishingDisabledRef.current = cameraDisabled || screenShareDisabledByHost;
   const isScreenSharingRef = useRef(isScreenSharing);
   useEffect(() => {
     isScreenSharingRef.current = isScreenSharing;
@@ -1370,7 +1379,10 @@ export function useMeetMedia({
   const waitForPreferredVideoPublishTrack = useCallback(
     async (stream: MediaStream, rawTrack: MediaStreamTrack) => {
       const allowProcessedWarmupWait = !isLikelyMobileOrTabletNavigator();
-      if (!shouldUsePreferredVideoPublishTrack || !allowProcessedWarmupWait) {
+      if (
+        !hidesRoomRef?.current &&
+        (!shouldUsePreferredVideoPublishTrack || !allowProcessedWarmupWait)
+      ) {
         return rawTrack;
       }
 
@@ -1391,9 +1403,9 @@ export function useMeetMedia({
         return latestTrack;
       }
 
-      return rawTrack;
+      return hidesRoomRef?.current ? null : rawTrack;
     },
-    [getVideoPublishTrackRef, shouldUsePreferredVideoPublishTrack]
+    [getVideoPublishTrackRef, hidesRoomRef, shouldUsePreferredVideoPublishTrack]
   );
 
   const produceCameraTrackWithRawFallback = useCallback(
@@ -1424,7 +1436,7 @@ export function useMeetMedia({
     }) => {
       return produceWebcamTrackWithRawTrackFallback({
         publishTrack,
-        rawTrack,
+        rawTrack: hidesRoomRef?.current ? publishTrack : rawTrack,
         receiverCapacityTransition,
         produce: (track) =>
           produceWebcamTrack({
@@ -1454,6 +1466,7 @@ export function useMeetMedia({
       });
     },
     [
+      hidesRoomRef,
       onPreferredVideoPublishTrackRejected,
       reportCurrentWebcamCodecFailure,
       webcamCodecPolicyRef,
@@ -1519,6 +1532,16 @@ export function useMeetMedia({
     },
     [detachNoiseCancellationSourceHandler, intentionalTrackStopsRef]
   );
+  const ownScreenShare = useOwnScreenShare({
+    socketRef,
+    screenProducerRef,
+    screenAudioProducerRef,
+    screenShareStreamRef,
+    stopLocalTrack,
+    setIsScreenSharing,
+    setActiveScreenShareId,
+    setMeetError,
+  });
 
   const stopOwnTrack = useCallback(
     (track: MediaStreamTrack, generation: number) => {
@@ -1700,18 +1723,19 @@ export function useMeetMedia({
     const raw = getFirstLiveTrack(stream?.getVideoTracks() ?? []);
     if (raw && producer && !producer.closed) {
       const candidate = getVideoPublishTrackRef?.current?.(stream) ?? null;
-      const preferred = candidate?.readyState === "live" ? candidate : raw;
+      const fallback = hidesRoomRef?.current ? null : raw;
+      const preferred = candidate?.readyState === "live" ? candidate : fallback;
       const sent = producer.track;
       const agrees =
         sent?.readyState === "live" &&
         (sent === raw || sent === preferred || cameraSession.originOf(sent) === raw);
-      if (!agrees) {
+      if (!agrees && preferred) {
         try {
           await replaceCameraProducerTrack(producer, preferred);
         } catch {
           try {
-            if (preferred === raw) throw new Error("The camera could not be sent");
-            await replaceCameraProducerTrack(producer, raw);
+            if (!fallback || preferred === fallback) throw new Error("The camera could not be sent");
+            await replaceCameraProducerTrack(producer, fallback);
           } catch {
             closeLocalVideoProducerForReplacement(producer);
             requestCameraProducerRecovery();
@@ -2460,13 +2484,13 @@ export function useMeetMedia({
                 newVideoTrack,
               );
               if (!claimHolds(claim)) {
-                stopTracksExcept([...acquiredVideoTracks, publishTrack], []);
+                stopTracksExcept([...acquiredVideoTracks, ...(publishTrack ? [publishTrack] : [])], []);
                 return;
               }
               try {
-                await replaceCameraProducerTrack(videoProducer, publishTrack);
+                if (publishTrack) await replaceCameraProducerTrack(videoProducer, publishTrack);
               } catch (err) {
-                if (publishTrack.id === newVideoTrack.id) throw err;
+                if (!publishTrack || publishTrack.id === newVideoTrack.id || hidesRoomRef?.current) throw err;
                 console.warn(
                   "[Meets] Processed device-switch track failed; retrying raw camera:",
                   err,
@@ -2478,7 +2502,7 @@ export function useMeetMedia({
                 await replaceCameraProducerTrack(videoProducer, newVideoTrack);
               }
               if (!claimHolds(claim)) {
-                stopTracksExcept([...acquiredVideoTracks, publishTrack], []);
+                stopTracksExcept([...acquiredVideoTracks, ...(publishTrack ? [publishTrack] : [])], []);
                 return;
               }
             } else {
@@ -2526,6 +2550,7 @@ export function useMeetMedia({
       buildVideoConstraints,
       localStreamRef,
       waitForPreferredVideoPublishTrack,
+      hidesRoomRef,
       onPreferredVideoPublishTrackRejected,
       stopTracksExcept,
       closeLocalVideoProducerForReplacement,
@@ -2650,7 +2675,7 @@ export function useMeetMedia({
       known,
       devices,
       { microphone: !isFollowing, speaker: !followsSystem(selectedAudioOutputDeviceId) },
-      [mayAskAgain ? null : lostMicrophoneIdRef.current, selectedAudioOutputDeviceId],
+      [mayAskAgain ? null : lostMicrophoneIdRef.current, selectedAudioInputDeviceId, selectedAudioOutputDeviceId],
     );
     if (offer) setConnectedDeviceOffer(offer);
     else dismissConnectedDevice();
@@ -2896,6 +2921,14 @@ export function useMeetMedia({
         if (!claimHolds(claim)) {
           return;
         }
+        if (!publishTrack) {
+          hasDeferredCameraUpdateRef.current = true;
+          stopTracksExcept(oldVideoTracksToStop, [
+            nextVideoTrack,
+            previousProducer?.track ?? null,
+          ]);
+          return;
+        }
         applyCameraContentHint(publishTrack);
         const preferredWebcamCodec = getPreferredWebcamCodec(
           deviceRef.current,
@@ -2922,7 +2955,7 @@ export function useMeetMedia({
             try {
               await replaceCameraProducerTrack(previousProducer, publishTrack);
             } catch (err) {
-              if (publishTrack.id === nextVideoTrack.id) throw err;
+              if (publishTrack.id === nextVideoTrack.id || hidesRoomRef?.current) throw err;
               console.warn(
                 "[Meets] Processed quality-switch track failed; retrying raw camera:",
                 err,
@@ -3105,6 +3138,7 @@ export function useMeetMedia({
       intentionalLocalProducerCloseIdsRef,
       localStreamRef,
       waitForPreferredVideoPublishTrack,
+      hidesRoomRef,
       onPreferredVideoPublishTrackRejected,
       getPublishNetworkProfile,
       getCameraPublishSettings,
@@ -3125,7 +3159,7 @@ export function useMeetMedia({
     ): Promise<void> => {
       const requestedIn = captureGeneration();
       return runCameraTrackOperation(async () => {
-        if (isCameraHeldBackRef.current) {
+        if (isCameraHeldBackRef.current || isAwaitingBackgroundRef.current) {
           hasDeferredCameraUpdateRef.current = true;
           return;
         }
@@ -3151,10 +3185,11 @@ export function useMeetMedia({
 
   useEffect(() => {
     isCameraHeldBackRef.current = isCameraHeldBack;
-    if (isCameraHeldBack || !hasDeferredCameraUpdateRef.current) return;
+    isAwaitingBackgroundRef.current = isAwaitingBackground;
+    if (isCameraHeldBack || isAwaitingBackground || !hasDeferredCameraUpdateRef.current) return;
     hasDeferredCameraUpdateRef.current = false;
     void cameraQualitySettingsQueueRef.current?.request("deferred");
-  }, [isCameraHeldBack]);
+  }, [isCameraHeldBack, isAwaitingBackground]);
 
   applyLatestScreenShareQualitySettingsRef.current = async () => {
     const producer = screenProducerRef.current;
@@ -3234,6 +3269,7 @@ export function useMeetMedia({
       if (
         isObserverMode ||
         isCameraHeldBackRef.current ||
+        isAwaitingBackgroundRef.current ||
         isMediaRecoveryBlocked() ||
         !claimHolds(claim) ||
         cameraRecoveryInFlightRef.current ||
@@ -3391,7 +3427,8 @@ export function useMeetMedia({
           currentStream?.getVideoTracks() ?? [],
         );
         const latestPreferredTrack =
-          getVideoPublishTrackRef?.current?.(currentStream) ?? latestRawTrack;
+          getVideoPublishTrackRef?.current?.(currentStream) ??
+          (hidesRoomRef?.current ? null : latestRawTrack);
         if (
           latestPreferredTrack?.readyState === "live" &&
           nextProducer.track?.id !== latestPreferredTrack.id
@@ -3400,6 +3437,7 @@ export function useMeetMedia({
             await replaceCameraProducerTrack(nextProducer, latestPreferredTrack);
           } catch (error) {
             if (
+              hidesRoomRef?.current ||
               !latestRawTrack ||
               latestRawTrack.readyState !== "live" ||
               latestRawTrack.id === latestPreferredTrack.id
@@ -3515,6 +3553,7 @@ export function useMeetMedia({
       isMediaRecoveryBlocked,
       isObserverMode,
       localStreamRef,
+      hidesRoomRef,
       onPreferredVideoPublishTrackRejected,
       prepareCameraProducerTransport,
       produceCameraTrackWithRawFallback,
@@ -4316,7 +4355,7 @@ export function useMeetMedia({
       discardCreatedTrack();
       settleClaim(claim, false);
     };
-    const publishOnceRejoined = () => {
+    const publishByRecovery = () => {
       createdTrack = null;
       settleClaim(claim, true);
       setMediaError((current) => clearMediaDeviceError(current, "camera"));
@@ -4434,6 +4473,10 @@ export function useMeetMedia({
           refuse();
           return;
         }
+        if (!publishTrack) {
+          publishByRecovery();
+          return;
+        }
 
         const quality = videoQualityRef.current;
         const networkProfile = getPublishNetworkProfile();
@@ -4447,7 +4490,7 @@ export function useMeetMedia({
           return;
         }
         if (!publishTransport) {
-          publishOnceRejoined();
+          publishByRecovery();
           return;
         }
         const videoProducer = await produceCameraTrackWithRawFallback({
@@ -4499,7 +4542,7 @@ export function useMeetMedia({
           return;
         }
         if (createdTrack?.readyState === "live" && (publishTransport?.closed || isSendPathDown())) {
-          publishOnceRejoined();
+          publishByRecovery();
           return;
         }
         logCallError("[Meets] Failed to restart video", err);
@@ -4550,6 +4593,7 @@ export function useMeetMedia({
     if (cameraDisabled) return;
     if (cameraEnableDisabled) return;
     if (isCameraOff) return;
+    if (isAwaitingBackground) return;
     if (isMediaRecoveryBlocked()) return;
 
     let disposed = false;
@@ -4575,6 +4619,7 @@ export function useMeetMedia({
       if (
         producer &&
         !producer.closed &&
+        !hidesRoomRef?.current &&
         producerTrack?.readyState !== "live"
       ) {
         if (cameraProducerTrackRepairInFlightRef.current) return;
@@ -4669,6 +4714,8 @@ export function useMeetMedia({
     cameraDisabled,
     cameraEnableDisabled,
     isCameraOff,
+    isAwaitingBackground,
+    hidesRoomRef,
     isMediaRecoveryBlocked,
     isObserverMode,
     videoProducerRef,
@@ -4830,7 +4877,7 @@ export function useMeetMedia({
           const publishStream =
             localStreamRef.current ?? new MediaStream([rawCameraTrack]);
           let diagnosticTrack: MediaStreamTrack | null = null;
-          if (policy.codec === "vp9" && sample.frames === 0) {
+          if (policy.codec === "vp9" && sample.frames === 0 && !hidesRoomRef?.current) {
             try {
               diagnosticTrack = holdClone(rawCameraTrack, claim.generation);
               cameraSession.own(diagnosticTrack, rawCameraTrack);
@@ -5134,6 +5181,7 @@ export function useMeetMedia({
     videoQualityRef,
     handleLocalTrackEnded,
     getPublishNetworkProfile,
+    hidesRoomRef,
     onPreferredVideoPublishTrackRejected,
     closeLocalVideoProducerForReplacement,
     reportCurrentWebcamCodecFailure,
@@ -5526,6 +5574,7 @@ export function useMeetMedia({
     if (isObserverMode) return;
     if (connectionState !== "joined") return;
     if (isCameraOff) return;
+    if (isAwaitingBackground) return;
     if (isMediaRecoveryBlocked()) return;
     const existingProducer = videoProducerRef.current;
     const existingTrack = existingProducer?.track ?? null;
@@ -5614,7 +5663,7 @@ export function useMeetMedia({
           publishStream,
           videoTrack,
         );
-        if (!recoveryHolds()) return;
+        if (!recoveryHolds() || !publishTrack) return;
         const quality = videoQualityRef.current;
         const networkProfile = getPublishNetworkProfile();
         const pendingRecoveryPublishOverride =
@@ -5726,6 +5775,7 @@ export function useMeetMedia({
     cameraEnableDisabled,
     cameraProducerRecoveryPulse,
     isCameraOff,
+    isAwaitingBackground,
     isMediaRecoveryBlocked,
     handleLocalTrackEnded,
     stopLocalTrack,
@@ -5949,6 +5999,12 @@ export function useMeetMedia({
     });
   }, [setMeetError]);
 
+  useEffect(() => {
+    if (isScreenSharing) return;
+    clearAllScreenShareMutedWarningTimers();
+    clearScreenShareMutedWarningError();
+  }, [clearAllScreenShareMutedWarningTimers, clearScreenShareMutedWarningError, isScreenSharing]);
+
   const isCurrentScreenShareTrack = useCallback(
     (track: MediaStreamTrack): boolean => {
       const currentProducerTrack = screenProducerRef.current?.track ?? null;
@@ -6117,50 +6173,23 @@ export function useMeetMedia({
     screenShareStreamRef,
   ]);
 
-  const toggleScreenShare = useCallback(async () => {
+  const toggleScreenShare = useCallback(async (takeOverFrom?: string) => {
     if (isObserverMode) return;
     if (isScreenSharing) {
-      const producer = screenProducerRef.current;
-      const audioProducer = screenAudioProducerRef.current;
-      const screenStream = screenShareStreamRef.current;
-      if (producer) {
-        socketRef.current?.emit(
-          "closeProducer",
-          { producerId: producer.id },
-          () => {}
-        );
-        try {
-          producer.close();
-        } catch {}
-        if (producer.track) {
-          producer.track.onended = null;
-        }
-      }
-      screenProducerRef.current = null;
-      if (audioProducer) {
-        socketRef.current?.emit(
-          "closeProducer",
-          { producerId: audioProducer.id },
-          () => {}
-        );
-        try {
-          audioProducer.close();
-        } catch {}
-        if (audioProducer.track) {
-          audioProducer.track.onended = null;
-        }
-      }
-      screenAudioProducerRef.current = null;
-      clearAllScreenShareMutedWarningTimers();
-      clearScreenShareMutedWarningError();
-      stopScreenShareStream(screenStream);
-      screenShareStreamRef.current = null;
-      setIsScreenSharing(false);
-      setActiveScreenShareId(null);
+      ownScreenShare.end();
       return;
     }
 
-    if (screenSharePublishingDisabledRef.current) return;
+    if (screenSharePublishingDisabledRef.current) {
+      if (screenShareDisabledByHost) {
+        setMeetError({
+          code: "UNKNOWN",
+          message: "Screen sharing disabled by host",
+          recoverable: true,
+        });
+      }
+      return;
+    }
 
     if (!canShareScreen()) {
       setMeetError({
@@ -6171,12 +6200,8 @@ export function useMeetMedia({
       return;
     }
 
-    if (activeScreenShareId) {
-      setMeetError({
-        code: "UNKNOWN",
-        message: "Someone else is already sharing their screen",
-        recoverable: true,
-      });
+    if (activeScreenShareId && !takeOverFrom) {
+      setMeetError(presentingNow(null));
       return;
     }
 
@@ -6282,6 +6307,7 @@ export function useMeetMedia({
         networkProfile: screenNetworkProfile,
         preferredCodec: preferredScreenShareCodec,
         publishSettings: screenPublishSettings,
+        takeOverFrom,
       });
 
       if (screenSharePublishingDisabledRef.current) {
@@ -6298,60 +6324,9 @@ export function useMeetMedia({
         return;
       }
 
-      screenShareStreamRef.current = stream;
-      screenProducerRef.current = producer;
-      setIsScreenSharing(true);
-      setActiveScreenShareId(producer.id);
+      ownScreenShare.begin(producer, stream);
+      setMeetError((current) => (current?.isNotice ? null : current));
       screenShareStarted = true;
-      producer.on("transportclose", () => {
-        if (screenProducerRef.current?.id === producer.id) {
-          screenProducerRef.current = null;
-        }
-      });
-
-      let screenVideoEnded = false;
-      const closeScreenAudioProducer = (audioProducer: Producer) => {
-        socketRef.current?.emit(
-          "closeProducer",
-          { producerId: audioProducer.id },
-          () => {}
-        );
-        try {
-          audioProducer.close();
-        } catch {}
-        if (audioProducer.track) {
-          audioProducer.track.onended = null;
-        }
-        if (screenAudioProducerRef.current?.id === audioProducer.id) {
-          screenAudioProducerRef.current = null;
-        }
-      };
-      const finishScreenShare = () => {
-        if (screenVideoEnded) return;
-        screenVideoEnded = true;
-        socketRef.current?.emit(
-          "closeProducer",
-          { producerId: producer.id },
-          () => {}
-        );
-        try {
-          producer.close();
-        } catch {}
-        if (screenProducerRef.current?.id === producer.id) {
-          screenProducerRef.current = null;
-        }
-        const currentAudioProducer = screenAudioProducerRef.current;
-        if (currentAudioProducer) {
-          closeScreenAudioProducer(currentAudioProducer);
-        }
-        clearAllScreenShareMutedWarningTimers();
-        stopScreenShareStream(screenShareStreamRef.current);
-        screenShareStreamRef.current = null;
-        clearScreenShareMutedWarningError();
-        setIsScreenSharing(false);
-        setActiveScreenShareId(null);
-      };
-      track.onended = finishScreenShare;
 
       try {
         await applyScreenShareProducerNetworkProfile(
@@ -6367,7 +6342,7 @@ export function useMeetMedia({
       }
 
       if (screenSharePublishingDisabledRef.current) {
-        finishScreenShare();
+        ownScreenShare.end(stream);
         return;
       }
 
@@ -6401,45 +6376,24 @@ export function useMeetMedia({
             );
           }
 
-          if (
-            screenSharePublishingDisabledRef.current ||
-            screenVideoEnded ||
-            track.readyState !== "live" ||
-            screenShareStreamRef.current !== stream
-          ) {
-            if (!screenVideoEnded) {
-              finishScreenShare();
-            }
-            closeScreenAudioProducer(audioProducer);
-            return;
-          }
-
-          screenAudioProducerRef.current = audioProducer;
-          const audioProducerId = audioProducer.id;
-          audioProducer.on("transportclose", () => {
-            if (screenAudioProducerRef.current?.id === audioProducerId) {
-              screenAudioProducerRef.current = null;
-            }
-          });
-
-          audioTrack.onended = () => {
-            closeScreenAudioProducer(audioProducer);
-          };
+          if (screenSharePublishingDisabledRef.current) ownScreenShare.end(stream);
+          ownScreenShare.addSound(audioProducer, stream);
         } catch (audioErr) {
           console.warn("[Meets] Failed to share screen audio:", audioErr);
         }
       }
     } catch (err) {
       if (acquiredScreenShareStream && !screenShareStarted) {
-        if (screenShareStreamRef.current === acquiredScreenShareStream) {
-          screenShareStreamRef.current = null;
-        }
         stopScreenShareStream(acquiredScreenShareStream);
         resetScreenShareControlState();
       }
       if ((err as Error).name === "NotAllowedError") {
         console.info("[Meets] Screen share cancelled by user");
       } else {
+        if (err instanceof ScreenShareTakenError) {
+          setMeetError(presentingNow(err.presenter));
+          return;
+        }
         logCallError("[Meets] Error starting screen share", err);
         setMeetError({
           code: "UNKNOWN",
@@ -6453,24 +6407,18 @@ export function useMeetMedia({
   }, [
     isObserverMode,
     isScreenSharing,
+    screenShareDisabledByHost,
     activeScreenShareId,
-    setIsScreenSharing,
-    setActiveScreenShareId,
     producerTransportRef,
-    screenProducerRef,
-    screenAudioProducerRef,
-    screenShareStreamRef,
     screenShareCaptureControllerRef,
     socketRef,
+    ownScreenShare,
     setMeetError,
     ensureProducerTransportRef,
     getScreenSharePublishNetworkProfile,
     resetScreenShareControlState,
     attachLocalScreenShareTrackHandlers,
-    clearAllScreenShareMutedWarningTimers,
-    clearScreenShareMutedWarningError,
     stopScreenShareStream,
-    stopLocalTrack,
   ]);
 
   useEffect(() => {

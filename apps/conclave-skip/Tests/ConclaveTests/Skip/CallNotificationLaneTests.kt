@@ -1,10 +1,13 @@
 package conclave.module
 
 import android.Manifest
+import android.app.Activity
 import android.app.Notification
 import android.app.NotificationManager
 import android.app.Person
+import android.app.Service
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.os.Looper
 import java.util.concurrent.Executor
 import org.junit.After
@@ -24,6 +27,7 @@ import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowNotificationManager
+import org.robolectric.shadows.ShadowService
 
 internal class HeldExecutor : Executor {
     private val waiting = ArrayDeque<Runnable>()
@@ -47,6 +51,27 @@ class InterruptedNotificationManager : ShadowNotificationManager() {
         beforePosting = null
         interrupt?.invoke()
         super.notify(tag, id, notification)
+    }
+}
+
+@Implements(Service::class)
+class ServiceThatKeepsItsStops : ShadowService() {
+    val stops = mutableListOf<Int>()
+
+    @Implementation
+    override fun stopSelf() {
+        super.stopSelf()
+        stops += EVERY_START
+    }
+
+    @Implementation
+    override fun stopSelf(startId: Int) {
+        super.stopSelf(startId)
+        stops += startId
+    }
+
+    companion object {
+        const val EVERY_START = -1
     }
 }
 
@@ -133,7 +158,7 @@ class OngoingNotificationTests {
 }
 
 @RunWith(RobolectricTestRunner::class)
-@Config(manifest = Config.NONE, sdk = [33], shadows = [InterruptedNotificationManager::class])
+@Config(manifest = Config.NONE, sdk = [33], shadows = [InterruptedNotificationManager::class, ServiceThatKeepsItsStops::class])
 class CallNotificationLaneTests {
     private val context get() = RuntimeEnvironment.getApplication()
     private val lane = HeldExecutor()
@@ -145,7 +170,7 @@ class CallNotificationLaneTests {
     fun startCall() {
         shadowOf(context).grantPermissions(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS)
         previousPresence = CallActionDispatcher.attachedPresence()
-        CallActionDispatcher.attach(CallPresence())
+        beInACall()
         CallNotificationBridge.startGate.setAppActive(true)
         CallForegroundService.notificationLane = lane
         service = Robolectric.buildService(CallForegroundService::class.java).create().get()
@@ -159,9 +184,11 @@ class CallNotificationLaneTests {
         service.onDestroy()
         lane.drain()
         CallForegroundService.notificationLane = normalLane
+        ScreenCaptureManager.armRequestForTesting()
+        ScreenCaptureManager.stopCapture()
         CallNotificationBridge.startGate.setAppActive(false)
         CallNotificationBridge.startGate.reset()
-        CallActionDispatcher.attach(previousPresence ?: CallPresence())
+        useCallPresence(previousPresence ?: CallPresence())
     }
 
     private fun model(muted: Boolean, title: String = "Test call") = CallNotificationModel(
@@ -279,6 +306,133 @@ class CallNotificationLaneTests {
         lane.drain()
 
         assertNull(posted())
+    }
+
+    @Test
+    fun aServiceAndroidBringsBackWithoutACallEndsItselfAndTakesItsNotificationAway() {
+        val leftBehind = posted()
+        service.onStartCommand(Intent(CallForegroundService.ACTION_STOP), 0, 1)
+        service.onDestroy()
+        lane.drain()
+        context.getSystemService(NotificationManager::class.java).notify(CallForegroundService.NOTIFICATION_ID, leftBehind)
+        service = Robolectric.buildService(CallForegroundService::class.java).create().get()
+
+        val restart = service.onStartCommand(null, 0, 5)
+        lane.drain()
+
+        assertTrue("the empty service kept running", shadowOf(service).isStoppedBySelf)
+        assertNull("the call that is gone is still announced", posted())
+        assertEquals(Service.START_NOT_STICKY, restart)
+    }
+
+    @Test
+    fun aStartLeftOverFromAProcessThatDiedIsAnsweredWithoutShowingItsCall() {
+        service.onStartCommand(Intent(CallForegroundService.ACTION_STOP), 0, 1)
+        service.onDestroy()
+        lane.drain()
+        useCallPresence(CallPresence())
+
+        for (action in listOf(CallForegroundService.ACTION_START, CallForegroundService.ACTION_UPDATE)) {
+            service = Robolectric.buildService(CallForegroundService::class.java).create().get()
+            val leftOver = Intent(action).also { model(muted = false).putInto(it) }
+
+            service.onStartCommand(leftOver, Service.START_FLAG_RETRY, 5)
+            shadowOf(Looper.getMainLooper()).idle()
+            lane.drain()
+
+            assertEquals("Android kills an app that leaves $action unanswered",
+                CallForegroundService.NOTIFICATION_ID, shadowOf(service).lastForegroundNotificationId)
+            assertNull("$action announced a call that is gone", posted())
+            assertEquals(ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK, service.foregroundServiceType)
+            assertEquals(false, CallForegroundService.isRunning)
+            assertEquals(false, service.isCallWakeLockHeld)
+            assertEquals(listOf(5), stops())
+        }
+    }
+
+    @Test
+    fun aRunningCallDoesNotAskAndroidToBringItsServiceBackEmpty() {
+        val intent = Intent(CallForegroundService.ACTION_UPDATE)
+        model(muted = false).putInto(intent)
+
+        assertEquals(Service.START_NOT_STICKY, service.onStartCommand(intent, 0, 2))
+        assertEquals(true, CallForegroundService.isRunning)
+    }
+
+    private fun stops() = Shadow.extract<ServiceThatKeepsItsStops>(service).stops
+
+    private fun deliverAsAndroidDoes(queued: List<Intent>) {
+        val firstStart = 8
+        val newestStart = firstStart + queued.lastIndex
+        queued.forEachIndexed { index, intent ->
+            stops().clear()
+            service.onStartCommand(intent, 0, firstStart + index)
+            val endsTheService = stops().any { it == ServiceThatKeepsItsStops.EVERY_START || it == newestStart }
+            assertTrue("${intent.action} ended the service under the next call", !endsTheService)
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+        lane.drain()
+    }
+
+    @Test
+    fun joiningTheNextCallRightAfterLeavingWhileSharingTheScreenKeepsItsService() {
+        useThisTestsContext()
+        val presence = CallPresence()
+        fun apply(callSession: Int, phase: MeetingPhaseKind, muted: Boolean = true) =
+            presence.apply(CallPresenceInputs.make(callSession = callSession, sessionPhase = phase, isMuted = muted))
+        fun asked() = generateSequence { shadowOf(context).nextStartedService }.toList()
+        apply(1, MeetingPhaseKind.entering)
+        apply(1, MeetingPhaseKind.inCall)
+        presence.adapters = CallNotificationBridge.presenceAdapters(presence, systemCallNobodyTakes())
+        ScreenCaptureManager.armRequestForTesting()
+        ScreenCaptureManager.onConsentResult(Activity.RESULT_OK, Intent())
+        service.onStartCommand(asked().single(), 0, 7)
+        assertTrue("the call never shared the screen", ScreenCaptureManager.isCaptureActive())
+
+        apply(1, MeetingPhaseKind.home)
+        ScreenCaptureManager.stopCapture()
+        apply(2, MeetingPhaseKind.entering)
+        val queued = asked()
+        assertEquals(
+            listOf(CallForegroundService.ACTION_STOP, CallForegroundService.ACTION_SHARE_STOP),
+            queued.dropLast(1).map { it.action },
+        )
+        assertEquals(presence.snapshot.presenceSession, CallNotificationModel.fromIntent(queued.last())?.presenceSession)
+        deliverAsAndroidDoes(queued)
+
+        assertEquals(true, CallForegroundService.isRunning)
+        assertNotNull("the next call has no notification", posted())
+    }
+
+    @Test
+    fun whateverFindsNoRunningCallStopsOnlyItsOwnStart() {
+        service.onStartCommand(Intent(CallForegroundService.ACTION_STOP), 0, 2)
+        shadowOf(service).setThrowInStartForeground(SecurityException("refused"))
+        val actions = listOf(
+            CallForegroundService.ACTION_STOP, CallForegroundService.ACTION_SHARE_START,
+            CallForegroundService.ACTION_SHARE_STOP, CallForegroundService.ACTION_START, null,
+        )
+
+        for ((index, action) in actions.withIndex()) {
+            stops().clear()
+            service.onStartCommand(action?.let(::Intent), 0, 20 + index)
+            assertEquals("after $action", listOf(20 + index), stops())
+        }
+    }
+
+    @Test
+    fun aRunningCallIsNotStoppedByTheEndOfItsShare() {
+        service.onStartCommand(Intent(CallForegroundService.ACTION_SHARE_STOP), 0, 2)
+
+        assertEquals(emptyList<Int>(), stops())
+    }
+
+    @Test
+    fun swipingTheAppAwayEndsTheServiceWhateverIsStillQueued() {
+        service.onTaskRemoved(Intent())
+
+        assertEquals(listOf(ServiceThatKeepsItsStops.EVERY_START), stops())
+        assertEquals(false, CallForegroundService.isRunning)
     }
 
     @Test

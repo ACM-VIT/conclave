@@ -75,6 +75,8 @@ export function useMeetState({ initialRoomId, deviceIntents }: UseMeetStateOptio
   const [isReactionsDisabled, setIsReactionsDisabled] = useState(false);
   const [isParticipantUnmuteAllowed, setIsParticipantUnmuteAllowed] =
     useState(true);
+  const [isParticipantScreenShareAllowed, setIsParticipantScreenShareAllowed] =
+    useState(true);
   const [isParticipantVideoAllowed, setIsParticipantVideoAllowed] =
     useState(true);
   const [isBrowserAudioMuted, setIsBrowserAudioMuted] = useState(false);
@@ -88,6 +90,7 @@ export function useMeetState({ initialRoomId, deviceIntents }: UseMeetStateOptio
   }, []);
   const [hostUserId, setHostUserId] = useState<string | null>(null);
   const [hostUserIds, setHostUserIds] = useState<string[]>([]);
+  const [ownerUserIds, setOwnerUserIds] = useState<string[]>([]);
   const [isNetworkOffline, setIsNetworkOffline] = useState(false);
   const [meetingConfig, setMeetingConfig] = useState<MeetingConfigSnapshot>({
     requiresInviteCode: false,
@@ -172,6 +175,8 @@ export function useMeetState({ initialRoomId, deviceIntents }: UseMeetStateOptio
     setIsParticipantUnmuteAllowed,
     isParticipantVideoAllowed,
     setIsParticipantVideoAllowed,
+    isParticipantScreenShareAllowed,
+    setIsParticipantScreenShareAllowed,
     isBrowserAudioMuted,
     setIsBrowserAudioMuted,
     meetVolume,
@@ -180,6 +185,8 @@ export function useMeetState({ initialRoomId, deviceIntents }: UseMeetStateOptio
     setHostUserId,
     hostUserIds,
     setHostUserIds,
+    ownerUserIds,
+    setOwnerUserIds,
     isNetworkOffline,
     setIsNetworkOffline,
     meetingConfig,

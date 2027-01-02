@@ -227,9 +227,19 @@ describe("waiting-room privacy", () => {
     await lobbyGuest("http-block@example.com");
     expectSnapshot(await decide(["http-block@example.com"], httpOk("access/block", { userKeys: ["http-block@example.com"] })));
 
-    expect(await ask(host, "lockRoom", { locked: false })).toEqual(expect.objectContaining({ success: true }));
+    await stack.seat("blocked-here", "blocked-here@example.com", false);
+    expectSnapshot(await framesFrom(host, httpOk("users/blocked-here/block")));
+    expectSnapshot(await framesFrom(
+      host,
+      httpOk("users/blocked-here/unblock", { userKey: "blocked-here@example.com" }),
+    ));
+
+    expectNotice(await decide(["still-waiting@example.com"], async () => {
+      expect(await ask(host, "lockRoom", { locked: false })).toEqual(expect.objectContaining({ success: true }));
+    }), "userAdmitted", "still-waiting@example.com");
+    expect(stillWaiting.frames.some((frame) => frame.event === "joinApproved")).toBe(true);
     expect(await ask(host, "lockRoom", { locked: true })).toEqual(expect.objectContaining({ success: true }));
-    expect(stack.room.pendingClients.has("still-waiting@example.com")).toBe(true);
+    const admittedWithAll = await lobbyGuest("admit-all@example.com");
 
     await settle(watchers);
     const participantFramesWhileNotHost = participant.frames.length;
@@ -238,14 +248,14 @@ describe("waiting-room privacy", () => {
     }));
 
     let promotedFrames: Frame[] = [];
-    const hostFrames = await decide(["still-waiting@example.com"], async () => {
+    const hostFrames = await decide(["admit-all@example.com"], async () => {
       promotedFrames = await framesFrom(participant, async () => {
         expect(await ask(host, "admin:admitAllPending")).toEqual(expect.objectContaining({ admittedCount: 1 }));
       });
     });
     expectSnapshot(hostFrames);
     expectSnapshot(promotedFrames);
-    expect(stillWaiting.frames.some((frame) => frame.event === "joinApproved")).toBe(true);
+    expect(admittedWithAll.frames.some((frame) => frame.event === "joinApproved")).toBe(true);
 
     await lobbyGuest("reject-all@example.com");
     expectSnapshot(await decide(["reject-all@example.com"], async () => {

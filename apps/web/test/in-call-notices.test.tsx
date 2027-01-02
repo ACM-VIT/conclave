@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, type ReactNode } from "react";
+import { act, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import ConnectionBanner from "../src/app/components/ConnectionBanner";
@@ -7,6 +7,8 @@ import MeetsErrorBanner from "../src/app/components/MeetsErrorBanner";
 import InCallNotice from "../src/app/components/InCallNotice";
 import InCallNoticeCard from "../src/app/components/InCallNoticeCard";
 import InCallNoticeSlot from "../src/app/components/InCallNoticeSlot";
+import SecondDeviceSoundNotice from "../src/app/components/SecondDeviceSoundNotice";
+import { MeetVolumeProvider } from "../src/app/hooks/useMeetVolume";
 import { clearMediaDeviceError, createMeetError, mergeMediaDeviceError } from "../src/app/lib/utils";
 import { Headphones, VolumeX } from "lucide-react";
 
@@ -386,6 +388,31 @@ describe("in-call notices", () => {
       .find((b) => b.textContent === "Turn on audio")
       ?.click();
     expect(onResume).toHaveBeenCalledTimes(2);
+  });
+
+  it("tells a second device that it starts silent, until its sound is on", async () => {
+    const onDismiss = vi.fn();
+    function SecondDevice() {
+      const [meetVolume, setMeetVolume] = useState(0);
+      return (
+        <MeetVolumeProvider meetVolume={meetVolume} setMeetVolume={setMeetVolume}>
+          <SecondDeviceSoundNotice isSecondDevice onDismiss={onDismiss} />
+        </MeetVolumeProvider>
+      );
+    }
+    await render(<SecondDevice />);
+    expect(slot()?.textContent).toContain("Sound is off here so the call doesn't echo");
+    const press = (label: string) =>
+      act(async () =>
+        [...container.querySelectorAll<HTMLElement>("[data-in-call-notice] button")]
+          .find((el) => (el.getAttribute("aria-label") ?? el.textContent) === label)!
+          .click(),
+      );
+    await press("Dismiss");
+    expect(onDismiss).toHaveBeenCalledOnce();
+    await press("Turn on sound");
+    await waitOutExit();
+    expect(container.querySelector("[data-in-call-notice]")).toBeNull();
   });
 
   it("keeps one polite live region mounted and inserts each notice into it", async () => {

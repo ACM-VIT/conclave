@@ -21,7 +21,7 @@ class STG5NoticeBridgeTests {
     ): StageNoticeInputs = StageNoticeInputs.make(
         callSession = 1, isHost = isHost, localUserId = "you", participantCount = count, hasInitialPresenceSnapshot = snapshot,
         isOffline = isOffline, isCaptivePortal = isCaptivePortal, isRecovering = isRecovering, reconnectAttempt = attempt,
-        reconnectAttemptLimit = 5, isOnHold = isOnHold, pendingUserIds = skip.lib.Array(pending),
+        isOnHold = isOnHold, pendingUserIds = skip.lib.Array(pending),
         pendingFirstName = if (pending.isEmpty()) "" else "Sam", isAudioOnly = isAudioOnly, connectionQuality = quality,
         knockSoundOn = knockSound, handSoundOn = handSound,
     )
@@ -91,8 +91,6 @@ class STG5NoticeBridgeTests {
         assertEquals(2, knock?.count)
         assertEquals(listOf(NoticeAction.view, NoticeAction.admitAll), actionIds(knock))
         val attempt = StageFixtureSession(state = StageFixtureState.reconnecting2).stage.banner
-        assertEquals(2, attempt?.count)
-        assertEquals(5, attempt?.total)
         assertTrue(attempt?.actions?.get(0)?.isEnabled == true)
         val inFlight = StageFixtureSession(state = StageFixtureState.reconnectingInFlight).stage.banner
         assertFalse(inFlight?.actions?.get(0)?.isEnabled == true)

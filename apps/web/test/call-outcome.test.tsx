@@ -106,6 +106,14 @@ describe("the card after a call", () => {
     expect(buttons()).toEqual(["Rejoin", "Home"]);
   });
 
+  it("says where a moved call went on, and offers the way back", async () => {
+    await render(outcome("moved", { rejoinMedia: null }));
+
+    expect(title()).toBe("Your call moved");
+    expect(container.textContent).toContain("You're in it in another tab or on another device.");
+    expect(buttons()).toEqual(["Rejoin", "Home"]);
+  });
+
   it("gives the server's own reason when it refused to take the person back", async () => {
     await render(outcome("connectionLost", { detail: "Guests are not allowed in this meeting." }));
 
@@ -171,6 +179,15 @@ describe("the people who were in the call", () => {
       expect.stringMatching(/Bo LindYou$/),
     ]);
   });
+
+  it.each<CallOutcomeKind>(["left", "connectionLost", "endedByYou", "endedByHost"])(
+    "says who was there, not who is there, once the call is over for you (%s)",
+    async (kind) => {
+      await render(outcome(kind));
+      const labelId = container.querySelector("ul")?.getAttribute("aria-labelledby");
+      expect(document.getElementById(labelId ?? "")?.textContent).toBe("Who was in the call");
+    },
+  );
 
   it("lists everyone, however many there were", async () => {
     const crowd = Array.from({ length: 38 }, (_, index) => `Guest ${index + 1}`);

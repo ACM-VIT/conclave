@@ -1,5 +1,5 @@
 import type { MeetSelfViewCorner } from "./meet-view";
-import type { StageSize } from "./stage-split";
+import { SHARE_HEADER_HEIGHT, type StageSize } from "./stage-split";
 
 export interface StageRect {
   x: number;
@@ -119,13 +119,15 @@ export function placeStageOverlay({
   return null;
 }
 
-const sharePicture = (rect: StageRect, aspect: number | null): StageRect => {
+export const sharePicture = (rect: StageRect, aspect: number | null): StageRect => {
   if (aspect === null) return rect;
-  const width = Math.min(rect.width, rect.height * aspect);
+  const headerHeight = Math.min(rect.height, SHARE_HEADER_HEIGHT);
+  const roomHeight = rect.height - headerHeight;
+  const width = Math.min(rect.width, roomHeight * aspect);
   const height = width / aspect;
   return {
     x: rect.x + (rect.width - width) / 2,
-    y: rect.y + (rect.height - height) / 2,
+    y: rect.y + headerHeight + (roomHeight - height) / 2,
     width,
     height,
   };

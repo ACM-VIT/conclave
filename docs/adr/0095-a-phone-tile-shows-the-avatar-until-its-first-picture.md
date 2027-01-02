@@ -35,7 +35,7 @@ A shared screen has no such wait.
 - One state change per wait. Nothing runs for each frame.
 - On the iPhone the avatar stays up to a tenth of a second longer than needed. The number of refreshes is a margin and not a report from the system.
 - A tile that is built anew for a camera that was already seen, for example after a return from the overflow tile, can still be black until its next picture.
-- The picture in the header of a panel on Android does not wait.
+- The small window over an open panel on Android has a `TilePicture` of its own. Its surface is new each time a panel opens, so the person's picture on the stage says nothing about it.
 
 ## Alternatives considered
 
@@ -52,5 +52,6 @@ A shared screen has no such wait.
 - `apps/conclave-skip/Sources/Conclave/Skip/VideoRenderer.kt`: `ShownPictureTurn`
 - `apps/conclave-skip/Sources/Conclave/Skip/ui/call/stage/SlotView.kt`: `StageLiveVideo`
 - `apps/conclave-skip/Sources/Conclave/Skip/PipContent.kt`: `NativePipOverlay`
+- `apps/conclave-skip/Sources/Conclave/Skip/ui/call/stage/CallRoot.kt`: `StageMiniTileVideo`
 - `apps/conclave-skip/Sources/Conclave/Core/WebRTC/WebRTCClient.swift`, `apps/conclave-skip/Sources/Conclave/Skip/WebRTCClient+Android.kt`: `showPictureAfterPause`
 - `apps/conclave-skip/Tests/ConclaveTests/TilePictureTests.swift`, `CallShownBeforeMediaTests.swift`; `apps/conclave-skip/Tests/ConclaveTests/Skip/VideoRenderingTests.kt`, `PipContentBridgeTests.kt`, `ReceivedMediaThreadTests.kt`
