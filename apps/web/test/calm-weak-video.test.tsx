@@ -85,12 +85,13 @@ const participantWith = (streams: Partial<Participant>): Participant => ({
   ...streams,
 });
 
-type CallOptions = { isAudioOnly?: boolean; isChatOpen?: boolean };
+type CallOptions = { isAudioOnly?: boolean; isChatOpen?: boolean; isPhone?: boolean };
 
 const Call = ({
   participant,
   isAudioOnly = false,
   isChatOpen = false,
+  isPhone = false,
 }: CallOptions & { participant: Participant }) => {
   const isCallStruggling = useIsCallStruggling({
     isRecovering: false,
@@ -123,6 +124,7 @@ const Call = ({
         onSendReaction={noop}
         onLeave={noop}
         onToggleVideoEffects={noop}
+        compact={isPhone}
         isCallStruggling={isCallStruggling}
       />
       {isChatOpen && (
@@ -296,6 +298,12 @@ describe("one-time tips", () => {
     passTime(4, 10);
     expect(isPictureShown()).toBe(true);
     expect(tip()).toBe(true);
+  });
+
+  it("do not cover your own picture on a phone", () => {
+    joinCall({ videoStream: null }, { isPhone: true });
+    passTime(5, 0);
+    expect(tip()).toBe(false);
   });
 
   it("leave when a camera gets stuck and are not used up", () => {

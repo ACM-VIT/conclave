@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type Dispatch, type SetStateAction } from "react";
 import { Check, ChartBar, Download, Plus, X } from "lucide-react";
 import { color } from "@conclave/ui-tokens";
 import { SwitchRow } from "@conclave/ui-tokens/web";
@@ -15,7 +15,8 @@ import {
   type PollResultRow,
 } from "@conclave/apps-sdk/polls/web";
 import PanelNoticeSlot from "../PanelNoticeSlot";
-import { useConnectionRequest } from "../../hooks/useConnectionRequest";
+import { useConnectionRequest, type ConnectionRequest } from "../../hooks/useConnectionRequest";
+import type { PollDraft } from "../../hooks/useMeetingDrafts";
 import PanelHeader from "../PanelHeader";
 
 const STROKE = 1.75;
@@ -28,6 +29,9 @@ const quietButtonClass =
   "inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-white/[0.12] px-3 text-[13px] text-[#fafafa]/80 transition-colors duration-150 enabled:hover:bg-white/[0.06] disabled:opacity-40";
 
 export type PollsPanelProps = {
+  draft: PollDraft | null;
+  onDraftChange: Dispatch<SetStateAction<PollDraft | null>>;
+  launching: ConnectionRequest;
   polls: PollItem[];
   isHost: boolean;
   /** Whether this viewer may vote at all. */
@@ -48,7 +52,12 @@ export type PollsPanelProps = {
   connection?: unknown;
 };
 
+const EMPTY_POLL: PollDraft = { question: "", options: ["", ""], allowMultiple: false };
+
 export function PollsPanel({
+  draft,
+  onDraftChange,
+  launching,
   polls,
   isHost,
   canVote,
@@ -62,7 +71,6 @@ export function PollsPanel({
   waiting = false,
   connection,
 }: PollsPanelProps) {
-  const [isComposing, setIsComposing] = useState(false);
   const newestFirst = useMemo(
     () => [...polls].sort((a, b) => b.createdAt - a.createdAt),
     [polls],
@@ -82,11 +90,11 @@ export function PollsPanel({
       <PanelNoticeSlot />
 
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
-        {isHost && !isComposing ? (
+        {isHost && !draft ? (
           <button
             type="button"
             data-testid="poll-start"
-            onClick={() => setIsComposing(true)}
+            onClick={() => onDraftChange(EMPTY_POLL)}
             className="mb-4 flex w-full items-center justify-center gap-2 rounded-xl border border-white/[0.12] py-2.5 text-[13.5px] font-medium text-[#fafafa] transition-colors duration-150 hover:bg-white/[0.05]"
           >
             <Plus size={16} strokeWidth={STROKE} />
@@ -94,17 +102,17 @@ export function PollsPanel({
           </button>
         ) : null}
 
-        {isHost && isComposing ? (
+        {isHost && draft ? (
           <PollComposer
+            draft={draft}
+            onDraftChange={onDraftChange}
+            launching={launching}
             waiting={waiting}
-            connection={connection}
-            onCancel={() => setIsComposing(false)}
             onLaunch={onCreate}
-            onLaunched={() => setIsComposing(false)}
           />
         ) : null}
 
-        {newestFirst.length === 0 && !isComposing ? (
+        {newestFirst.length === 0 && !draft ? (
           <div className="flex flex-col items-center gap-2 px-6 pt-10 text-center">
             <ChartBar size={22} strokeWidth={STROKE} className="text-[#fafafa]/30" />
             <p className="text-balance text-[13px] leading-relaxed text-[#fafafa]/55">
@@ -137,26 +145,24 @@ export function PollsPanel({
 }
 
 function PollComposer({
+  draft,
+  onDraftChange,
+  launching,
   onLaunch,
-  onLaunched,
-  onCancel,
   waiting,
-  connection,
 }: {
+  draft: PollDraft;
+  onDraftChange: Dispatch<SetStateAction<PollDraft | null>>;
+  launching: ConnectionRequest;
   onLaunch: (draft: {
     question: string;
     options: string[];
     choiceMode: PollChoiceMode;
   }) => Promise<PollActionResult>;
-  onLaunched: () => void;
-  onCancel: () => void;
   waiting: boolean;
-  connection: unknown;
 }) {
-  const [question, setQuestion] = useState("");
-  const [options, setOptions] = useState<string[]>(["", ""]);
-  const [allowMultiple, setAllowMultiple] = useState(false);
-  const launching = useConnectionRequest(connection);
+  const { question, options, allowMultiple } = draft;
+  const change = (part: Partial<PollDraft>) => onDraftChange({ ...draft, ...part });
   const isLaunching = launching.busy !== null;
   const [error, setError] = useState<string | null>(null);
 
@@ -170,15 +176,16 @@ function PollComposer({
   const launch = async () => {
     if (!canLaunch) return;
     setError(null);
-    const draft = {
-      question: question.trim(),
-      options: filledOptions,
-      choiceMode: allowMultiple ? ("multiple" as const) : ("single" as const),
-    };
-    const result = await launching.run("launch", () => onLaunch(draft));
+    const result = await launching.run("launch", () =>
+      onLaunch({
+        question: question.trim(),
+        options: filledOptions,
+        choiceMode: allowMultiple ? "multiple" : "single",
+      }),
+    );
     if (!result) return;
     if (!result.ok) setError(result.error);
-    else onLaunched();
+    else onDraftChange((current) => (current === draft ? null : current));
   };
 
   return (
@@ -200,7 +207,7 @@ function PollComposer({
         autoFocus
         value={question}
         maxLength={POLL_MAX_QUESTION_LENGTH}
-        onChange={(event) => setQuestion(event.target.value)}
+        onChange={(event) => change({ question: event.target.value })}
         placeholder="Ask a question"
         className={`${inputClass} mt-1.5`}
       />
@@ -215,9 +222,7 @@ function PollComposer({
               value={option}
               maxLength={POLL_MAX_OPTION_LENGTH}
               onChange={(event) =>
-                setOptions((previous) =>
-                  previous.map((value, at) => (at === index ? event.target.value : value)),
-                )
+                change({ options: options.map((value, at) => (at === index ? event.target.value : value)) })
               }
               placeholder={`Option ${index + 1}`}
               className={inputClass}
@@ -226,9 +231,7 @@ function PollComposer({
               <button
                 type="button"
                 aria-label={`Remove option ${index + 1}`}
-                onClick={() =>
-                  setOptions((previous) => previous.filter((_, at) => at !== index))
-                }
+                onClick={() => change({ options: options.filter((_, at) => at !== index) })}
                 className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#a1a1aa] hover:bg-white/[0.06] hover:text-[#fafafa]"
               >
                 <X size={15} strokeWidth={STROKE} />
@@ -241,7 +244,7 @@ function PollComposer({
         <button
           type="button"
           data-testid="poll-add-option"
-          onClick={() => setOptions((previous) => [...previous, ""])}
+          onClick={() => change({ options: [...options, ""] })}
           className="mt-1 -ml-2 inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-[13px] font-medium text-[#F95F4A] hover:bg-white/[0.04]"
         >
           <Plus size={14} strokeWidth={STROKE} />
@@ -252,14 +255,14 @@ function PollComposer({
       <SwitchRow
         label="Allow multiple answers"
         checked={allowMultiple}
-        onChange={setAllowMultiple}
+        onChange={(next) => change({ allowMultiple: next })}
         className="mt-2 -mx-3 w-[calc(100%+1.5rem)] text-[13px]"
       />
 
       {error ? <p className="mt-1 text-[12px] text-[#F95F4A]">{error}</p> : null}
 
       <div className="mt-2 flex justify-end gap-2">
-        <button type="button" onClick={onCancel} className={quietButtonClass}>
+        <button type="button" onClick={() => onDraftChange(null)} className={quietButtonClass}>
           Cancel
         </button>
         <button

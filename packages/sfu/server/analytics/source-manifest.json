@@ -156,7 +156,6 @@
   "server/sharedBrowser/resourceBatch.ts",
   "server/sharedBrowser/sceneRelay.ts",
   "server/socket/auth.ts",
-  "server/socket/chatDestination.ts",
   "server/socket/conclaveRelayLifecycle.ts",
   "server/socket/context.ts",
   "server/socket/createSocketServer.ts",

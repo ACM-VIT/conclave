@@ -13,7 +13,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { Switch } from "@conclave/ui-tokens/web";
 import type {
   CalendarConnectionSummary,
@@ -22,6 +22,7 @@ import type {
   WeeklyAvailability,
 } from "@/lib/scheduling";
 import { buildMeetingPath } from "../../lib/meeting-links";
+import ConfirmDialog from "../components/ConfirmDialog";
 import SiteFooter from "../components/SiteFooter";
 import ScheduleLoading from "./schedule-loading";
 import {
@@ -45,8 +46,10 @@ type Booking = {
   clientId: string;
   roomCode: string;
   title: string;
+  status: "scheduled" | "live" | "ended" | "cancelled";
   attendeeName?: string | null;
   attendeeEmail?: string | null;
+  hostEmail?: string;
   scheduledStartAt: number;
   scheduledEndAt: number;
   calendarSyncStatus?: string;
@@ -219,6 +222,7 @@ export default function ScheduleClient({ user: _user }: Props) {
   }, []);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
+  const [cancelling, setCancelling] = useState<Booking | null>(null);
   const [editing, setEditing] = useState<SchedulingEventType | null>(null);
   const showEditor = useCallback((eventType: SchedulingEventType | null) => {
     setError(null);
@@ -426,6 +430,9 @@ export default function ScheduleClient({ user: _user }: Props) {
   }
 
   const calendarConnected = isCalendarConnected(dashboard.calendar);
+  const upcoming = bookings
+    .filter(({ status }) => status === "scheduled" || status === "live")
+    .sort((a, b) => a.scheduledStartAt - b.scheduledStartAt);
 
   return (
     <div className="flex min-h-dvh items-center justify-center bg-[#0a0a0b] px-4 py-8 text-[#fafafa]">
@@ -632,15 +639,14 @@ export default function ScheduleClient({ user: _user }: Props) {
               onTimeZoneChange={changeTimeZone}
             />
 
-            {bookings.length > 0 ? (
+            {upcoming.length > 0 ? (
               <section>
                 <p className={`${LABEL} mb-3`}>Upcoming</p>
                 <div className="grid gap-2">
-                  {bookings.slice(0, 8).map((booking) => (
-                    <a
+                  {upcoming.map((booking) => (
+                    <article
                       key={booking.id}
-                      href={buildMeetingPath(booking) ?? undefined}
-                      className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.02] p-3 transition-colors hover:bg-white/[0.05]"
+                      className="flex min-w-0 flex-col gap-3 rounded-xl border border-white/10 bg-white/[0.02] p-3 sm:flex-row sm:items-center sm:justify-between"
                     >
                       <div className="min-w-0">
                         <p className="truncate text-[13.5px] font-medium">
@@ -658,9 +664,20 @@ export default function ScheduleClient({ user: _user }: Props) {
                         >
                           {emailStatusLabel(booking.emailNotificationStatus)}
                         </span>
-                        <span className={CHIP}>Open room</span>
+                        <a href={buildMeetingPath(booking) ?? undefined} className={CHIP}>
+                          Open room
+                        </a>
+                        {booking.status === "scheduled" ? (
+                          <button
+                            type="button"
+                            onClick={() => setCancelling(booking)}
+                            className={CHIP}
+                          >
+                            Cancel
+                          </button>
+                        ) : null}
                       </div>
-                    </a>
+                    </article>
                   ))}
                 </div>
               </section>
@@ -670,6 +687,16 @@ export default function ScheduleClient({ user: _user }: Props) {
         <SiteFooter className="mt-4" />
       </div>
 
+      {cancelling ? (
+        <CancelBookingDialog
+          booking={cancelling}
+          onClose={() => setCancelling(null)}
+          onCancelled={() => {
+            setBookings((current) => current.filter(({ id }) => id !== cancelling.id));
+            setCancelling(null);
+          }}
+        />
+      ) : null}
       {editing ? (
         <EventEditor
           eventType={editing}
@@ -710,6 +737,57 @@ export default function ScheduleClient({ user: _user }: Props) {
         />
       ) : null}
     </div>
+  );
+}
+
+const guestNotice = ({ attendeeEmail, hostEmail, emailNotificationStatus }: Booking): string => {
+  if (!attendeeEmail) return "We have no email address for them, so tell them yourself.";
+  if (attendeeEmail.toLowerCase() === hostEmail?.toLowerCase()) return "";
+  return emailNotificationStatus === undefined || emailNotificationStatus === "not_configured"
+    ? `They get no email, so tell them: ${attendeeEmail}.`
+    : "They get an email.";
+};
+
+function CancelBookingDialog({
+  booking,
+  onClose,
+  onCancelled,
+}: {
+  booking: Booking;
+  onClose: () => void;
+  onCancelled: () => void;
+}) {
+  const [working, setWorking] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const guest = booking.attendeeName || booking.attendeeEmail || "Your guest";
+
+  const cancel = async () => {
+    setWorking(true);
+    setError(null);
+    try {
+      const query = new URLSearchParams({ clientId: booking.clientId });
+      await fetchJson(
+        `/api/meetings/scheduled/${encodeURIComponent(booking.id)}/cancel?${query}`,
+        { method: "POST" },
+      );
+      onCancelled();
+    } catch (cancelError) {
+      setError((cancelError as Error).message || "Could not cancel the booking");
+      setWorking(false);
+    }
+  };
+
+  return (
+    <ConfirmDialog
+      title="Cancel this booking?"
+      description={`${guest}, ${formatDateTime(booking.scheduledStartAt)}. ${guestNotice(booking)}`}
+      decline="Keep"
+      accept="Cancel booking"
+      working={working}
+      error={error}
+      onClose={onClose}
+      onAccept={() => void cancel()}
+    />
   );
 }
 
@@ -959,11 +1037,25 @@ function EventEditor({
   };
   const [followsTitle, setFollowsTitle] = useState(() => addressFollowsTitle(eventType));
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const [question, setQuestion] = useState<"delete" | "discard" | null>(null);
 
-  useEffect(() => {
-    setDraft(eventType);
-    setFollowsTitle(addressFollowsTitle(eventType));
-  }, [eventType]);
+  const sentRef = useRef<Partial<SchedulingEventType>>({});
+
+  const takeSaved = useEffectEvent((saved: SchedulingEventType) => {
+    const sent = sentRef.current;
+    sentRef.current = {};
+    const stillFollowsTitle = followsTitle && addressFollowsTitle(saved);
+    const next = { ...saved };
+    const keepIfTypedSince = <Key extends keyof SchedulingEventType>(key: Key) => {
+      if (draft[key] !== sent[key]) next[key] = draft[key];
+    };
+    for (const key of Object.keys(sent) as Array<keyof SchedulingEventType>) keepIfTypedSince(key);
+    if (followsTitle && !stillFollowsTitle) next.slug = saved.slug;
+    setDraft(next);
+    setFollowsTitle(stillFollowsTitle);
+  });
+
+  useEffect(() => takeSaved(eventType), [eventType]);
 
   const updates = {
     title: draft.title,
@@ -980,17 +1072,23 @@ function EventEditor({
     (key) => updates[key] === eventType[key],
   );
 
+  const requestClose = useCallback(() => {
+    if (working) return;
+    if (isSaved) onClose();
+    else setQuestion("discard");
+  }, [working, isSaved, onClose]);
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") requestClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [requestClose]);
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-sm">
-      <button type="button" aria-label="Close" onClick={onClose} className="flex-1 cursor-default" />
+      <button type="button" aria-label="Close" onClick={requestClose} className="flex-1 cursor-default" />
       <section className="flex h-full w-full max-w-[420px] flex-col border-l border-white/10 bg-[#0c0c0e]">
         <div className="flex items-center justify-between gap-3 border-b border-white/10 px-5 py-4">
           <div className="min-w-0">
@@ -999,7 +1097,7 @@ function EventEditor({
               /book/{username}/{draft.slug || "…"}
             </p>
           </div>
-          <button type="button" onClick={onClose} className={ICON_BTN} aria-label="Close">
+          <button type="button" onClick={requestClose} disabled={working} className={ICON_BTN} aria-label="Close">
             <X className="h-4 w-4" />
           </button>
         </div>
@@ -1154,7 +1252,10 @@ function EventEditor({
           ) : null}
           <button
             type="button"
-            onClick={() => onSave(updates, followsTitle)}
+            onClick={() => {
+              sentRef.current = updates;
+              onSave(updates, followsTitle);
+            }}
             disabled={working || isSaved}
             className={`${PRIMARY} h-11 flex-1`}
           >
@@ -1169,7 +1270,11 @@ function EventEditor({
           </button>
           <button
             type="button"
-            onClick={onDelete}
+            onClick={() => {
+              if (addressFollowsTitle(eventType)) onDelete();
+              else setQuestion("delete");
+            }}
+            disabled={working}
             className={`${ICON_BTN} h-11 w-11`}
             aria-label="Delete event type"
             title="Delete event type"
@@ -1178,6 +1283,28 @@ function EventEditor({
           </button>
         </div>
       </section>
+      {question === "discard" ? (
+        <ConfirmDialog
+          title="Discard your changes?"
+          decline="Keep editing"
+          accept="Discard"
+          onClose={() => setQuestion(null)}
+          onAccept={onClose}
+        />
+      ) : null}
+      {question === "delete" ? (
+        <ConfirmDialog
+          title="Delete this booking link?"
+          description={`/book/${username}/${eventType.slug} stops working. Times already booked stay.`}
+          decline="Keep"
+          accept="Delete"
+          onClose={() => setQuestion(null)}
+          onAccept={() => {
+            setQuestion(null);
+            onDelete();
+          }}
+        />
+      ) : null}
     </div>
   );
 }
