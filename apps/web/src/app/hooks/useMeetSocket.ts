@@ -10908,7 +10908,7 @@ export function useMeetSocket({
   }, [handleRedirectCallback, handleRedirectRef]);
 
   const startJoin = useCallback(
-    async (targetRoomId: string, ownSeats: OwnSeats = "ask") => {
+    async (targetRoomId: string, ownSeats?: OwnSeats) => {
       if (refs.abortControllerRef.current?.signal.aborted) return;
       const joinGeneration = reconnectGenerationRef.current;
 

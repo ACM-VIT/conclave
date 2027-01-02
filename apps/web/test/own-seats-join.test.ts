@@ -14,11 +14,16 @@ afterEach(() => stopRig(rig));
 const asked = () => rig.joinPayloads.map(({ ownSeats }) => ownSeats);
 
 describe("what a join says about the person's other seats", () => {
-  it("asks unless the person has chosen, and says so when refused", async () => {
+  it("asks from the card, and says so when refused", async () => {
     rig.joinRefusal = { error: ALREADY_IN_CALL_ERROR };
-    await rig.join();
+    await rig.join("ask");
     expect(asked()).toEqual(["ask"]);
     expect(rig.meetErrors.at(-1)).toMatchObject({ message: ALREADY_IN_CALL_ERROR });
+  });
+
+  it("does not ask for a page that joins without a card", async () => {
+    await rig.join();
+    expect(asked()).toEqual([undefined]);
   });
 
   it("sends the choice with the join, and never again with a reconnect", async () => {
@@ -43,7 +48,7 @@ describe("what a join says about the person's other seats", () => {
 
   it("joins as another device after a refusal, on a connection of its own", async () => {
     rig.joinRefusal = { error: ALREADY_IN_CALL_ERROR };
-    await rig.join();
+    await rig.join("ask");
     const refused = rig.socket;
     rig.joinRefusal = null;
     rig.refs.sessionIdRef.current = startNewSession();
@@ -56,7 +61,7 @@ describe("what a join says about the person's other seats", () => {
 
   it("moves the call here after a refusal on the connection it has", async () => {
     rig.joinRefusal = { error: ALREADY_IN_CALL_ERROR };
-    await rig.join();
+    await rig.join("ask");
     rig.joinRefusal = null;
     await rig.join("switch");
     expect(rig.meetErrors.at(-1)).toBeNull();

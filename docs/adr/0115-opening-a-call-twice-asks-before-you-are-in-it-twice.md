@@ -13,9 +13,9 @@ Somebody who opened the link of a call they were in, in a second tab or on a sec
 
 **A join says what it wants with the person's other seats.** The field is `ownSeats`:
 
-- `ask` is the plain Join. If the same person holds a healthy seat in the call, the server refuses with `ALREADY_IN_CALL_ERROR`, before anything in the room changes, and the card asks.
+- `ask` is the plain Join on the card. If the same person holds a healthy seat in the call, the server refuses with `ALREADY_IN_CALL_ERROR`, before anything in the room changes, and the card asks.
 - `switch` moves the call. The healthy seat passes on exactly as an absent one does, through `staleSameIdentitySeats` and `vacateSeat`.
-- `beside` joins as another device. It is also what a join without the field means: an automatic reconnect, a phone, a viewer. The web sends its choice until it is in the call and not again, so two devices that are both meant to be there do not push each other out after a restart of the server.
+- `beside` joins as another device. It is also what a join without the field means: an automatic reconnect, a phone, a viewer, and a page that joins without a card, such as the recorder. The web sends its choice until it is in the call and not again, so two devices that are both meant to be there do not push each other out after a restart of the server.
 
 1. **Who is the same person is decided by the same proof as in ADR 0101**: the account, or a key bound to the same guest pass by a token for this room.
 2. **The card knows before the click, and only for the person themselves.** The lookup behind "3 people here" answers `viewerIsHere`. It goes by the account or by the passes in the HttpOnly cookies. The session id in the address of the request proves nothing and is not used for it. The same lookup no longer counts the person's own seats.
