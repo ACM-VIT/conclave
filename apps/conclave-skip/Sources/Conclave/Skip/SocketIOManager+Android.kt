@@ -251,7 +251,7 @@ internal class ConsumeRawResult(
 )
 
 internal class SocketIOManager {
-    internal var isConnected = false
+    @Volatile internal var isConnected = false
         private set
     internal var connectionError: Error? = null
         private set
@@ -344,9 +344,9 @@ internal class SocketIOManager {
     internal var onAdminMediaEnforced: ((AdminMediaEnforcedNotification) -> Unit)? = null
     internal var onAdminBulkMediaEnforced: ((AdminBulkMediaEnforcedNotification) -> Unit)? = null
 
-    private var manager: Manager? = null
-    private var socket: Socket? = null
-    private var isIntentionalDisconnect = false
+    @Volatile private var manager: Manager? = null
+    @Volatile private var socket: Socket? = null
+    @Volatile private var isIntentionalDisconnect = false
     private var activeRoomId: String? = null
     private var activeRoomAliases: Set<String> = emptySet()
     private var pendingRoomAliases: Set<String> = emptySet()
@@ -391,11 +391,11 @@ internal class SocketIOManager {
         manager = currentManager
         registerEventHandlers(currentSocket)
         watchConnection(currentSocket, currentManager)
+        isConnected = true
         if (!currentSocket.connected()) {
             disconnect()
             throw SfuConnectionError.closed
         }
-        isConnected = true
         connectionError = null
         onConnected?.invoke()
     }
@@ -483,10 +483,12 @@ internal class SocketIOManager {
         pendingRoomAliases = roomAliasSet(requestedRoomId = requestedRoomId, resolvedRoomId = null)
         pendingResolvedRoomAlias = null
         routerRtpCapabilitiesJson = null
+        val askedSocket = socket
 
         try {
             val data = emitAllowingServerError(SocketEvent.joinRoom, request, timeoutMs)
             val errorObject = withContext(Dispatchers.Default) { jsonObject(dataToString(data)) }
+            ensureJoinSocket(askedSocket)
             val errorMessage = errorObject?.let { stringField(it, "error") }
             if (errorMessage != null) {
                 pendingRoomAliases = emptySet()
@@ -502,6 +504,7 @@ internal class SocketIOManager {
                 extractRawObjectField(data, "rtpCapabilities") to
                     decodeJoinRoomResponse(data, transports = extractRawObjectField(data, "transports"))
             }
+            ensureJoinSocket(askedSocket)
             rtpCapabilitiesJson?.let { routerRtpCapabilitiesJson = it }
             val resolvedRoomId = response.roomId ?: requestedRoomId
             if (response.status == "waiting") {
@@ -517,11 +520,17 @@ internal class SocketIOManager {
             }
             return response
         } catch (error: Throwable) {
-            pendingRoomAliases = emptySet()
-            pendingResolvedRoomAlias = null
-            routerRtpCapabilitiesJson = null
+            if (socket === askedSocket) {
+                pendingRoomAliases = emptySet()
+                pendingResolvedRoomAlias = null
+                routerRtpCapabilitiesJson = null
+            }
             throw error
         }
+    }
+
+    private fun ensureJoinSocket(askedSocket: Socket?) {
+        if (socket !== askedSocket) throw ErrorException("Socket changed before joinRoom acknowledgement")
     }
 
     internal suspend fun createProducerTransport(): TransportResponse {

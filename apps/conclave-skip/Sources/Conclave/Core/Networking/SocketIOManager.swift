@@ -551,6 +551,7 @@ final class SocketIOManager {
         activeRoomAliases.removeAll()
         pendingRoomAliases = roomAliasSet(requestedRoomId: roomId, resolvedRoomId: nil)
         pendingResolvedRoomAlias = nil
+        let askedSocket = socket
 
         do {
             let data = try await emitAllowingServerError(
@@ -583,8 +584,10 @@ final class SocketIOManager {
             }
             return response
         } catch {
-            pendingRoomAliases.removeAll()
-            pendingResolvedRoomAlias = nil
+            if socket === askedSocket {
+                pendingRoomAliases.removeAll()
+                pendingResolvedRoomAlias = nil
+            }
             throw error
         }
     }

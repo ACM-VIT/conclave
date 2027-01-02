@@ -1,6 +1,8 @@
 package conclave.module
 
 import android.os.Looper
+import io.socket.client.Ack
+import io.socket.emitter.Emitter
 import java.io.BufferedInputStream
 import java.net.InetAddress
 import java.net.ServerSocket
@@ -14,6 +16,7 @@ import kotlin.concurrent.thread
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -60,6 +63,51 @@ class SocketLineTests {
                     link.close()
                 }
             }
+        }
+    }
+
+    @Test fun aLineThatClosesWhileItIsHandedOverIsNotConnected() {
+        val manager = SocketIOManager()
+        val route = SfuRoute(url = "http://127.0.0.1:1", isDirect = false, isWebSocketOnly = false, headStartMilliseconds = 0)
+        val link = SfuLink(route = route, token = "token", isEarly = true)
+        set(link, "socket", LineSocket())
+        set(link, "isOpen", true)
+        manager.adopt(link)
+        assertFalse(manager.isConnected)
+    }
+
+    @Test fun anAnswerReadAfterTheLineWasDroppedIsNotAJoin() {
+        val manager = SocketIOManager()
+        val socket = LineSocket()
+        socket.onAsked = { answer ->
+            answer.call(JSONObject("""{"rtpCapabilities":{},"existingProducers":[],"status":"joined","roomId":"room-a"}"""))
+            manager.disconnect()
+        }
+        set(manager, "socket", socket)
+        val joined = runCatching { onMain { manager.joinRoom(roomId = "room-a", sessionId = "session", displayName = "Ana") } }
+        assertTrue(joined.exceptionOrNull()?.message.orEmpty().contains("Socket changed"))
+    }
+
+    private fun set(owner: Any, name: String, value: Any) {
+        owner.javaClass.getDeclaredField(name).apply { isAccessible = true }.set(owner, value)
+    }
+
+    private class LineSocket : io.socket.client.Socket(null, "/", null) {
+        var onAsked: ((Ack) -> Unit)? = null
+        private var isOpen = true
+
+        override fun connected(): Boolean {
+            if (!isOpen) return false
+            isOpen = false
+            listeners(EVENT_DISCONNECT).forEach { it.call("transport close") }
+            return true
+        }
+
+        override fun disconnect(): io.socket.client.Socket = this
+
+        override fun emit(event: String?, vararg args: Any?): Emitter {
+            (args.lastOrNull() as? Ack)?.let { onAsked?.invoke(it) }
+            return this
         }
     }
 
