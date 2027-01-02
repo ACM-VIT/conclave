@@ -2064,6 +2064,76 @@ describe("ADR 0100: a mute stays until the person unmutes", () => {
     expectMutedEverywhere(rig);
   });
 
+  it.each([
+    ["an unmute", "answered"],
+    ["an unmute", "lost"],
+    ["an unmute", "refused"],
+    ["a mute", "lost"],
+  ])("and %s pressed while a rejoin publishes reaches everyone when its request is %s", async (press, request) => {
+    const unmuting = press === "an unmute";
+    const rig = await join({ camera: false });
+    if (unmuting) await pressMicrophone(rig);
+    shortenAnswerWait();
+    world.holds.add("produceAck");
+    let reconnecting: Promise<unknown> = Promise.resolve();
+    await act(async () => { reconnecting = reconnectAfterDrop(rig, false); });
+    await until("the rejoin's publish", () => pendingOf("produceAck") === 1);
+    if (request === "lost") world.lostRequests.set("toggleMute", 1);
+    if (request === "refused") world.refusals.set("toggleMute", 1);
+
+    await pressMicrophone(rig);
+    await releaseAll(rig, reconnecting);
+    await outlastAnswerWait();
+    await rig.settle();
+
+    if (unmuting) {
+      expect(rig.rig().state.isMuted).toBe(false);
+      expect(notLive(world, rig.rig())).toEqual([]);
+      expect(unwanted(world, rig.rig())).toEqual([]);
+    } else {
+      expectMutedEverywhere(rig);
+    }
+  });
+
+  it("and is not sent again once an answer came, however late", async () => {
+    const rig = await join({ camera: false });
+    shortenAnswerWait();
+    world.holds.add("toggleMute");
+    await pressMicrophone(rig);
+    await until("a second request", () => pendingOf("toggleMute") === 2);
+    await act(async () => world.releaseOne(0));
+    const sent = pendingOf("toggleMute");
+    await outlastAnswerWait();
+
+    expect(pendingOf("toggleMute")).toBe(sent);
+    await releaseAll(rig);
+    expectMutedEverywhere(rig);
+  });
+
+  it("and one choice is never sent by two loops at once", async () => {
+    const rig = await join({ camera: false });
+    await pressMicrophone(rig);
+    world.holds.add("produce");
+    await act(async () => liveMicrophoneSource()?.lose());
+    await rig.tick(WATCHDOG_MS);
+    await until("the recovery publish", () => pendingOf("produce") === 1);
+    const answerWaits: Array<() => void> = [];
+    const setTimer = window.setTimeout;
+    const spy = vi.spyOn(window, "setTimeout").mockImplementation(((run: () => void, delay?: number) =>
+      delay === ANSWER_WAIT_MS ? answerWaits.push(run) : setTimer(run, delay)) as typeof window.setTimeout);
+    onTestFinished(() => spy.mockRestore());
+    world.lostRequests.set("toggleMute", Infinity);
+
+    let unmuting: Promise<unknown> = Promise.resolve();
+    await act(async () => { unmuting = rig.rig().media.toggleMute(); });
+    await releaseAll(rig, unmuting);
+    expect(answerWaits.length).toBeGreaterThan(0);
+    await act(async () => answerWaits.splice(0).forEach((giveUp) => giveUp()));
+    await rig.settle();
+
+    expect(answerWaits).toHaveLength(1);
+  });
+
   it("whatever the server says about this person's microphone", async () => {
     const rig = await join({ camera: false });
     await pressMicrophone(rig);

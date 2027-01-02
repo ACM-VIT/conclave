@@ -1208,6 +1208,7 @@ export default function MeetsClient({
   const {
     chatMessages,
     setChatMessages,
+    applyChatHistory,
     chatOverlayMessages,
     setChatOverlayMessages,
     isChatOpen,
@@ -1312,6 +1313,7 @@ export default function MeetsClient({
     runCameraTrackOperation,
     replaceWebcamProducerTopology,
     requestAudioProducerRecovery,
+    applyMicrophoneChoice,
     requestCameraProducerRecovery,
     prepareAudioPublishTrack,
     toggleMute,
@@ -2550,6 +2552,7 @@ export default function MeetsClient({
     updateVideoQualityRef,
     requestMediaPermissions,
     requestAudioProducerRecovery,
+    applyMicrophoneChoice,
     requestCameraProducerRecovery,
     runCameraTrackOperation,
     prepareAudioPublishTrack,
@@ -2561,6 +2564,7 @@ export default function MeetsClient({
     clearReactions,
     chat: {
       setChatMessages,
+      applyChatHistory,
       setChatOverlayMessages,
       setUnreadCount,
       isChatOpenRef,

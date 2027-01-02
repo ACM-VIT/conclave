@@ -42,6 +42,10 @@ export const registerConnectionHandlers = (
     setSocketContext(socket, context);
     watchLine(context);
     guardSocketListeners(socket, () => forgetLostSeat(context));
+    socket.conn.on("packetCreate", ({ type }: { type: string }) => {
+      if (type === "ping") context.currentClient?.turnedOffByHost.pingSent();
+    });
+    socket.conn.on("heartbeat", () => context.currentClient?.turnedOffByHost.pingAnswered());
 
     registerJoinRoomHandler(context);
     registerRouterHandlers(context);

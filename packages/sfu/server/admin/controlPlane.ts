@@ -186,7 +186,7 @@ const activateHostSeat = (room: Room, seat: Admin, joining: ConnectionContext | 
   }
   if (joining) return;
   emitToHost(seat, "pendingUsersSnapshot", { users: toPendingUserSnapshots(room), roomId });
-  emitChatHistorySnapshot(seat.socket, room);
+  emitChatHistorySnapshot(seat, room);
   seat.socket.emit("roomLockChanged", { locked: room.isLocked, roomId });
   emitToHost(seat, "admin:roomStateChanged", { roomId, snapshot: toRoomSnapshot(room) });
   if (seatContext) {
@@ -687,6 +687,7 @@ export const closeProducerById = (
   }
 
   room.removeProducerIndexById(producerId);
+  if (removed.type === "webcam") client.turnedOffByHost.add(removed.kind);
   if (removed.kind === "video" && removed.type === "screen") {
     room.clearScreenShareProducer(producerId);
   }
@@ -711,7 +712,7 @@ export const closeProducerById = (
 };
 
 const shouldCloseProducer = (
-  info: ProducerInfo,
+  info: Pick<ProducerInfo, "kind" | "type">,
   selector?: {
     kinds?: MediaKind[];
     types?: ProducerType[];
@@ -781,24 +782,18 @@ export const closeClientProducers = (options: {
     }
   }
 
+  for (const kind of ["audio", "video"] as const) {
+    if (!shouldCloseProducer({ kind, type: "webcam" }, selector)) continue;
+    const wasOn = kind === "audio" ? webcamAudioClosed : webcamVideoClosed;
+    turnOff(room, target, kind, wasOn ? io.to(room.channelId) : target.socket);
+  }
+
   if (closedProducers.length > 0) {
     if (webcamAudioClosed) {
       target.isMuted = true;
-      io.to(room.channelId).emit("participantMuted", {
-        userId,
-        muted: true,
-        roomId: room.id,
-      });
       runDetached("Syncing the room's transcript relay", () => state.transcriptRelays.syncRoom(room));
     }
-    if (webcamVideoClosed) {
-      target.isCameraOff = true;
-      io.to(room.channelId).emit("participantCameraOff", {
-        userId,
-        cameraOff: true,
-        roomId: room.id,
-      });
-    }
+    if (webcamVideoClosed) target.isCameraOff = true;
     emitWebinarFeedChanged(io, state, room);
     target.socket.emit("admin:mediaEnforced", {
       roomId: room.id,
@@ -810,6 +805,18 @@ export const closeClientProducers = (options: {
   }
 
   return { closedCount: closedProducers.length, closedProducers };
+};
+
+export const turnOff = (
+  room: Room,
+  client: Client,
+  kind: MediaKind,
+  audience: { emit: (event: string, payload: object) => unknown } = client.socket,
+): void => {
+  client.turnedOffByHost.add(kind);
+  const who = { userId: client.id, roomId: room.id };
+  if (kind === "audio") audience.emit("participantMuted", { ...who, muted: true });
+  else audience.emit("participantCameraOff", { ...who, cameraOff: true });
 };
 
 export const applyRoomPolicyUpdate = (
@@ -1476,6 +1483,7 @@ export const closeProducerForMediaKey = (options: {
   }
   const producer = target.getProducer(kind, type);
   if (!producer) {
+    if (type === "webcam") turnOff(room, target, kind);
     return { closed: false };
   }
   const producerId = producer.id;
@@ -1484,6 +1492,7 @@ export const closeProducerForMediaKey = (options: {
     return { closed: false };
   }
   room.removeProducerIndexById(producerId);
+  if (type === "webcam") target.turnedOffByHost.add(kind);
   if (kind === "video" && type === "screen") {
     room.clearScreenShareProducer(producerId);
   }

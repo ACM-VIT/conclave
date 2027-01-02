@@ -867,8 +867,8 @@ final class SocketIOManager {
         _ = try await emit(event: SocketEvent.closeProducer, payload: ["producerId": producerId])
     }
 
-    func sendChat(content: String, gif: ChatGifAttachment? = nil, image: ChatImageAttachment? = nil, recipient: String? = nil, replyTo: ChatReplyPreview? = nil, suppressEmbeds: Bool = false) async throws -> ChatMessage {
-        let request = SendChatRequest(content: content, gif: gif, image: image, recipient: recipient, replyTo: replyTo,
+    func sendChat(content: String, gif: ChatGifAttachment? = nil, image: ChatImageAttachment? = nil, recipient: String? = nil, replyTo: ChatReplyPreview? = nil, suppressEmbeds: Bool = false, sendId: String? = nil) async throws -> ChatMessage {
+        let request = SendChatRequest(sendId: sendId, content: content, gif: gif, image: image, recipient: recipient, replyTo: replyTo,
                                       suppressEmbeds: suppressEmbeds ? true : nil)
         let data = try await emit(event: SocketEvent.sendChat, payload: request)
         let response = try JSONDecoder().decode(SendChatResponse.self, from: data)

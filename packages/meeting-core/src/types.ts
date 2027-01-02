@@ -41,6 +41,7 @@ export type ParticipantConnectionStatus =
 
 export interface ChatMessage {
   id: string;
+  sendId?: string;
   userId: string;
   displayName: string;
   content: string;

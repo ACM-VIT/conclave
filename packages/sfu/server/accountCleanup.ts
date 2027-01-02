@@ -1,6 +1,7 @@
 import { Logger } from "../utilities/loggers.js";
 import { CALENDAR_TASK_RETRY_DELAYS_MS } from "./controlPlane/calendarTaskCommands.js";
 import { done, fail, type DeletionTask } from "./controlPlane/model.js";
+import type { Tx } from "./controlPlane/tx.js";
 import { endGoogleAccess } from "./googleCalendar.js";
 import { sendBookingCancellation } from "./schedulingEmails.js";
 import type { SfuState } from "./state.js";
@@ -31,12 +32,21 @@ const LAST_RETRY_DELAY_MS = 21_600_000;
 const retryDelay = ({ action, attempts }: DeletionTask): number | null =>
   CALENDAR_TASK_RETRY_DELAYS_MS[attempts] ?? (action.kind === "ownership" ? LAST_RETRY_DELAY_MS : null);
 
+const isTakenBack = (tx: Tx, { action }: DeletionTask): boolean => {
+  const meeting = action.kind === "cancellation" ? tx.get("meeting", action.meetingId)?.value : undefined;
+  return meeting !== undefined && meeting.status !== "cancelled";
+};
+
 const runTask = async (state: SfuState, id: string, retry: boolean): Promise<boolean> => {
   const store = state.controlPlane;
   const result = await store.commit<DeletionTask | null>((tx) => {
     const current = tx.get("deletionTask", id)?.value;
     if (!current) return done(null);
     if (current.nextAttemptAt > tx.now && (current.lease || !retry)) return fail("conflict");
+    if (isTakenBack(tx, current)) {
+      tx.remove("deletionTask", id);
+      return done(null);
+    }
     const task = { ...current, lease: tx.entropy.uuid(), nextAttemptAt: tx.now + LEASE_MS };
     tx.put("deletionTask", task);
     return done(task);
