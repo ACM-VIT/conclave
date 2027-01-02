@@ -18,8 +18,8 @@ import type { SfuState } from "./state.js";
 import {
   ensureWebinarLinkSlug,
   getOrCreateWebinarRoomConfig,
-  getWebinarBaseUrl,
   toWebinarConfigSnapshot,
+  webinarLinkOf,
 } from "./webinar.js";
 
 /**
@@ -145,10 +145,12 @@ export const emitWebinarConfigChanged = (
   state: SfuState,
   room: Room,
 ): void => {
-  io.to(room.channelId).emit(
-    "webinar:configChanged",
-    getWebinarConfigSnapshot(state, room),
-  );
+  const snapshot = getWebinarConfigSnapshot(state, room);
+  const hosts = room.getAdmins().filter((admin) => !admin.isObserver).map(({ socket }) => socket);
+  io.to(room.channelId)
+    .except(hosts.map(({ id }) => id))
+    .emit("webinar:configChanged", { ...snapshot, linkSlug: null, link: null } satisfies WebinarConfigSnapshot);
+  for (const host of hosts) host.emit("webinar:configChanged", snapshot);
   // Webinar mode and the Q&A switch decide what authority apps show to whom.
   peekRoomAuthority(room)?.policyChanged();
   // A room that has just become a webinar grants its Q&A to everyone in it.
@@ -344,12 +346,10 @@ export const getWebinarLinkResponse = (
     webinarLinks: state.webinarLinks,
     room,
   });
-  const base = getWebinarBaseUrl();
-  const path = `${base}/w/${encodeURIComponent(slug)}`;
 
   return {
     slug,
-    link: path,
+    link: webinarLinkOf(slug),
     publicAccess: options.publicAccess,
     linkVersion: options.linkVersion,
   };

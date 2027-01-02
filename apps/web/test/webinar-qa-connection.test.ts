@@ -146,6 +146,7 @@ it("keeps the webinar's other settings when only the number of viewers changes",
     requiresInviteCode: true,
     inviteCodeVersion: "first",
     linkSlug: "tea-talk",
+    link: "https://conclave.test/w/tea-talk",
     feedMode: "active-speaker",
     qaEnabled: false,
   };

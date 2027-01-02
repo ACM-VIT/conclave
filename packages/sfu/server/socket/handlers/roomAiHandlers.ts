@@ -16,10 +16,11 @@ import { Admin } from "../../../config/classes/Admin.js";
 import type { Room } from "../../../config/classes/Room.js";
 import type { ConnectionContext } from "../context.js";
 import { RATE_LIMITS, takeToken } from "../rateLimit.js";
+import { stageChannelOf } from "../stageChannel.js";
 import { refreshGameCompany } from "./gameHandlers.js";
 
 export const announceRoomAi = (io: SocketIOServer, room: Room, state: RoomAiState): void => {
-  io.to(room.channelId).emit("ai:changed", state);
+  io.to(stageChannelOf(room.channelId)).emit("ai:changed", state);
   refreshGameCompany(io, room);
 };
 
@@ -113,7 +114,7 @@ export const registerRoomAiHandlers = (context: ConnectionContext): void => {
         return;
       }
       if (data.refresh === true && data.apiKey === undefined) {
-        io.to(member.room.channelId).emit(
+        io.to(stageChannelOf(member.room.channelId)).emit(
           "ai:changed",
           member.room.aiCredentials.status(readAiEnvironment(process.env)),
         );

@@ -6,6 +6,7 @@ import { config } from "../../../config/config.js";
 import { Logger } from "../../../utilities/loggers.js";
 import type { ConnectionContext } from "../context.js";
 import { RATE_LIMITS, takeToken } from "../rateLimit.js";
+import { isOnStage, stageChannelOf } from "../stageChannel.js";
 import { runDetached } from "../../runDetached.js";
 import { normalizeBrowserUrl } from "../../sharedBrowser/address.js";
 import { respond } from "./ack.js";
@@ -76,6 +77,18 @@ export const getBrowserState = (channelId: string): SharedBrowserState => {
 
 const setBrowserState = (channelId: string, state: SharedBrowserState): void => {
     roomBrowserStates.set(channelId, state);
+};
+
+const withoutAddresses = ({ url: _url, noVncUrl: _noVncUrl, ...state }: SharedBrowserState): SharedBrowserState => state;
+
+const announceBrowserState = (
+    io: ConnectionContext["io"],
+    channelId: string,
+    state: SharedBrowserState,
+): void => {
+    const stage = stageChannelOf(channelId);
+    io.to(stage).emit("browser:state", state);
+    io.to(channelId).except(stage).emit("browser:state", withoutAddresses(state));
 };
 
 export const clearBrowserState = (channelId: string): void => {
@@ -482,14 +495,7 @@ export const registerSharedBrowserHandlers = (context: ConnectionContext): void 
                 };
                 setBrowserState(channelId, newState);
 
-                context.io.to(channelId).emit("browser:state", {
-                    active: true,
-                    url,
-                    noVncUrl: result.session?.noVncUrl,
-                    controllerUserId: userId,
-                    provider: newState.provider,
-                    roomId,
-                });
+                announceBrowserState(context.io, channelId, { ...newState, roomId });
 
                 Logger.success(`Browser launched in room ${roomId}: ${url}`);
                 respond(callback, {
@@ -592,14 +598,7 @@ export const registerSharedBrowserHandlers = (context: ConnectionContext): void 
                 currentState.noVncUrl = result.session?.noVncUrl;
                 setBrowserState(channelId, currentState);
 
-                context.io.to(channelId).emit("browser:state", {
-                    active: true,
-                    url,
-                    noVncUrl: result.session?.noVncUrl,
-                    controllerUserId: currentState.controllerUserId,
-                    provider: currentState.provider,
-                    roomId,
-                });
+                announceBrowserState(context.io, channelId, { ...currentState, roomId });
 
                 Logger.info(`Browser navigated in room ${roomId}: ${url}`);
                 respond(callback, {
@@ -729,15 +728,9 @@ export const registerSharedBrowserHandlers = (context: ConnectionContext): void 
                 // transient refresh fails.
             }
         }
-        const current = getBrowserState(channelId);
-        respond(callback, {
-            active: current.active,
-            url: current.url,
-            noVncUrl: current.noVncUrl,
-            controllerUserId: current.controllerUserId,
-            provider: current.provider,
-            roomId,
-        });
+        const current = { ...getBrowserState(channelId), roomId };
+        const client = context.currentClient;
+        respond(callback, client && isOnStage(client) ? current : withoutAddresses(current));
     });
 
     socket.on("browser:activity", async () => {

@@ -154,10 +154,9 @@ describe("the webinar page", () => {
     const onUpdateWebinarConfig = vi.fn().mockResolvedValue(WEBINAR);
     await show({ onUpdateWebinarConfig });
     await press(/^Webinar/);
-    for (const name of ["Webinar mode", "Public access", "Stop new attendees", "Attendee Q&A"]) await press(name);
+    for (const name of ["Webinar mode", "Stop new attendees", "Attendee Q&A"]) await press(name);
     expect(onUpdateWebinarConfig.mock.calls).toEqual([
       [{ enabled: false }],
-      [{ publicAccess: true }],
       [{ locked: true }],
       [{ qaEnabled: false }],
     ]);
@@ -175,7 +174,7 @@ describe("the webinar page", () => {
 
   it("warns that the current link stops working before it changes the ending", async () => {
     const onUpdateWebinarConfig = vi.fn().mockResolvedValue(null);
-    await show({ webinarConfig: { ...WEBINAR, linkSlug: "tea-talk" }, webinarLink: LINK, onUpdateWebinarConfig });
+    await show({ webinarConfig: { ...WEBINAR, linkSlug: "tea-talk", link: LINK }, onUpdateWebinarConfig });
     await press(/^Webinar/);
     expect(container.textContent).toContain(LINK);
     await type("Link ending", "Tea Party");
@@ -188,7 +187,7 @@ describe("the webinar page", () => {
 
   it("says what a link ending needs when it is too short to save", async () => {
     const help = () => document.getElementById(field("Link ending").getAttribute("aria-describedby") ?? "")?.textContent;
-    await show({ webinarConfig: { ...WEBINAR, linkSlug: "tea-talk" }, webinarLink: LINK });
+    await show({ webinarConfig: { ...WEBINAR, linkSlug: "tea-talk", link: LINK } });
     await press(/^Webinar/);
     await type("Link ending", "te");
     expect(button("Save")!.disabled).toBe(true);
@@ -199,37 +198,36 @@ describe("the webinar page", () => {
     expect(help()).toBe("The current link will stop working.");
   });
 
-  it("offers only a link that still opens this webinar", async () => {
-    await show({ webinarConfig: { ...WEBINAR, linkSlug: "set-by-another-host" }, webinarLink: LINK });
+  it("offers the link the room has, also one this page did not ask for", async () => {
+    await show({ webinarConfig: { ...WEBINAR, linkSlug: "tea-talk", link: LINK } });
     await press(/^Webinar/);
-    expect(container.textContent).toContain("https://conclave.test/w/set-by-another-host");
-    await show({ webinarConfig: { ...WEBINAR, linkSlug: null }, webinarLink: LINK });
+    expect(container.textContent).toContain(LINK);
+    expect(button("Copy link")).toBeDefined();
+    await show({ webinarConfig: { ...WEBINAR, linkSlug: null, link: null } });
     expect(container.textContent).not.toContain("https://conclave.test/w/");
     expect(button("Copy link")).toBeUndefined();
     expect(button("Get link")).toBeDefined();
   });
 
   it("reads the new link ending after it gets a link", async () => {
-    const onGetWebinarConfig = vi.fn().mockResolvedValue({ ...WEBINAR, linkSlug: "tea-talk" });
-    const onSetWebinarLink = vi.fn();
+    const onGetWebinarConfig = vi.fn().mockResolvedValue({ ...WEBINAR, linkSlug: "tea-talk", link: LINK });
     const onGenerateWebinarLink = vi.fn().mockResolvedValue({ slug: "tea-talk", link: LINK, publicAccess: false, linkVersion: 1 });
-    await show({ onGetWebinarConfig, onSetWebinarLink, onGenerateWebinarLink });
+    await show({ onGetWebinarConfig, onGenerateWebinarLink });
     await press(/^Webinar/);
     onGetWebinarConfig.mockClear();
     await press("Get link");
-    expect(onSetWebinarLink).toHaveBeenCalledExactlyOnceWith(LINK);
+    expect(onGenerateWebinarLink).toHaveBeenCalledOnce();
     expect(onGetWebinarConfig).toHaveBeenCalledOnce();
   });
 
   it("replaces the link only after a second press", async () => {
     const onRotateWebinarLink = vi.fn().mockResolvedValue({ slug: "new", link: "https://conclave.test/w/new", publicAccess: false, linkVersion: 2 });
-    const onSetWebinarLink = vi.fn();
-    await show({ webinarConfig: { ...WEBINAR, linkSlug: "tea-talk" }, webinarLink: LINK, onRotateWebinarLink, onSetWebinarLink });
+    await show({ webinarConfig: { ...WEBINAR, linkSlug: "tea-talk", link: LINK }, onRotateWebinarLink });
     await press(/^Webinar/);
     await press("Replace link");
     expect(onRotateWebinarLink).not.toHaveBeenCalled();
     await press("Yes, replace");
-    expect(onSetWebinarLink).toHaveBeenCalledExactlyOnceWith("https://conclave.test/w/new");
+    expect(onRotateWebinarLink).toHaveBeenCalledOnce();
   });
 
   it.each([
@@ -239,8 +237,7 @@ describe("the webinar page", () => {
     const finish: (() => void)[] = [];
     const save = () => new Promise<null>((resolve) => finish.push(() => resolve(null)));
     await show({
-      webinarConfig: { ...WEBINAR, linkSlug: "tea-talk" },
-      webinarLink: LINK,
+      webinarConfig: { ...WEBINAR, linkSlug: "tea-talk", link: LINK },
       onUpdateWebinarConfig: save,
       onRotateWebinarLink: save,
     });
@@ -259,7 +256,7 @@ describe("the webinar page", () => {
 
 describe("an armed second press", () => {
   const LINK = "https://conclave.test/w/tea-talk";
-  const LINKED = { ...WEBINAR, linkSlug: "tea-talk" };
+  const LINKED = { ...WEBINAR, linkSlug: "tea-talk", link: LINK };
 
   it("is dropped when another host turns the invite code off and on again", async () => {
     await show({ meetingConfig: { requiresInviteCode: true } });
@@ -302,10 +299,10 @@ describe("an armed second press", () => {
   });
 
   it("is dropped when another host replaces the link first", async () => {
-    await show({ webinarConfig: LINKED, webinarLink: LINK });
+    await show({ webinarConfig: LINKED });
     await press(/^Webinar/);
     await press("Replace link");
-    await show({ webinarConfig: { ...LINKED, linkSlug: "set-by-another-host" }, webinarLink: LINK });
+    await show({ webinarConfig: { ...LINKED, linkSlug: "set-by-another-host", link: "https://conclave.test/w/set-by-another-host" } });
     expect(button("Yes, replace")).toBeUndefined();
     expect(container.textContent).toContain("https://conclave.test/w/set-by-another-host");
   });
@@ -321,8 +318,7 @@ describe("a form with nothing to save", () => {
     const send = vi.fn().mockResolvedValue(WEBINAR);
     await show({
       meetingConfig: { requiresInviteCode: true },
-      webinarConfig: { ...WEBINAR, requiresInviteCode: true, linkSlug: "tea-talk" },
-      webinarLink: "https://conclave.test/w/tea-talk",
+      webinarConfig: { ...WEBINAR, requiresInviteCode: true, linkSlug: "tea-talk", link: "https://conclave.test/w/tea-talk" },
       onUpdateMeetingConfig: send,
       onUpdateWebinarConfig: send,
     });
@@ -352,10 +348,10 @@ it("reaches Save with Tab after Max attendees", async () => {
 
 describe("a slow save", () => {
   const LINK = "https://conclave.test/w/tea-talk";
-  const LINKED = { ...WEBINAR, linkSlug: "tea-talk" };
+  const LINKED = { ...WEBINAR, linkSlug: "tea-talk", link: LINK };
   const NEW_LINK = { slug: "new", link: "https://conclave.test/w/new", publicAccess: false, linkVersion: 2 };
 
-  it.each(["Webinar mode", "Public access", "Stop new attendees", "Attendee Q&A"])(
+  it.each(["Webinar mode", "Stop new attendees", "Attendee Q&A"])(
     "blocks %s and nothing else until it has an answer",
     async (name) => {
       const { request, answer } = held();
@@ -364,7 +360,7 @@ describe("a slow save", () => {
       await press(name);
       await press(name);
       expect(request).toHaveBeenCalledOnce();
-      expect(["Webinar mode", "Public access", "Stop new attendees", "Attendee Q&A"].filter(isBlocked)).toEqual([name]);
+      expect(["Webinar mode", "Stop new attendees", "Attendee Q&A"].filter(isBlocked)).toEqual([name]);
       await press("Back to host controls");
       await press(/^Webinar/);
       await press(name);
@@ -391,10 +387,10 @@ describe("a slow save", () => {
     const onUpdateWebinarConfig = vi.fn().mockResolvedValueOnce(null).mockResolvedValue(WEBINAR);
     await show({ onUpdateWebinarConfig });
     await press(/^Webinar/);
-    await press("Public access");
+    await press("Stop new attendees");
     await press("Attendee Q&A");
     expect(alertText()).toBe("That didn't save. Try again.");
-    await press("Public access");
+    await press("Stop new attendees");
     expect(alertText()).toBeUndefined();
   });
 
@@ -402,7 +398,7 @@ describe("a slow save", () => {
     const onUpdateWebinarConfig = vi.fn().mockResolvedValue(null);
     await show({ onUpdateWebinarConfig });
     await press(/^Webinar/);
-    await press("Public access");
+    await press("Stop new attendees");
     expect(alertText()).toBe("That didn't save. Try again.");
     await show({ webinarConfig: { ...WEBINAR, enabled: false }, onUpdateWebinarConfig });
     expect(alertText()).toBeUndefined();
@@ -432,7 +428,7 @@ describe("a slow save", () => {
       const form = field(label).closest("form")!;
       await act(async () => [...form.querySelectorAll("button")].find((each) => nameOf(each) === submit)!.click());
     };
-    await show({ webinarConfig: LINKED, webinarLink: LINK, onUpdateMeetingConfig: request, onUpdateWebinarConfig: request });
+    await show({ webinarConfig: LINKED, onUpdateMeetingConfig: request, onUpdateWebinarConfig: request });
     await press(page);
     await send();
     await type(label, next);
@@ -448,34 +444,30 @@ describe("a slow save", () => {
     { change: "a replacement", config: LINKED, start: async () => { await press("Replace link"); await press("Yes, replace"); } },
   ])("does nothing with $change that arrives after the panel is gone", async ({ config, start }) => {
     const { request, answer } = held();
-    const onSetWebinarLink = vi.fn();
     const onGetWebinarConfig = vi.fn().mockResolvedValue(LINKED);
-    await show({ webinarConfig: config, webinarLink: LINK, onGenerateWebinarLink: request, onRotateWebinarLink: request, onSetWebinarLink, onGetWebinarConfig });
+    await show({ webinarConfig: config, onGenerateWebinarLink: request, onRotateWebinarLink: request, onGetWebinarConfig });
     await press(/^Webinar/);
     await start();
     onGetWebinarConfig.mockClear();
     await act(async () => root.render(null));
     await answer(NEW_LINK);
-    expect(onSetWebinarLink).not.toHaveBeenCalled();
     expect(onGetWebinarConfig).not.toHaveBeenCalled();
   });
 
   it("has replaced the link once the server says so", async () => {
-    const onSetWebinarLink = vi.fn();
     const onGetWebinarConfig = vi.fn().mockResolvedValue(null);
-    await show({ webinarConfig: LINKED, webinarLink: LINK, onRotateWebinarLink: vi.fn().mockResolvedValue(NEW_LINK), onSetWebinarLink, onGetWebinarConfig });
+    await show({ webinarConfig: LINKED, onRotateWebinarLink: vi.fn().mockResolvedValue(NEW_LINK), onGetWebinarConfig });
     await press(/^Webinar/);
     onGetWebinarConfig.mockClear();
     await press("Replace link");
     await press("Yes, replace");
-    expect(onSetWebinarLink).toHaveBeenCalledExactlyOnceWith(NEW_LINK.link);
     expect(onGetWebinarConfig).not.toHaveBeenCalled();
     expect(alertText()).toBeUndefined();
   });
 
   it("asks for another ending only when the ending was refused", async () => {
     const refused = vi.fn().mockResolvedValue(null);
-    await show({ webinarConfig: LINKED, webinarLink: LINK, onRotateWebinarLink: refused, onUpdateWebinarConfig: refused });
+    await show({ webinarConfig: LINKED, onRotateWebinarLink: refused, onUpdateWebinarConfig: refused });
     await press(/^Webinar/);
     await type("Link ending", "tea-party");
     await press("Replace link");

@@ -3,7 +3,7 @@ import {
   publicUserKey,
   type MeetingScope,
 } from "@conclave/meeting-core/meeting-identity.server";
-import { holdsEmailAddress, publicName, UNNAMED_PARTICIPANT } from "@conclave/meeting-core/public-name";
+import { holdsEmailAddress, publicName, UNNAMED_GUEST, UNNAMED_PARTICIPANT } from "@conclave/meeting-core/public-name";
 import { config } from "../config/config.js";
 import { MAX_DISPLAY_NAME_LENGTH } from "./constants.js";
 
@@ -82,7 +82,7 @@ export const buildUserIdentity = (
     displayName:
       normalizeDisplayName(displayNameOverride, user) ||
       normalizeDisplayName(user?.name, user) ||
-      (isGuestUserKey(baseId) ? baseId : UNNAMED_PARTICIPANT),
+      (isGuestUserKey(baseId) ? UNNAMED_GUEST : UNNAMED_PARTICIPANT),
   };
 };
 

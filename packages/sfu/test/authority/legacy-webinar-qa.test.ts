@@ -1115,7 +1115,7 @@ describe("webinar Q&A lists on a server without the runtime, in a large room", (
         new Client({ id: `viewer-${index}#1`, socket: socketFor(`viewer-${index}`), mode: "webinar_attendee" }),
       );
     }
-    const io = { to: () => ({ emit: () => {} }) } as never;
+    const io = { to: () => ({ emit: () => {}, except: () => ({ emit: () => {} }) }) } as never;
     const webinar = getOrCreateWebinarRoomConfig(state.webinarConfigs, room.channelId);
 
     webinar.enabled = true;
@@ -1135,7 +1135,7 @@ it("defers fallback Q&A lists while a socket is backlogged and sends once after 
     appsAuthority: null,
   });
   const room = addRoom(state, "lists-pressure-room");
-  const io = { to: () => ({ emit: () => {} }) } as never;
+  const io = { to: () => ({ emit: () => {}, except: () => ({ emit: () => {} }) }) } as never;
   const webinar = getOrCreateWebinarRoomConfig(state.webinarConfigs, room.channelId);
   const queue: { data: string }[] = [];
   let slowLists = 0;
