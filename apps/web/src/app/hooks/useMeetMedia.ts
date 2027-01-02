@@ -52,11 +52,10 @@ import {
   clearMediaDeviceError,
   createMediaDeviceError,
   createMeetError,
-  isScreenShareTaken,
-  SOMEONE_ELSE_PRESENTING,
   mergeMediaDeviceError,
   type MediaDeviceFailures,
 } from "../lib/utils";
+import { presentingNow, ScreenShareTakenError } from "../lib/screen-share-taken";
 import { acquireLocalTracks, settleLocalTracks } from "../lib/media-acquisition";
 import {
   createCapturedSurfaceControlState,
@@ -132,6 +131,7 @@ import {
   type WebcamTopologyReplacementTarget,
 } from "../lib/webcam-topology-transition";
 import type { ConnectionQualityStats } from "./useConnectionQuality";
+import { useOwnScreenShare } from "./useOwnScreenShare";
 import { logCallError } from "../lib/call-error-capture";
 
 interface UseMeetMediaOptions {
@@ -151,7 +151,7 @@ interface UseMeetMediaOptions {
   isScreenSharing: boolean;
   setIsScreenSharing: (value: boolean) => void;
   activeScreenShareId: string | null;
-  setActiveScreenShareId: (value: string | null) => void;
+  setActiveScreenShareId: React.Dispatch<React.SetStateAction<string | null>>;
   localStream: MediaStream | null;
   setLocalStream: React.Dispatch<React.SetStateAction<MediaStream | null>>;
   setMeetError: React.Dispatch<React.SetStateAction<MeetError | null>>;
@@ -1502,6 +1502,16 @@ export function useMeetMedia({
     },
     [detachNoiseCancellationSourceHandler, intentionalTrackStopsRef]
   );
+  const ownScreenShare = useOwnScreenShare({
+    socketRef,
+    screenProducerRef,
+    screenAudioProducerRef,
+    screenShareStreamRef,
+    stopLocalTrack,
+    setIsScreenSharing,
+    setActiveScreenShareId,
+    setMeetError,
+  });
 
   const stopOwnTrack = useCallback(
     (track: MediaStreamTrack, generation: number) => {
@@ -6074,6 +6084,12 @@ export function useMeetMedia({
     });
   }, [setMeetError]);
 
+  useEffect(() => {
+    if (isScreenSharing) return;
+    clearAllScreenShareMutedWarningTimers();
+    clearScreenShareMutedWarningError();
+  }, [clearAllScreenShareMutedWarningTimers, clearScreenShareMutedWarningError, isScreenSharing]);
+
   const isCurrentScreenShareTrack = useCallback(
     (track: MediaStreamTrack): boolean => {
       const currentProducerTrack = screenProducerRef.current?.track ?? null;
@@ -6245,43 +6261,7 @@ export function useMeetMedia({
   const toggleScreenShare = useCallback(async (takeOverFrom?: string) => {
     if (isObserverMode) return;
     if (isScreenSharing) {
-      const producer = screenProducerRef.current;
-      const audioProducer = screenAudioProducerRef.current;
-      const screenStream = screenShareStreamRef.current;
-      if (producer) {
-        socketRef.current?.emit(
-          "closeProducer",
-          { producerId: producer.id },
-          () => {}
-        );
-        try {
-          producer.close();
-        } catch {}
-        if (producer.track) {
-          producer.track.onended = null;
-        }
-      }
-      screenProducerRef.current = null;
-      if (audioProducer) {
-        socketRef.current?.emit(
-          "closeProducer",
-          { producerId: audioProducer.id },
-          () => {}
-        );
-        try {
-          audioProducer.close();
-        } catch {}
-        if (audioProducer.track) {
-          audioProducer.track.onended = null;
-        }
-      }
-      screenAudioProducerRef.current = null;
-      clearAllScreenShareMutedWarningTimers();
-      clearScreenShareMutedWarningError();
-      stopScreenShareStream(screenStream);
-      screenShareStreamRef.current = null;
-      setIsScreenSharing(false);
-      setActiveScreenShareId(null);
+      ownScreenShare.end();
       return;
     }
 
@@ -6297,7 +6277,7 @@ export function useMeetMedia({
     }
 
     if (activeScreenShareId && !takeOverFrom) {
-      setMeetError(SOMEONE_ELSE_PRESENTING);
+      setMeetError(presentingNow(null));
       return;
     }
 
@@ -6420,61 +6400,9 @@ export function useMeetMedia({
         return;
       }
 
-      screenShareStreamRef.current = stream;
-      screenProducerRef.current = producer;
-      setIsScreenSharing(true);
-      setActiveScreenShareId(producer.id);
+      ownScreenShare.begin(producer, stream);
       setMeetError((current) => (current?.isNotice ? null : current));
       screenShareStarted = true;
-      producer.on("transportclose", () => {
-        if (screenProducerRef.current?.id === producer.id) {
-          screenProducerRef.current = null;
-        }
-      });
-
-      let screenVideoEnded = false;
-      const closeScreenAudioProducer = (audioProducer: Producer) => {
-        socketRef.current?.emit(
-          "closeProducer",
-          { producerId: audioProducer.id },
-          () => {}
-        );
-        try {
-          audioProducer.close();
-        } catch {}
-        if (audioProducer.track) {
-          audioProducer.track.onended = null;
-        }
-        if (screenAudioProducerRef.current?.id === audioProducer.id) {
-          screenAudioProducerRef.current = null;
-        }
-      };
-      const finishScreenShare = () => {
-        if (screenVideoEnded) return;
-        screenVideoEnded = true;
-        socketRef.current?.emit(
-          "closeProducer",
-          { producerId: producer.id },
-          () => {}
-        );
-        try {
-          producer.close();
-        } catch {}
-        if (screenProducerRef.current?.id === producer.id) {
-          screenProducerRef.current = null;
-        }
-        const currentAudioProducer = screenAudioProducerRef.current;
-        if (currentAudioProducer) {
-          closeScreenAudioProducer(currentAudioProducer);
-        }
-        clearAllScreenShareMutedWarningTimers();
-        stopScreenShareStream(screenShareStreamRef.current);
-        screenShareStreamRef.current = null;
-        clearScreenShareMutedWarningError();
-        setIsScreenSharing(false);
-        setActiveScreenShareId(null);
-      };
-      track.onended = finishScreenShare;
 
       try {
         await applyScreenShareProducerNetworkProfile(
@@ -6490,7 +6418,7 @@ export function useMeetMedia({
       }
 
       if (screenSharePublishingDisabledRef.current) {
-        finishScreenShare();
+        ownScreenShare.end(stream);
         return;
       }
 
@@ -6524,47 +6452,22 @@ export function useMeetMedia({
             );
           }
 
-          if (
-            screenSharePublishingDisabledRef.current ||
-            screenVideoEnded ||
-            track.readyState !== "live" ||
-            screenShareStreamRef.current !== stream
-          ) {
-            if (!screenVideoEnded) {
-              finishScreenShare();
-            }
-            closeScreenAudioProducer(audioProducer);
-            return;
-          }
-
-          screenAudioProducerRef.current = audioProducer;
-          const audioProducerId = audioProducer.id;
-          audioProducer.on("transportclose", () => {
-            if (screenAudioProducerRef.current?.id === audioProducerId) {
-              screenAudioProducerRef.current = null;
-            }
-          });
-
-          audioTrack.onended = () => {
-            closeScreenAudioProducer(audioProducer);
-          };
+          if (screenSharePublishingDisabledRef.current) ownScreenShare.end(stream);
+          ownScreenShare.addSound(audioProducer, stream);
         } catch (audioErr) {
           console.warn("[Meets] Failed to share screen audio:", audioErr);
         }
       }
     } catch (err) {
       if (acquiredScreenShareStream && !screenShareStarted) {
-        if (screenShareStreamRef.current === acquiredScreenShareStream) {
-          screenShareStreamRef.current = null;
-        }
         stopScreenShareStream(acquiredScreenShareStream);
         resetScreenShareControlState();
       }
       if ((err as Error).name === "NotAllowedError") {
         console.info("[Meets] Screen share cancelled by user");
       } else {
-        if (isScreenShareTaken(err)) {
-          setMeetError(SOMEONE_ELSE_PRESENTING);
+        if (err instanceof ScreenShareTakenError) {
+          setMeetError(presentingNow(err.presenter));
           return;
         }
         logCallError("[Meets] Error starting screen share", err);
@@ -6581,23 +6484,16 @@ export function useMeetMedia({
     isObserverMode,
     isScreenSharing,
     activeScreenShareId,
-    setIsScreenSharing,
-    setActiveScreenShareId,
     producerTransportRef,
-    screenProducerRef,
-    screenAudioProducerRef,
-    screenShareStreamRef,
     screenShareCaptureControllerRef,
     socketRef,
+    ownScreenShare,
     setMeetError,
     ensureProducerTransportRef,
     getScreenSharePublishNetworkProfile,
     resetScreenShareControlState,
     attachLocalScreenShareTrackHandlers,
-    clearAllScreenShareMutedWarningTimers,
-    clearScreenShareMutedWarningError,
     stopScreenShareStream,
-    stopLocalTrack,
   ]);
 
   useEffect(() => {

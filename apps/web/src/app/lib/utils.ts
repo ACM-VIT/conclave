@@ -476,15 +476,6 @@ export function trackFieldHistory(input: HTMLInputElement) {
   };
 }
 const ROOM_NOT_FOUND_MESSAGE = "No room found.";
-const SCREEN_SHARE_TAKEN_MESSAGE = "Screen is already being shared";
-export const SOMEONE_ELSE_PRESENTING: MeetError = {
-  code: "UNKNOWN",
-  message: "Someone else is presenting now",
-  recoverable: true,
-  isNotice: true,
-};
-export const isScreenShareTaken = (error: unknown): boolean =>
-  error instanceof Error && error.message === SCREEN_SHARE_TAKEN_MESSAGE;
 
 type MediaDevice = "camera" | "microphone";
 type MediaCauses = NonNullable<MeetError["causes"]>;
@@ -667,9 +658,6 @@ function describeMeetError(
 ): MeetError {
   if (error instanceof Error && error.message === ROOM_NOT_FOUND_MESSAGE) {
     return { code: "ROOM_NOT_FOUND", message: ROOM_NOT_FOUND_MESSAGE, recoverable: true };
-  }
-  if (isScreenShareTaken(error)) {
-    return SOMEONE_ELSE_PRESENTING;
   }
   if (device) {
     const devices: MediaDevice[] = device === "both" ? ["microphone", "camera"] : [device];

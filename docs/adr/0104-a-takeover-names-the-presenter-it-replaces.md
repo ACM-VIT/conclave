@@ -17,7 +17,8 @@ Between the question and the new share the browser shows its own picker, which c
 2. The first share stops only once the new producer exists, in the same synchronous step that claims the slot. A cancelled picker, a failed capture or a new presenter who has left changes nothing for the first one.
 3. The replaced presenter gets the existing `admin:mediaEnforced` with `replacedBy`, the user ID and name of the new presenter. A host who stops a share sends none, so a client says "<name> is presenting now" in the first case and names the host in the second. Everyone else gets the usual `producerClosed` and then `newProducer`.
 4. A refused share names who holds the slot in `presenter`, for somebody who was replaced while they were not connected.
-5. Anyone who may publish a screen may take over, as in Google Meet. Observers and attendees are refused before this check.
+5. Once somebody else has the slot, the first share is over for good: the web client stops the capture and says who presents now. Its recovery from a stalled picture, a new transport or a reconnect never asks again. One owner holds the end of a share, and it clears the active share only when that is its own.
+6. Anyone who may publish a screen may take over, as in Google Meet. Observers and attendees are refused before this check.
 
 ## Consequences
 
@@ -25,6 +26,7 @@ Between the question and the new share the browser shows its own picker, which c
 - A web client clears a closed share 1.5 s late, to bridge a presenter's own reconnect. It must leave the active share alone when that is already someone else's, or the new share vanishes.
 - Phones can be replaced, but do not offer a takeover themselves yet. They need the same `takeOverFrom` and a question.
 - A future host setting that forbids sharing belongs before the slot check, so that a takeover cannot get around it.
+- A presenter who was away while somebody else presented and stopped again gets the slot back on return, because it is free and nobody told them otherwise.
 
 ## Alternatives considered
 
@@ -39,7 +41,8 @@ Between the question and the new share the browser shows its own picker, which c
 - `packages/meeting-core/src/public-name.ts`: `PresenterName`
 - `apps/conclave-skip/Sources/Conclave/Features/Meeting/Stage/MeetingNoticePolicy.swift`: `forEnforcedMedia`
 - `apps/web/src/app/hooks/usePresentInstead.ts`: `usePresentInstead`
+- `apps/web/src/app/hooks/useOwnScreenShare.ts`: `endTaken`
 - `apps/web/src/app/lib/webcam-codec.ts`: `produceScreenShareTrack`
 - `apps/web/src/app/hooks/useMeetSocket.ts`: `setActiveScreenShareId`
 - `packages/sfu/test/screen-share-takeover.test.ts`: one share is left after a takeover, and after two at once; who presents now is named
-- `apps/web/test/screen-share-takeover.test.tsx`: the question, a cancelled picker, and the share that stays
+- `apps/web/test/screen-share-takeover.test.tsx`: the question, a cancelled picker, the share that stays, and the one that ends for good

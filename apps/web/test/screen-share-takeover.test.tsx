@@ -5,9 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import PresentInsteadDialog from "../src/app/components/PresentInsteadDialog";
 import { usePresentInstead } from "../src/app/hooks/usePresentInstead";
 import { findScreenShareBlock } from "../src/app/lib/screen-share-block";
-import { createInCallRig, installMediaWorld, World, type InCallRig } from "./in-call-rig";
+import { createInCallRig, FakeStream, installMediaWorld, World, type InCallRig } from "./in-call-rig";
 
 const OLD_SHARE_CLEANED_UP_MS = 1700;
+const STALL_CHECK_MS = 2000;
+const AMARA = { userId: "amara", displayName: "Amara" };
 
 describe("taking over presenting in a call", () => {
   let world: World;
@@ -19,6 +21,7 @@ describe("taking over presenting in a call", () => {
     rig = await createInCallRig(world);
     await act(async () => rig.rig().socket.joinRoom());
     await rig.settle();
+    world.otherPresenter = { userId: "priya", displayName: "Priya" };
     await act(async () => {
       rig.rig().refs.producerMapRef.current.set("priya-screen", { userId: "priya", kind: "video", type: "screen" });
       rig.rig().state.setActiveScreenShareId("priya-screen");
@@ -35,6 +38,8 @@ describe("taking over presenting in a call", () => {
     await act(async () => rig.rig().media.toggleScreenShare("priya"));
     await rig.settle();
   };
+  const captures = () =>
+    world.tracks.filter(({ source }) => source === "screen").map(({ readyState }) => readyState);
   const sharesAsked = () =>
     world.socketEvents
       .filter(({ event }) => event === "produce")
@@ -69,15 +74,146 @@ describe("taking over presenting in a call", () => {
   });
 
   it("says so and stops the capture when somebody else was quicker", async () => {
-    world.refusals.set("produce", 10);
-    world.refusalMessages.set("produce", "Screen is already being shared");
+    world.otherPresenter = AMARA;
 
     await takeOver();
 
-    expect(rig.rig().state.meetError?.message).toBe("Someone else is presenting now");
+    expect(rig.rig().state.meetError?.message).toBe("Amara is presenting now");
     expect(sharesAsked()).toHaveLength(1);
-    expect(world.tracks.filter(({ source }) => source === "screen").map(({ readyState }) => readyState)).toEqual(["ended"]);
+    expect(captures()).toEqual(["ended"]);
     expect(rig.rig().state.isScreenSharing).toBe(false);
+  });
+
+  const amaraTakesOver = () => {
+    world.otherPresenter = AMARA;
+    world.sfu.forEach((producer) => {
+      if (producer.type === "screen") producer.closed = true;
+    });
+  };
+  const announceAmara = () => rig.rig().state.setActiveScreenShareId("amara-screen");
+  const expectShareEndedForGood = async () => {
+    const asked = sharesAsked().length;
+    expect(captures()).not.toContain("live");
+    expect(rig.rig().state.isScreenSharing).toBe(false);
+    expect(rig.rig().state.meetError).toMatchObject({ message: "Amara is presenting now", isNotice: true });
+    expect(rig.rig().state.activeScreenShareId).toBe("amara-screen");
+
+    world.otherPresenter = null;
+    await rig.tick(STALL_CHECK_MS);
+    await act(async () => void (await rig.rig().socket.republishScreenShare("a later recovery")));
+    expect(sharesAsked()).toHaveLength(asked);
+  };
+
+  it.each<[string, () => unknown]>([
+    [
+      "was reconnecting",
+      () => {
+        rig.socket.connected = false;
+        return rig.rig().refs.handleReconnectRef.current({ immediate: true });
+      },
+    ],
+    [
+      "was getting a new transport",
+      () => {
+        rig.rig().refs.producerTransportRef.current?.close();
+        rig.rig().refs.screenProducerRef.current?.close();
+        return rig.rig().socket.ensureProducerTransport();
+      },
+    ],
+    [
+      "had a stalled picture",
+      () => rig.rig().socket.republishScreenShare("a stalled picture", { replaceCurrent: true }),
+    ],
+    [
+      "had lost the share and nothing tried again yet",
+      () => {
+        rig.rig().refs.screenProducerRef.current?.close();
+        return rig.dispatch("newProducer", {
+          producerId: "amara-screen",
+          producerUserId: "amara",
+          kind: "video",
+          type: "screen",
+          roomId: "test-room",
+        });
+      },
+    ],
+  ])("ends the share for good when somebody took over while the presenter %s", async (_, recover) => {
+    await takeOver();
+    amaraTakesOver();
+    await act(async () => {
+      announceAmara();
+      await recover();
+    });
+    await rig.settle(40);
+
+    await expectShareEndedForGood();
+  });
+
+  it("leaves the new presenter's screen alone when the sound of the first share is still being set up", async () => {
+    vi.mocked(navigator.mediaDevices.getDisplayMedia).mockResolvedValueOnce(
+      new FakeStream([world.track("video", "screen"), world.track("audio", "screen")]) as unknown as MediaStream,
+    );
+    let pictures = 0;
+    world.onProduce = () => {
+      pictures += 1;
+      if (pictures === 1) world.holds.add("produce");
+    };
+    let sharing = Promise.resolve();
+    await act(async () => void (sharing = rig.rig().media.toggleScreenShare("priya")));
+    await rig.settle();
+    const first = rig.rig().refs.screenProducerRef.current!.id;
+    expect(world.pending.map(({ hold }) => hold)).toEqual(["produce"]);
+
+    amaraTakesOver();
+    await act(async () => {
+      rig.dispatch("admin:mediaEnforced", {
+        roomId: "test-room",
+        userId: "viewer#session",
+        reason: "Amara is presenting now",
+        replacedBy: AMARA,
+        producers: [{ producerId: first, kind: "video", type: "screen" }],
+      });
+      announceAmara();
+    });
+    await act(async () => {
+      world.releaseAll();
+      await sharing;
+    });
+
+    await expectShareEndedForGood();
+    expect(world.producers.filter(({ appData, closed }) => appData.type === "screen" && !closed)).toEqual([]);
+  });
+
+  it("says that the share is gone when a reconnect cannot bring it back, and keeps the new presenter's screen", async () => {
+    await takeOver();
+    world.refusals.set("produce", 10);
+    await act(async () => {
+      announceAmara();
+      rig.socket.connected = false;
+      await rig.rig().refs.handleReconnectRef.current({ immediate: true });
+    });
+    await rig.settle(40);
+
+    expect(captures()).toEqual(["ended"]);
+    expect(rig.rig().state.isScreenSharing).toBe(false);
+    expect(rig.rig().state.activeScreenShareId).toBe("amara-screen");
+    expect(rig.rig().state.meetError?.message).toContain("screen sharing could not be restored");
+  });
+
+  it("gives the host's reason when a host stopped the share", async () => {
+    await takeOver();
+    await act(async () =>
+      rig.dispatch("admin:mediaEnforced", {
+        roomId: "test-room",
+        userId: "viewer#session",
+        reason: "Screen sharing disabled by host",
+        producers: [{ producerId: rig.rig().refs.screenProducerRef.current!.id, kind: "video", type: "screen" }],
+      }),
+    );
+
+    expect(captures()).toEqual(["ended"]);
+    expect(rig.rig().state.meetError?.message).toBe("Screen sharing disabled by host");
+    expect(rig.rig().state.meetError?.isNotice).toBeFalsy();
   });
 });
 

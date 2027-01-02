@@ -56,6 +56,7 @@ import {
   type LoadedDevice,
 } from "../lib/join-media";
 import type { JoinTransports } from "@conclave/meeting-core/join-transports";
+import type { PresenterName } from "@conclave/meeting-core/public-name";
 import { joinAnswerReportsSenderPacketCounts } from "@conclave/meeting-core/sender-packet-counts";
 import {
   joinRejectedSchema,
@@ -162,6 +163,7 @@ import {
   reconnectErrorMessage,
   reconnectFailureKind,
 } from "../lib/reconnect-failure";
+import { presentingNow, ScreenShareTakenError } from "../lib/screen-share-taken";
 import { ServerError } from "../lib/server-error";
 import { telemetry } from "../lib/telemetry";
 import {
@@ -329,6 +331,7 @@ import type {
   RequestMediaPermissionsOptions,
   ScreenShareRepublishOptions,
 } from "./useMeetMedia";
+import { useOwnScreenShare } from "./useOwnScreenShare";
 import {
   captureGeneration,
   isCardWaitingForCaptures,
@@ -1052,7 +1055,7 @@ interface UseMeetSocketOptions {
   setDisplayNames: React.Dispatch<React.SetStateAction<Map<string, string>>>;
   setPendingUsers: React.Dispatch<React.SetStateAction<Map<string, string>>>;
   setConnectionState: (state: ConnectionState) => void;
-  setMeetError: (error: MeetError | null) => void;
+  setMeetError: Dispatch<SetStateAction<MeetError | null>>;
   setSetupNotice?: (notice: SetupNotice | null) => void;
   setWaitingRoom: (status: WaitingRoomStatus | null) => void;
   setIsPublishingJoinMedia: (isPublishing: boolean) => void;
@@ -1929,15 +1932,16 @@ export function useMeetSocket({
     [],
   );
 
-  const stopScreenShareCapture = useCallback(() => {
-    const screenStream = screenShareStreamRef.current;
-    if (!screenStream) return;
-    for (const track of screenStream.getTracks()) {
-      track.onended = null;
-      stopLocalTrack(track);
-    }
-    screenShareStreamRef.current = null;
-  }, [screenShareStreamRef, stopLocalTrack]);
+  const ownScreenShare = useOwnScreenShare({
+    socketRef,
+    screenProducerRef,
+    screenAudioProducerRef,
+    screenShareStreamRef,
+    stopLocalTrack,
+    setIsScreenSharing,
+    setActiveScreenShareId,
+    setMeetError,
+  });
 
   const emitCloseProducer = useCallback(
     (producerId: string) => {
@@ -2049,13 +2053,20 @@ export function useMeetSocket({
         deviceRef.current,
         getCapturedDisplaySurface(videoTrack),
       );
-      const producer = await produceScreenShareTrack({
-        transport,
-        track: videoTrack,
-        networkProfile: screenNetworkProfile,
-        preferredCodec: preferredScreenShareCodec,
-        publishSettings: screenPublishSettings,
-      });
+      let producer: Producer;
+      try {
+        producer = await produceScreenShareTrack({
+          transport,
+          track: videoTrack,
+          networkProfile: screenNetworkProfile,
+          preferredCodec: preferredScreenShareCodec,
+          publishSettings: screenPublishSettings,
+        });
+      } catch (error) {
+        if (!(error instanceof ScreenShareTakenError)) throw error;
+        ownScreenShare.endTaken(error.presenter, screenStream);
+        return false;
+      }
 
       if (
         videoTrack.readyState !== "live" ||
@@ -2068,49 +2079,8 @@ export function useMeetSocket({
         return false;
       }
 
-      screenProducerRef.current = producer;
-      setIsScreenSharing(true);
-      setActiveScreenShareId(producer.id);
+      ownScreenShare.begin(producer, screenStream);
       console.info(`[Meets] Republished screen share after ${reason}`);
-
-      producer.on("transportclose", () => {
-        if (screenProducerRef.current?.id === producer.id) {
-          screenProducerRef.current = null;
-        }
-      });
-
-      let screenVideoEnded = false;
-      const closeScreenAudioProducer = (audioProducer: Producer) => {
-        emitCloseProducer(audioProducer.id);
-        try {
-          audioProducer.close();
-        } catch {}
-        if (audioProducer.track) {
-          audioProducer.track.onended = null;
-        }
-        if (screenAudioProducerRef.current?.id === audioProducer.id) {
-          screenAudioProducerRef.current = null;
-        }
-      };
-      const finishScreenShare = () => {
-        if (screenVideoEnded) return;
-        screenVideoEnded = true;
-        emitCloseProducer(producer.id);
-        try {
-          producer.close();
-        } catch {}
-        if (screenProducerRef.current?.id === producer.id) {
-          screenProducerRef.current = null;
-        }
-        const audioProducer = screenAudioProducerRef.current;
-        if (audioProducer) {
-          closeScreenAudioProducer(audioProducer);
-        }
-        stopScreenShareCapture();
-        setIsScreenSharing(false);
-        setActiveScreenShareId(null);
-      };
-      videoTrack.onended = finishScreenShare;
 
       try {
         await applyScreenShareProducerNetworkProfile(
@@ -2154,26 +2124,7 @@ export function useMeetSocket({
               profileErr,
             );
           }
-          if (
-            screenVideoEnded ||
-            videoTrack.readyState !== "live" ||
-            screenShareStreamRef.current !== screenStream
-          ) {
-            if (!screenVideoEnded) {
-              finishScreenShare();
-            }
-            closeScreenAudioProducer(audioProducer);
-            return true;
-          }
-          screenAudioProducerRef.current = audioProducer;
-          audioProducer.on("transportclose", () => {
-            if (screenAudioProducerRef.current?.id === audioProducer.id) {
-              screenAudioProducerRef.current = null;
-            }
-          });
-          audioTrack.onended = () => {
-            closeScreenAudioProducer(audioProducer);
-          };
+          ownScreenShare.addSound(audioProducer, screenStream);
         } catch (audioErr) {
           console.warn("[Meets] Failed to restore screen share audio:", audioErr);
         }
@@ -2193,9 +2144,7 @@ export function useMeetSocket({
       screenAudioProducerRef,
       screenProducerRef,
       screenShareStreamRef,
-      setActiveScreenShareId,
-      setIsScreenSharing,
-      stopScreenShareCapture,
+      ownScreenShare,
     ],
   );
 
@@ -2435,8 +2384,7 @@ export function useMeetSocket({
       if (shouldPreserveScreenShare) {
         setIsScreenSharing(true);
       } else {
-        stopScreenShareCapture();
-        setIsScreenSharing(false);
+        ownScreenShare.end();
       }
       if (!preserveMeetingState) {
         suppressedVideo.releaseAll();
@@ -2517,7 +2465,7 @@ export function useMeetSocket({
       producerPausedStateRef,
       consumerRecoveryInFlightRef,
       skipMutedMicWarmupRef,
-      stopScreenShareCapture,
+      ownScreenShare,
       suppressedVideo,
     ],
   );
@@ -2623,14 +2571,14 @@ export function useMeetSocket({
     stopLocalStream(kept);
     setLocalStream(null);
     deviceIntents.dispatch({ type: "release" });
-    stopScreenShareCapture();
+    ownScreenShare.end();
     returnCaptures(kept);
   }, [
     capturesInUse,
     deviceIntents,
     setLocalStream,
     stopLocalStream,
-    stopScreenShareCapture,
+    ownScreenShare,
   ]);
 
   const refuseEntry = useCallback(
@@ -4258,10 +4206,15 @@ export function useMeetSocket({
                 appData,
                 ...(reservedId ? { producerId: reservedId } : {}),
               },
-              (res: { producerId: string } | { error: string }) => {
+              (res: { producerId: string } | { error: string; presenter?: PresenterName }) => {
                 if (!settleProduce()) return;
-                if ("error" in res) reject(new ServerError(res.error));
-                else resolve(res.producerId);
+                if ("error" in res) {
+                  reject(
+                    res.presenter
+                      ? new ScreenShareTakenError(res.error, res.presenter)
+                      : new ServerError(res.error),
+                  );
+                } else resolve(res.producerId);
               },
             );
           });
@@ -8236,6 +8189,7 @@ export function useMeetSocket({
 
                 await Promise.all([producePromise, ...consumePromises]);
                 assertJoinCurrent();
+                const screenCapture = screenShareStreamRef.current;
                 try {
                   await republishScreenShare("reconnect");
                 } catch (screenErr) {
@@ -8243,15 +8197,15 @@ export function useMeetSocket({
                     "[Meets] Failed to restore screen share after reconnect:",
                     screenErr,
                   );
-                  stopScreenShareCapture();
-                  setIsScreenSharing(false);
-                  setActiveScreenShareId(null);
-                  setMeetError({
-                    code: "TRANSPORT_ERROR",
-                    message:
-                      "Reconnected, but screen sharing could not be restored. Please share again.",
-                    recoverable: true,
-                  });
+                  if (ownScreenShare.end(screenCapture)) {
+                    setMeetError({
+                      code: "TRANSPORT_ERROR",
+                      message:
+                        "Reconnected, but screen sharing could not be restored. Please share again.",
+                      recoverable: true,
+                      isNotice: true,
+                    });
+                  }
                 }
                 await flushPendingProducers();
                 assertJoinCurrent();
@@ -8308,15 +8262,13 @@ export function useMeetSocket({
       consumeProducer,
       flushPendingProducers,
       republishScreenShare,
-      stopScreenShareCapture,
+      ownScreenShare,
       playNotificationSound,
       startProducerSync,
       syncProducers,
       handleReconnectRef,
       setIsPublishingJoinMedia,
-      setActiveScreenShareId,
       setIsRoomLocked,
-      setIsScreenSharing,
       setMeetError,
       setIsTtsDisabled,
       setIsChatLocked,
@@ -8835,6 +8787,11 @@ export function useMeetSocket({
                 return;
               }
               announcedRemoteProducersRef.current.set(data.producerId, data);
+              if (data.type === "screen" && data.kind === "video") {
+                republishScreenShare("somebody else began to present").catch((error) =>
+                  console.warn("[Meets] Could not ask for the presenting slot again:", error),
+                );
+              }
               await consumeProducer(data);
             });
 
@@ -8969,25 +8926,7 @@ export function useMeetSocket({
                   }
 
                   if (localScreenProducer?.id === producerId) {
-                    try {
-                      localScreenProducer.close();
-                    } catch {}
-                    if (localScreenAudioProducer) {
-                      emitCloseProducer(localScreenAudioProducer.id);
-                      try {
-                        localScreenAudioProducer.close();
-                      } catch {}
-                      if (localScreenAudioProducer.track) {
-                        localScreenAudioProducer.track.onended = null;
-                      }
-                      screenAudioProducerRef.current = null;
-                    }
-                    if (screenProducerRef.current?.id === producerId) {
-                      screenProducerRef.current = null;
-                    }
-                    stopScreenShareCapture();
-                    setIsScreenSharing(false);
-                    setActiveScreenShareId(null);
+                    ownScreenShare.end();
                     return;
                   }
 
@@ -9321,6 +9260,7 @@ export function useMeetSocket({
                 roomId?: string;
                 userId?: string;
                 reason?: string;
+                replacedBy?: PresenterName;
                 kind?: "audio" | "video";
                 type?: ProducerType;
                 producerId?: string;
@@ -9383,43 +9323,22 @@ export function useMeetSocket({
                     });
                     setIsCameraOff(true);
                   } else if (entry.type === "screen" && entry.kind === "video") {
-                    const producer = screenProducerRef.current;
-                    if (producer?.id === entry.producerId) {
-                      try {
-                        producer.close();
-                      } catch {}
-                      if (screenProducerRef.current?.id === entry.producerId) {
-                        screenProducerRef.current = null;
-                      }
-                    }
-                    const audioProducer = screenAudioProducerRef.current;
-                    if (audioProducer) {
-                      emitCloseProducer(audioProducer.id);
-                      try {
-                        audioProducer.close();
-                      } catch {}
-                      if (audioProducer.track) {
-                        audioProducer.track.onended = null;
-                      }
-                      if (screenAudioProducerRef.current?.id === audioProducer.id) {
-                        screenAudioProducerRef.current = null;
-                      }
-                    }
-                    stopScreenShareCapture();
-                    setIsScreenSharing(false);
-                    setActiveScreenShareId(null);
+                    ownScreenShare.end();
                   }
                 }
 
                 if (enforced.length > 0) {
-                  setMeetError({
-                    code: "TRANSPORT_ERROR",
-                    message:
-                      payload.reason?.trim() ||
-                      "Your media was changed by host moderation.",
-                    recoverable: true,
-                    isNotice: enforced.every(({ type }) => type === "screen"),
-                  });
+                  setMeetError(
+                    payload.replacedBy
+                      ? presentingNow(payload.replacedBy)
+                      : {
+                          code: "TRANSPORT_ERROR",
+                          message:
+                            payload.reason?.trim() ||
+                            "Your media was changed by host moderation.",
+                          recoverable: true,
+                        },
+                  );
                 }
               },
             );
@@ -10229,7 +10148,7 @@ export function useMeetSocket({
       currentRoomIdRef,
       deviceRef,
       dispatchParticipants,
-      emitCloseProducer,
+      republishScreenShare,
       handleLocalTrackEnded,
       handleProducerClosed,
       handleRedirectRef,
@@ -10270,12 +10189,10 @@ export function useMeetSocket({
       restoreWebinarFeedParticipant,
       screenAudioProducerRef,
       screenProducerRef,
-      setActiveScreenShareId,
       setConnectionState,
       setDisplayNames,
       setIsCameraOff,
       setIsMuted,
-      setIsScreenSharing,
       setIsHandRaised,
       setIsRoomLocked,
       setMeetingConfig,
@@ -10302,7 +10219,7 @@ export function useMeetSocket({
       setWaitingRoom,
       setNetworkManagedVideoQuality,
       socketRef,
-      stopScreenShareCapture,
+      ownScreenShare,
       stopLocalTrack,
       syncProducers,
       setProducerPausedState,
@@ -10726,7 +10643,7 @@ export function useMeetSocket({
           });
           reconnectAttemptsRef.current = 0;
           updateReconnectPhase(null);
-          setMeetError(null);
+          setMeetError((current) => (current?.isNotice ? current : null));
           rejoined = true;
           return;
         } catch (err) {

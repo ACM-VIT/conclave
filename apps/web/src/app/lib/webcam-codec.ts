@@ -4,7 +4,7 @@ import type {
   RtpCodecCapability,
 } from "mediasoup-client/types";
 import { produceConfirmed } from "./join-media";
-import { isScreenShareTaken } from "./utils";
+import { ScreenShareTakenError } from "./screen-share-taken";
 import type { Producer, ProducerType, Transport, VideoQuality } from "./types";
 import type { WebcamCodecPolicy } from "./types";
 import {
@@ -1417,7 +1417,7 @@ export async function produceScreenShareTrack({
     try {
       return await transport.produce(options);
     } catch (error) {
-      if (isScreenShareTaken(error)) throw error;
+      if (error instanceof ScreenShareTakenError) throw error;
       failure = error;
       console.warn("[Meets] Screen share was not published with this codec and layers:", error);
     }
