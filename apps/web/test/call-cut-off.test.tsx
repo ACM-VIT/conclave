@@ -398,3 +398,22 @@ describe("a path that stays dead", () => {
     await secondsUntil(call, () => second.restartIceCalls > 0, 60_000);
   });
 });
+
+describe("a rejoin that is refused for good", () => {
+  it("ends sound, picture and microphone with it", async () => {
+    const call = await inCall();
+    const open = call.transports.filter(({ closed }) => !closed);
+    call.cut({ media: false });
+    await call.dropSocket();
+    call.restoreNetwork();
+    call.dialRefusal = "Invalid token";
+    call.route = { status: 403, error: "Removed by host" };
+    await secondsUntil(call, () => call.api.reconnectPhase === "failed", 20_000);
+
+    expect(call.meetErrors.at(-1)).toMatchObject({ recoverable: false });
+    expect(open.map(({ closed }) => closed)).toEqual(open.map(() => true));
+    const asked = dials(call);
+    await call.advance(30_000);
+    expect(dials(call)).toBe(asked);
+  });
+});

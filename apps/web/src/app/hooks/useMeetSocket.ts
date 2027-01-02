@@ -2592,6 +2592,7 @@ export function useMeetSocket({
 
   const stopReconnecting = useCallback(
     (error: MeetError) => {
+      cleanupRoomResources({ resetRoomId: false, preserveMeetingState: true });
       updateReconnectPhase("failed");
       if (isCardWaitingForCaptures() || !error.recoverable) {
         refuseEntry(error);
@@ -2600,7 +2601,7 @@ export function useMeetSocket({
       setMeetError(error);
       setConnectionState("error");
     },
-    [refuseEntry, setConnectionState, setMeetError, updateReconnectPhase],
+    [cleanupRoomResources, refuseEntry, setConnectionState, setMeetError, updateReconnectPhase],
   );
 
   const finishLocalRoomEnded = useCallback(() => {
@@ -10582,7 +10583,6 @@ export function useMeetSocket({
 
       const reconnectFailure = describeReconnectFailure(attemptState.lastError);
       manualReconnectRetryRequestedRef.current = false;
-      cleanupRoomResources({ resetRoomId: false, preserveMeetingState: true });
       telemetry.capture("meet_reconnect_give_up", {
         attempts: reconnectAttemptsRef.current,
         failure_reason: reconnectFailureKind(attemptState.lastError),
