@@ -23,6 +23,7 @@ import MeetingPanelBoundary, { meetingPanelKey } from "./MeetingPanelBoundary";
 import AttendeeEntry from "./AttendeeEntry";
 import JoinScreen, { type MeetingMedia } from "./JoinScreen";
 import type { RoomAiController } from "../hooks/useRoomAi";
+import { useAndroidUpsell } from "../hooks/useAndroidUpsell";
 import { useElementSize } from "../hooks/useElementSize";
 import type { ConfirmAiUse } from "../hooks/useAiConsent";
 import ControlsBar, { type ControlsBarProps } from "./ControlsBar";
@@ -941,7 +942,7 @@ export default function MeetsMainContent({
   const [gameDockWidth, setGameDockWidth] = useState(
     GAME_DOCK_DEFAULT_WIDTH,
   );
-  const [showAndroidUpsell, setShowAndroidUpsell] = useState(false);
+  const androidUpsell = useAndroidUpsell();
   useEffect(() => {
     if (typeof window === "undefined") return;
     const mediaQuery = window.matchMedia("(min-width: 640px)");
@@ -962,22 +963,6 @@ export default function MeetsMainContent({
     onResize();
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
-  }, []);
-  useEffect(() => {
-    if (typeof navigator === "undefined" || typeof window === "undefined") return;
-    const isAndroid = /android/i.test(navigator.userAgent);
-    const dismissed = window.localStorage.getItem(
-      "conclave_android_upsell_dismissed",
-    );
-    if (isAndroid && !dismissed) {
-      setShowAndroidUpsell(true);
-    }
-  }, []);
-  const dismissAndroidUpsell = useCallback(() => {
-    setShowAndroidUpsell(false);
-    if (typeof window !== "undefined") {
-      window.localStorage.setItem("conclave_android_upsell_dismissed", "1");
-    }
   }, []);
   const [devPresentationStream, setDevPresentationStream] =
     useState<MediaStream | null>(null);
@@ -2697,8 +2682,8 @@ export default function MeetsMainContent({
 
       {!isWebinarAttendee && (
         <AndroidUpsellSheet
-          isOpen={showAndroidUpsell}
-          onClose={dismissAndroidUpsell}
+          isOpen={androidUpsell.isShown}
+          onClose={androidUpsell.dismiss}
           meetingPath={storeAppPath(buildMeetingPath({ roomCode: roomId, clientId: clientId ?? "" }), clientId)}
         />
       )}

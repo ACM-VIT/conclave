@@ -58,6 +58,7 @@ import {
   type JoinCardPhase,
 } from "../lib/join-card";
 import { ENDED_MESSAGE, type SetupNotice } from "../lib/setup-notice";
+import { storeGuest } from "../lib/stored-guest";
 import {
   CARD_FIELD,
   CARD_GHOST,
@@ -110,7 +111,6 @@ import {
 
 const normalizeGuestName = (value: string): string =>
   value.trim().replace(/\s+/g, " ");
-const GUEST_USER_STORAGE_KEY = "conclave:guest-user";
 
 const VideoEffectsPanel = dynamic(() => import("./VideoEffectsPanel"), {
   ssr: false,
@@ -1074,12 +1074,8 @@ function JoinScreen({
   const handleSignOut = async () => {
     if (isSigningOut) return;
     setIsSigningOut(true);
-    const clearGuest = () => {
-      if (typeof window !== "undefined")
-        window.localStorage.removeItem(GUEST_USER_STORAGE_KEY);
-    };
     if (!session?.user) {
-      clearGuest();
+      storeGuest(null);
       onUserChange(null);
       onIsAdminChange(false);
       setGuestName("");
@@ -1088,7 +1084,7 @@ function JoinScreen({
     }
     await signOut()
       .then(() => {
-        clearGuest();
+        storeGuest(null);
         onUserChange(null);
         onIsAdminChange(false);
         setGuestName("");
