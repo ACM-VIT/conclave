@@ -2,7 +2,7 @@
 import { act, createRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import WebinarViewerBar from "../src/app/components/WebinarViewer";
+import WebinarViewerBar, { WebinarView } from "../src/app/components/WebinarViewer";
 
 let container: HTMLDivElement;
 let root: Root;
@@ -103,4 +103,22 @@ describe("the bar a webinar viewer sees", () => {
     await show();
     expect(container.querySelector(".sr-only")?.textContent).toBe("3 watching");
   });
+});
+
+it("keeps the open panel off the bar inside the element that goes full screen", () => {
+  const viewRef = createRef<HTMLDivElement>();
+  act(() =>
+    root.render(
+      <WebinarView viewRef={viewRef} panelWidth={360}>
+        <p>The bar</p>
+      </WebinarView>,
+    ),
+  );
+  const view = viewRef.current!;
+  const area = view.querySelector("p")!.parentElement!;
+
+  expect(view.style.marginRight).toBe("");
+  expect(view).not.toBe(area);
+  expect(area.style.marginRight).toBe("360px");
+  expect(area.classList).toContain("relative");
 });

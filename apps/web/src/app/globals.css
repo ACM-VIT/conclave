@@ -195,12 +195,12 @@ select:focus {
   opacity: 0.4;
 }
 
-.webinar-view:fullscreen > .webinar-stage {
+.webinar-view:fullscreen .webinar-stage {
   padding: 0;
 }
 
-.webinar-view:fullscreen > .webinar-stage > .acm-stage-frame,
-.webinar-view:fullscreen > .webinar-stage > div > .acm-video-tile {
+.webinar-view:fullscreen .webinar-stage > .acm-stage-frame,
+.webinar-view:fullscreen .webinar-stage > div > .acm-video-tile {
   border-radius: 0;
   border-color: transparent;
   box-shadow: none;

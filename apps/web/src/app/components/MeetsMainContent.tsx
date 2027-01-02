@@ -51,6 +51,7 @@ import ParticipantVideo from "./ParticipantVideo";
 import ParticipantAudio from "./ParticipantAudio";
 import WebinarViewerBar, {
   WebinarStageInviteDialog,
+  WebinarView,
   WebinarWaitingCard,
 } from "./WebinarViewer";
 import { QaPanel } from "./qa/QaPanel";
@@ -2431,11 +2432,7 @@ export default function MeetsMainContent({
           />
         )
       ) : isWebinarAttendee ? (
-        <div
-          ref={webinarViewRef}
-          className="webinar-view relative flex min-h-0 flex-1 flex-col overflow-hidden bg-[#18181b]"
-          style={{ marginRight: webinarPanelReserve }}
-        >
+        <WebinarView viewRef={webinarViewRef} panelWidth={webinarPanelReserve}>
           <div
             className="pointer-events-none h-0 w-0 overflow-hidden"
             aria-hidden={true}
@@ -2577,7 +2574,7 @@ export default function MeetsMainContent({
               </div>
             </div>
           )}
-        </div>
+        </WebinarView>
       ) : ActiveMeetingApp &&
         !isWatchHiddenLocally &&
         (!isDevPlaygroundActive || isDevPlaygroundEnabled) ? (

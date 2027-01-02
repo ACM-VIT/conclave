@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useState,
+  type ReactNode,
   type RefObject,
 } from "react";
 import {
@@ -37,6 +38,27 @@ const formatElapsed = (since: number, now: number): string => {
 
 const formatViewerCount = (count: number): string =>
   count === 1 ? "1 watching" : `${count} watching`;
+
+export function WebinarView({
+  viewRef,
+  panelWidth,
+  children,
+}: {
+  viewRef: RefObject<HTMLDivElement | null>;
+  panelWidth: number;
+  children: ReactNode;
+}) {
+  return (
+    <div ref={viewRef} className="webinar-view flex min-h-0 flex-1 bg-[#18181b]">
+      <div
+        className="relative flex min-w-0 flex-1 flex-col overflow-hidden"
+        style={{ marginRight: panelWidth }}
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
 
 function WebinarViewerBar({
   title,
@@ -133,12 +155,12 @@ function WebinarViewerBar({
   return (
     <div
       data-webinar-bar
-      className={`safe-area-pb z-20 w-full shrink-0 bg-[#18181b] transition-opacity duration-200 motion-reduce:transition-none ${
+      className={`safe-area-pb @container z-20 w-full shrink-0 bg-[#18181b] transition-opacity duration-200 motion-reduce:transition-none ${
         isFullscreen ? "absolute inset-x-0 bottom-0" : ""
       } ${isHidden ? "pointer-events-none opacity-0" : "opacity-100"}`}
       style={{ fontFamily: font.sans }}
     >
-      <div className="grid w-full grid-cols-2 items-center gap-x-4 gap-y-3 px-5 py-3 sm:grid-cols-[1fr_auto_1fr] sm:px-8">
+      <div className="grid w-full grid-cols-2 items-center gap-x-4 gap-y-3 px-5 py-3 @lg:grid-cols-[1fr_auto_1fr] @lg:px-8">
         <div className="flex min-w-0 items-center gap-2.5 text-[12px] font-medium leading-tight">
           <span className="truncate" style={{ color: color.text }}>
             {title || "Webinar"}
@@ -152,7 +174,7 @@ function WebinarViewerBar({
             </span>
           ) : null}
         </div>
-        <div className="order-last col-span-2 flex items-center justify-center gap-2.5 sm:order-none sm:col-span-1">
+        <div className="order-last col-span-2 -mx-2 flex flex-wrap items-center justify-center gap-2 @lg:order-none @lg:col-span-1 @lg:mx-0 @lg:gap-2.5">
           {onToggleHand ? (
             <HotkeyTooltip label={handLabel} showWithoutHotkey>
               <ControlButton
