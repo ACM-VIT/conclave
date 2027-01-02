@@ -5,6 +5,8 @@ export const ROOM_LEASE_UNCONFIRMED_ERROR =
 export const WAITING_REQUEST_GONE_ERROR = "User not found in waiting room";
 export const STAY_OVER_ERROR = "They left since you asked.";
 
+export const HAS_TO_ASK_TO_JOIN = "HAS_TO_ASK_TO_JOIN";
+
 const userKeys = z.union([z.string(), z.array(z.string())]);
 const target = z.looseObject({ userId: z.string() });
 const flag = <Name extends string>(name: Name) => z.looseObject({ [name]: z.boolean() } as Record<Name, z.ZodBoolean>);

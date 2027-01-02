@@ -31,7 +31,7 @@ import {
   decisionRecordFull,
   includesSuperAdminUserKey,
   isSuperAdminClient,
-  NO_ONE_ADMITTED_ERROR,
+  NO_ONE_ADMITTED,
   OWNER_DEMOTION_ERROR,
   OWNER_REMOVAL_ERROR,
   OWNER_TRANSFER_ERROR,
@@ -984,7 +984,7 @@ export const bindAdminListenersOncePerSocket = (
 
       respond(cb, {
         ...(allowed.length === 0
-          ? { success: false, error: NO_ONE_ADMITTED_ERROR }
+          ? NO_ONE_ADMITTED
           : { success: true }),
         allowed,
         refused,

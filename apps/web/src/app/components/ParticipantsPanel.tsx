@@ -339,8 +339,10 @@ function ParticipantsPanel({
     setLettingBackIn(userKey);
     try {
       await letBackIn(socket, userKey);
-    } catch {
-      setHostActionError("Couldn’t let them back in.");
+    } catch (error) {
+      const notice = hostDecisionLimitNotice(error, "admit");
+      if (notice) setHostActionNotice(notice);
+      else setHostActionError(error instanceof Error ? error.message : "Couldn’t let them back in.");
     } finally {
       setLettingBackIn(null);
     }

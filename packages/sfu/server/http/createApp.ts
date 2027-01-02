@@ -47,7 +47,7 @@ import {
   decisionRecordFull,
   includesSuperAdminUserKey,
   isSuperAdminClient,
-  NO_ONE_ADMITTED_ERROR,
+  NO_ONE_ADMITTED,
   SUPER_ADMIN_REMOVAL_ERROR,
 } from "../admin/moderation.js";
 import { recordAdminAudit } from "../admin/adminAudit.js";
@@ -1430,7 +1430,7 @@ export const createSfuApp = ({
 
     res.status(allowed.length === 0 ? 409 : 200).json({
       ...(allowed.length === 0
-        ? { success: false, error: NO_ONE_ADMITTED_ERROR }
+        ? NO_ONE_ADMITTED
         : { success: true }),
       roomId: lookup.room.id,
       allowed,

@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { Socket } from "socket.io-client";
+import { HAS_TO_ASK_TO_JOIN } from "@conclave/meeting-core/host-commands";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import ParticipantsPanel from "../src/app/components/ParticipantsPanel";
 import type { Participant } from "../src/app/lib/types";
@@ -92,7 +93,7 @@ it("keeps a removed person out, and lists them for every host until one lets the
       return;
     }
     sent(event, args[0]);
-    if (event === "admin:allowUsers") answer({ success: false, error: "Nobody was let in." });
+    if (event === "admin:allowUsers") answer({ success: false, error: "Nobody was let in.", code: HAS_TO_ASK_TO_JOIN });
     else {
       blocked.clear();
       answer({ success: true });
@@ -115,4 +116,24 @@ it("keeps a removed person out, and lists them for every host until one lets the
   ]);
   await hostsAreTold();
   expect(container.textContent).not.toContain("Removed");
+});
+
+it.each([
+  [{ error: "Too many admin requests; please retry shortly" }, "Too many admin requests; please retry shortly"],
+  [{ success: false, error: "Full.", code: "DECISION_RECORD_FULL" }, "this meeting has reached its limit of host decisions"],
+])("tells the host why somebody could not be let back in, who then stays out (%o)", async (refusal, shown) => {
+  const sent = vi.fn();
+  await openPanel(((event: string, ...args: unknown[]) => {
+    const answer = args.pop() as (response: unknown) => void;
+    if (event === "admin:getAccessLists") {
+      answer({ access: { blockedUserKeys: ["person_lena"], names: { person_lena: "Lena" } } });
+      return;
+    }
+    sent(event);
+    answer(refusal);
+  }) as never);
+
+  await act(async () => container.querySelector<HTMLElement>('[aria-label="Let Lena back in"]')!.click());
+  expect(sent.mock.calls).toEqual([["admin:allowUsers"]]);
+  expect(container.textContent).toContain(shown);
 });

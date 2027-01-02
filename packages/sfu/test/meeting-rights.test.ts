@@ -1,5 +1,6 @@
 import jwt from "jsonwebtoken";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { HAS_TO_ASK_TO_JOIN } from "@conclave/meeting-core/host-commands";
 import { config } from "../config/config.js";
 import {
   closeRecordedCalls,
@@ -170,6 +171,15 @@ describe("what a host decides about a person by their ID", () => {
     await host.ask("admin:revokeAllowedUsers", { userKeys: allowed });
     member.leave();
     expect((await (await ben(sfu)).join()).status).toBe("waiting");
+  });
+
+  it("tells a host that a guest who never came here has to ask to join", async () => {
+    const host = await ada(await startSfu());
+    await host.join();
+    expect(await host.tell("admin:allowUsers", { userKeys: ["guest-gp_nobody.one"] })).toMatchObject({
+      success: false,
+      code: HAS_TO_ASK_TO_JOIN,
+    });
   });
 
   it("lets nobody but a current host remove someone", async () => {
