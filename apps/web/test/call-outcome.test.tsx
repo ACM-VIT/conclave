@@ -172,6 +172,15 @@ describe("the people who were in the call", () => {
     ]);
   });
 
+  it.each<CallOutcomeKind>(["left", "connectionLost", "endedByYou", "endedByHost"])(
+    "says who was there, not who is there, once the call is over for you (%s)",
+    async (kind) => {
+      await render(outcome(kind));
+      const labelId = container.querySelector("ul")?.getAttribute("aria-labelledby");
+      expect(document.getElementById(labelId ?? "")?.textContent).toBe("Who was in the call");
+    },
+  );
+
   it("lists everyone, however many there were", async () => {
     const crowd = Array.from({ length: 38 }, (_, index) => `Guest ${index + 1}`);
     await render(outcome("left", { people: peopleIn("mira#1", ...crowd) }));

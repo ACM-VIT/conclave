@@ -12,9 +12,26 @@ struct NoticeCardAction: Identifiable {
     let style: NoticeCardActionStyle
     let isEnabled: Bool
     let disabledHint: String
+    var invite: MeetingInviteLink? = nil
     let action: () -> Void
 
     var id: String { identifier }
+}
+
+struct MeetingInviteLink {
+    let url: URL
+    let roomLabel: String
+}
+
+struct MeetingInviteShareLink<ShareLabel: View>: View {
+    let invite: MeetingInviteLink
+    @ViewBuilder let label: () -> ShareLabel
+
+    var body: some View {
+        ShareLink(item: invite.url, subject: Text(ConclaveStrings.text("Join My Conclave Meeting")),
+                  message: Text(ConclaveStrings.text("Join me in this Conclave meeting.")),
+                  preview: SharePreview(Text(invite.roomLabel)), label: label)
+    }
 }
 
 enum NoticeCardMetrics {
@@ -175,25 +192,33 @@ private struct NoticeCardActionButton: View {
     let action: NoticeCardAction
 
     var body: some View {
-        Button(action: action.action) {
-            Text(action.title)
-                .font(.subheadline.weight(action.style == .quiet ? .regular : .semibold))
-                .lineLimit(1)
-                .padding(.horizontal, action.style == .quiet ? 4 : 12)
-                .frame(minHeight: NoticeCardMetrics.actionHeight)
-                .foregroundStyle(foreground)
-                .background {
-                    if action.style != .quiet {
-                        Capsule().fill(fill)
-                    }
-                }
-                .contentShape(Capsule())
+        Group {
+            if let invite = action.invite {
+                MeetingInviteShareLink(invite: invite) { face }
+            } else {
+                Button(action: action.action) { face }
+            }
         }
         .buttonStyle(.plain)
         .disabled(!action.isEnabled)
         .opacity(action.isEnabled ? 1 : 0.45)
         .accessibilityHint(action.isEnabled ? "" : action.disabledHint)
         .accessibilityIdentifier(action.identifier)
+    }
+
+    private var face: some View {
+        Text(action.title)
+            .font(.subheadline.weight(action.style == .quiet ? .regular : .semibold))
+            .lineLimit(1)
+            .padding(.horizontal, action.style == .quiet ? 4 : 12)
+            .frame(minHeight: NoticeCardMetrics.actionHeight)
+            .foregroundStyle(foreground)
+            .background {
+                if action.style != .quiet {
+                    Capsule().fill(fill)
+                }
+            }
+            .contentShape(Capsule())
     }
 
     private var foreground: Color {

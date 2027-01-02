@@ -352,7 +352,7 @@ struct AISendGateTests {
         #expect(await call.join())
         call.viewModel.shell.aiConsent.applyRoom(try AISendRig.room())
         #expect(call.viewModel.shell.aiConsent.knowsRoom)
-        await call.viewModel.forceRejoinWithFreshToken()
+        call.viewModel.recoverLostLine()
         #expect(!call.viewModel.shell.aiConsent.knowsRoom)
         await call.finish()
     }

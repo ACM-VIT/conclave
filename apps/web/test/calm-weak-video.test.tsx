@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ChatPanel from "../src/app/components/ChatPanel";
 import ControlsBar from "../src/app/components/ControlsBar";
+import OneTipPerCall from "../src/app/components/OneTipPerCall";
 import ParticipantVideo from "../src/app/components/ParticipantVideo";
 import { useIsCallStruggling } from "../src/app/hooks/useFrozenVideo";
 import type { Participant } from "../src/app/lib/types";
@@ -47,6 +48,7 @@ beforeEach(() => {
     },
   });
   window.localStorage.clear();
+  window.sessionStorage.clear();
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -98,7 +100,7 @@ const Call = ({
     isAudioOnly,
   });
   return (
-    <>
+    <OneTipPerCall isInCall>
       <ParticipantVideo
         participant={participant}
         displayName="Maya"
@@ -124,8 +126,8 @@ const Call = ({
         onSendReaction={noop}
         onLeave={noop}
         onToggleVideoEffects={noop}
+        holdTips={isCallStruggling}
         compact={isPhone}
-        isCallStruggling={isCallStruggling}
       />
       {isChatOpen && (
         <ChatPanel
@@ -137,10 +139,10 @@ const Call = ({
           onSendGif={noop}
           onSendImage={async () => false}
           onClose={noop}
-          isCallStruggling={isCallStruggling}
+          holdTips={isCallStruggling}
         />
       )}
-    </>
+    </OneTipPerCall>
   );
 };
 
@@ -319,10 +321,11 @@ describe("one-time tips", () => {
   });
 
   it("wait in the chat as well while a camera is stuck", () => {
-    joinCall({ videoStream: new MediaStream() });
-    passTime(5, 0);
     joinCall({ videoStream: new MediaStream() }, { isChatOpen: true });
-    passTime(3, 0);
+    passTime(3, 10);
+    expect(chatTip()).toBe(true);
+
+    passTime(5, 0);
     expect(chatTip()).toBe(false);
 
     passTime(4, 10);
@@ -331,7 +334,7 @@ describe("one-time tips", () => {
 
   it("show in a call that is set to audio only", () => {
     joinCall({ videoStream: null }, { isAudioOnly: true });
-    passTime(10, 0);
+    passTime(8, 0);
     expect(tip()).toBe(true);
   });
 
@@ -340,7 +343,7 @@ describe("one-time tips", () => {
     joinCall({ videoStream });
     passTime(1, 10);
     joinCall({ videoStream, isVideoAdaptivelyPaused: true });
-    passTime(10, 0);
+    passTime(8, 0);
     expect(tip()).toBe(true);
   });
 });

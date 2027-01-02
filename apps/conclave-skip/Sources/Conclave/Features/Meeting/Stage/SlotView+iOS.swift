@@ -147,7 +147,7 @@ struct ParticipantTile: View {
         .overlay { TileReconnectDetail(entry: entry, isShare: isShare) }
         .overlay { OneOnOneCameraOffCaption(slot: slot, entry: entry, stage: stage, isShare: isShare) }
         .overlay(alignment: .topTrailing) { TileUnpinTarget(slot: slot, entry: entry, stage: stage, isShare: isShare) }
-        .overlay { OwnTileFlipControl(slot: slot, entry: entry, stage: stage, isShare: isShare) }
+        .overlay { OwnTileFlipControl(slot: slot, entry: entry, stage: stage, isShare: isShare, insets: insets) }
         .overlay { FloatingSelfFlipControl(slot: slot, entry: entry, stage: stage) }
         .overlay {
             if isShare {
@@ -224,6 +224,7 @@ struct OwnTileFlipControl: View {
     let entry: TileChromeEntry
     let stage: StagePresenter
     let isShare: Bool
+    let insets: StageChromeInsets
 
     var body: some View {
         if !isShare && !slot.role.isSelfView && entry.model.isLocal && !entry.model.isCameraOff {
@@ -234,7 +235,8 @@ struct OwnTileFlipControl: View {
                                                       canFlipCamera: stage.chrome.canFlipCamera, density: density) {
                     SelfViewFlipButton(stage: stage, isLocal: true)
                         .modifier(StageChromeFade())
-                        .padding(8)
+                        .padding(.trailing, CGFloat(insets.trailing) + 8)
+                        .padding(.bottom, max(8, CGFloat(insets.bottom)))
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                 }
             }

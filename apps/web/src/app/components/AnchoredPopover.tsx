@@ -199,8 +199,9 @@ export default function AnchoredPopover({
     };
   }, [anchorRef, interactive, onClose, open]);
 
+  const isPlaced = position !== null;
   useEffect(() => {
-    if (!open || !interactive) return;
+    if (!open || !interactive || !isPlaced) return;
     const panel = panelRef.current;
     if (!panel) return;
     returnFocusRef.current =
@@ -218,7 +219,7 @@ export default function AnchoredPopover({
         returnFocusRef.current?.focus();
       }
     };
-  }, [anchorRef, interactive, open]);
+  }, [anchorRef, interactive, isPlaced, open]);
 
   if (!isMounted || !open) return null;
 

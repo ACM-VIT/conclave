@@ -50,6 +50,7 @@ const WAITING: JoinCardPhase = {
 };
 const DECLINED: JoinCardPhase = { kind: "declined", reason: "Mira Sen declined your request." };
 const FAILED: JoinCardPhase = { kind: "failed", action: "join", reason: "Check your connection." };
+const ENDED: JoinCardPhase = { kind: "ended" };
 const EVERY_PHASE: JoinCardPhase[] = [
   READY_TO_JOIN,
   JOINING,
@@ -59,6 +60,7 @@ const EVERY_PHASE: JoinCardPhase[] = [
   { kind: "waiting", waitingFor: { hostPresent: false, hostName: null } },
   DECLINED,
   { kind: "notFound" },
+  ENDED,
   FAILED,
 ];
 const BLURRED = { ...DEFAULT_VIDEO_EFFECTS, background: "blur" } as typeof DEFAULT_VIDEO_EFFECTS;
@@ -294,12 +296,20 @@ describe("a join that did not work", () => {
   it.each([
     [DECLINED, "Ask again"],
     [FAILED, "Try again"],
+    [ENDED, "Try again"],
   ])("joins the same room again: %o", async (phase, label) => {
     await open();
     await setPhase(phase);
     await click(label);
     expect(onEnterStart).toHaveBeenCalledExactlyOnceWith("join");
     expect(onJoinRoom).toHaveBeenCalledExactlyOnceWith(ROOM);
+  });
+
+  it("says an ended meeting is over and what would make trying again work", async () => {
+    await open();
+    await setPhase(ENDED);
+    expect(heading()).toBe("This meeting has ended");
+    expect(container.textContent).toContain("You can join if the host starts it again.");
   });
 
   it("starts another new meeting when starting one failed", async () => {

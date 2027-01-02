@@ -1,6 +1,6 @@
 # 0070. Native rejoin follows a connected socket
 
-- Status: Accepted
+- Status: Superseded by [0102](0102-a-phone-keeps-trying-until-the-person-leaves.md)
 - Date: 2026-12-29
 
 ## Context
@@ -21,4 +21,4 @@ Socket.IO on Android uses Engine.IO's OkHttp listener. The listener handles `onC
 - `SocketIOManager.swift` translates the Swift socket events.
 - `SocketIOManager+Android.kt` registers the Android namespace callbacks and uses `SfuWebSocketFactory.kt`.
 - `MeetingViewModel.swift` owns room and media recovery.
-- `SocketIORecoveryTests.swift` exercises the Swift client events. `SfuWebSocketFactoryTests.kt` sends a WebSocket close frame and waits for the close callback while the server keeps TCP open. `SocketRefusalTests.kt` refuses the old token after a restart.
+- `SocketIORecoveryTests.swift` exercises the Swift client events. `SfuWebSocketFactoryTests.kt` sends a WebSocket close frame and waits for the close callback while the server keeps TCP open.

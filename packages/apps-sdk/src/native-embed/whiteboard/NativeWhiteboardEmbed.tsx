@@ -293,6 +293,7 @@ export function NativeWhiteboardEmbed({ session }: { session: NativeEmbedSession
     session.start(handler);
   }, [session, status, readOnly, undoManager, pages, setActive, createPage, renamePage, deletePage, zoomToFit]);
 
+  const shownSize = useRef<{ width: number; height: number } | null>(null);
   useEffect(() => {
     const element = containerRef.current;
     if (!element) return;
@@ -302,6 +303,10 @@ export function NativeWhiteboardEmbed({ session }: { session: NativeEmbedSession
       frame = requestAnimationFrame(() => {
         const rect = element.getBoundingClientRect();
         session.sendResize(rect.width, rect.height);
+        if (rect.width <= 0 || rect.height <= 0) return;
+        const shown = shownSize.current;
+        shownSize.current = { width: rect.width, height: rect.height };
+        if (shown) panBy((rect.width - shown.width) / 2, (rect.height - shown.height) / 2);
       });
     });
     observer.observe(element);
@@ -309,7 +314,7 @@ export function NativeWhiteboardEmbed({ session }: { session: NativeEmbedSession
       cancelAnimationFrame(frame);
       observer.disconnect();
     };
-  }, [session]);
+  }, [session, panBy]);
 
   const touches = useRef(new Map<number, Point>());
   const gesture = useRef<TouchGesture | null>(null);

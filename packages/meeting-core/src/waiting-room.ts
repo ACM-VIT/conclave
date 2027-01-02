@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { holdsEmailAddress } from "@conclave/meeting-core/public-name";
 
+export const KEPT_OUT_ERROR = "You are not allowed to join this meeting.";
 export const ASKED_TOO_OFTEN_ERROR = "You can ask again in a few minutes.";
 
 export const hostNameSchema = z

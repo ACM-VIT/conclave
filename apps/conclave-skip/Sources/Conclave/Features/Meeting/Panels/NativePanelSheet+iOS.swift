@@ -72,6 +72,7 @@ struct NativePanelInspectorHost<PanelContent: View>: ViewModifier {
     let coordinator: PanelCoordinator
     let adapter: NativePanelHostAdapter
     let window: PanelWindow
+    var foot: CGFloat = 0
     @ViewBuilder let panelContent: (NativePanelPresentation, PanelPresentation) -> PanelContent
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -96,9 +97,28 @@ struct NativePanelInspectorHost<PanelContent: View>: ViewModifier {
                         .scrollContentBackground(.hidden)
                         .background(Color(uiColor: .systemGroupedBackground), ignoresSafeAreaEdges: .all)
                         .background { RaisedPanelLevel().accessibilityHidden(true) }
+                        .modifier(PanelFoot(height: foot))
                         .inspectorColumnWidth(min: 320, ideal: CGFloat(PanelPresentationPolicy.paneWidth), max: 440)
                 }
             }
+    }
+}
+
+private struct PanelFoot: ViewModifier {
+    let height: CGFloat
+    @State private var keyboardUp = false
+
+    func body(content: Content) -> some View {
+        VStack(spacing: 0) {
+            content
+            if height > 0 && !keyboardUp {
+                Color.clear
+                    .frame(height: height)
+                    .background(HostingTheme.token(DesignTokens.iosInCallStage), ignoresSafeAreaEdges: .bottom)
+                    .accessibilityHidden(true)
+            }
+        }
+        .onGeometryChange(for: Bool.self) { proxy in proxy.safeAreaInsets.bottom > 100 } action: { up in keyboardUp = up }
     }
 }
 

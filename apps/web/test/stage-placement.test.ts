@@ -1,9 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { MeetSelfViewCorner } from "../src/app/lib/meet-view";
+import { PRESENTATION_TILE_ID, type MeetSelfViewCorner } from "../src/app/lib/meet-view";
 import {
   LOCAL_TILE_ID,
   OVERFLOW_TILE_ID,
-  PRESENTATION_TILE_ID,
   resolveContentStagePlacement,
   resolveMeetingStageLayout,
   resolveTiledGridPlacement,
@@ -13,6 +12,7 @@ import {
 } from "../src/app/lib/meeting-stage-layout";
 import {
   overlapArea,
+  sharePicture,
   tileControlsRect,
   type StageRect,
   type StageShare,
@@ -39,19 +39,17 @@ type Scenario = {
   name: string;
   remotes: string[];
   pinned: string | null;
-  companion: string | null;
   presenting: boolean;
   spotlight: boolean;
 };
 
 const SCENARIOS: Scenario[] = [
-  { name: "pinned camera with a share", remotes: ["bob", "carol"], pinned: "bob", companion: null, presenting: true, spotlight: false },
-  { name: "share in the sidebar", remotes: ["bob", "carol", "dave"], pinned: null, companion: null, presenting: true, spotlight: false },
-  { name: "share with a companion", remotes: ["bob", "carol", "dave"], pinned: null, companion: "bob", presenting: true, spotlight: false },
-  { name: "share in spotlight", remotes: ["bob", "carol"], pinned: null, companion: null, presenting: true, spotlight: true },
-  { name: "pinned camera", remotes: ["bob", "carol", "dave", "erin"], pinned: "carol", companion: null, presenting: false, spotlight: false },
-  { name: "speaker in spotlight", remotes: ["bob"], pinned: null, companion: null, presenting: false, spotlight: true },
-  { name: "crowded sidebar", remotes: ["bob", "carol", "dave", "erin", "frank", "grace", "heidi", "ivan", "judy"], pinned: null, companion: null, presenting: false, spotlight: false },
+  { name: "pinned camera with a share", remotes: ["bob", "carol"], pinned: "bob", presenting: true, spotlight: false },
+  { name: "share in the sidebar", remotes: ["bob", "carol", "dave"], pinned: null, presenting: true, spotlight: false },
+  { name: "share in spotlight", remotes: ["bob", "carol"], pinned: null, presenting: true, spotlight: true },
+  { name: "pinned camera", remotes: ["bob", "carol", "dave", "erin"], pinned: "carol", presenting: false, spotlight: false },
+  { name: "speaker in spotlight", remotes: ["bob"], pinned: null, presenting: false, spotlight: true },
+  { name: "crowded sidebar", remotes: ["bob", "carol", "dave", "erin", "frank", "grace", "heidi", "ivan", "judy"], pinned: null, presenting: false, spotlight: false },
 ];
 
 const resolve = (
@@ -66,7 +64,6 @@ const resolve = (
     participants: scenario.remotes.map(remote),
     preferredCamera: camera(scenario.remotes[0]),
     pinnedCamera: scenario.pinned ? camera(scenario.pinned) : null,
-    companionCamera: scenario.companion ? camera(scenario.companion) : null,
     share: scenario.presenting ? share : null,
     spotlight: scenario.spotlight,
     selfView,
@@ -74,25 +71,11 @@ const resolve = (
     maxTiles: 8,
   })!;
 
-const pictureOf = (tile: StageRect, aspect: number): StageRect => {
-  const width = Math.min(tile.width, tile.height * aspect);
-  const height = width / aspect;
-  return {
-    x: tile.x + (tile.width - width) / 2,
-    y: tile.y + (tile.height - height) / 2,
-    width,
-    height,
-  };
-};
-
 const placedTiles = (layout: MeetingStageLayout) => {
   const placed: Array<{ tile: MeetingStageTile | "overflow"; rect: StageRect }> = [
     { tile: layout.main, rect: layout.rects.main },
     ...layout.rail.map((tile, index) => ({ tile, rect: layout.rects.rail[index] })),
   ];
-  if (layout.companion && layout.rects.companion) {
-    placed.push({ tile: layout.companion, rect: layout.rects.companion });
-  }
   if (layout.compactPin && layout.rects.compactPin) {
     placed.push({ tile: layout.compactPin, rect: layout.rects.compactPin });
   }
@@ -214,45 +197,34 @@ describe("floating self-view on the stage", () => {
     const floating = resolve(SCENARIOS[1], size, { mode: "floating", corner: "top-left" });
     const tiled = resolve(SCENARIOS[1], size, { mode: "tile", corner: "top-left" });
 
-    expect(tiled.rail.map((tile) => tile.kind)).toEqual(["local"]);
-    expect(tiled.overflow).toBe(false);
+    expect(tiled.rail).toEqual([]);
+    expect(tiled.overflow).toBe(true);
     expect(floating.selfView.placement).toBe("pill");
     expect(overlapArea(floating.selfView.rect!, floating.rects.overflow!)).toBe(0);
     expect(floating.rail).toEqual([]);
     expect(floating.overflow).toBe(true);
   });
 
-  it("keeps the Auto companion and a compact self-view at 1024 x 245 with chat open", () => {
-    const size = stageSize(1024, 245, true);
-    for (const corner of CORNERS) {
-      const layout = resolve(SCENARIOS[2], size, { mode: "floating", corner });
-      expect(layout.companion).toMatchObject({ participant: { userId: "bob" } });
-      expect(layout.hints.visibleRemoteIds).toContain("bob");
-      expect(layout.selfView.placement).toBe("pill");
-      expect(overlapArea(layout.selfView.rect!, layout.rects.companion!)).toBe(0);
-    }
-  });
-
   it("keeps a compact self-view away from share controls in spotlight", () => {
     for (const corner of CORNERS) {
-      const layout = resolve(SCENARIOS[3], stageSize(1280, 900, false), { mode: "floating", corner });
+      const layout = resolve(SCENARIOS[2], stageSize(1280, 960, false), { mode: "floating", corner });
       expect(layout.selfView.placement).toBe("pill");
       const pill = layout.selfView.rect!;
       expect(pill.width * pill.height).toBeLessThanOrEqual(144 * 30);
       expect(overlapArea(pill, { ...layout.rects.main, height: 48 })).toBe(0);
-      expect(overlapArea(pill, pictureOf(layout.rects.main, 16 / 9))).toBe(0);
+      expect(overlapArea(pill, sharePicture(layout.rects.main, 16 / 9))).toBe(0);
     }
   });
 
   it("makes room for the presenter's zoom controls without covering the share picture", () => {
-    const size = stageSize(1280, 900, false);
-    const layout = resolve(SCENARIOS[3], size, { mode: "floating", corner: "bottom-right" }, false, {
+    const size = stageSize(1280, 960, false);
+    const layout = resolve(SCENARIOS[2], size, { mode: "floating", corner: "bottom-right" }, false, {
       ...WIDE_SHARE,
       captureControls: true,
     });
 
     expect(layout.selfView).toMatchObject({ placement: "pill", corner: "bottom-left" });
-    expect(overlapArea(layout.selfView.rect!, pictureOf(layout.rects.main, 16 / 9))).toBe(0);
+    expect(overlapArea(layout.selfView.rect!, sharePicture(layout.rects.main, 16 / 9))).toBe(0);
   });
 
   it("leaves the compact pin reachable when the share's shape is unknown", () => {
@@ -268,7 +240,7 @@ describe("floating self-view on the stage", () => {
   });
 
   it("keeps a minimized self-view available even when the regular badge cannot fit", () => {
-    const layout = resolve(SCENARIOS[3], stageSize(1280, 900, false), {
+    const layout = resolve(SCENARIOS[2], stageSize(1280, 900, false), {
       mode: "minimized",
       corner: "top-left",
     });
@@ -277,7 +249,7 @@ describe("floating self-view on the stage", () => {
   });
 
   it("keeps the requested corner when it is clear", () => {
-    const layout = resolve(SCENARIOS[5], stageSize(1280, 900, false), {
+    const layout = resolve(SCENARIOS[4], stageSize(1280, 900, false), {
       mode: "floating",
       corner: "bottom-right",
     });
@@ -324,7 +296,7 @@ describe("floating self-view on the stage", () => {
   });
 
   it("counts gallery cameras as visible but not primary while the gallery is open", () => {
-    const crowded = SCENARIOS[6];
+    const crowded = SCENARIOS[5];
     const size = stageSize(1280, 900, true);
     const closed = resolve(crowded, size, { mode: "tile", corner: "bottom-right" });
     const open = resolve(crowded, size, { mode: "tile", corner: "bottom-right" }, true);
@@ -339,6 +311,53 @@ describe("floating self-view on the stage", () => {
   it("keeps the requested self-view until the stage is measured", () => {
     const layout = resolve(pinnedShare, { width: 0, height: 0 }, { mode: "floating", corner: "top-right" });
     expect(layout.selfView).toEqual({ placement: "floating", corner: "top-right", rect: null });
+  });
+});
+
+describe("people beside a shared screen", () => {
+  const windows = [
+    { name: "1280 x 720", size: stageSize(1280, 720, false) },
+    { name: "1440 x 900", size: stageSize(1440, 900, false) },
+    { name: "1920 x 1080", size: stageSize(1920, 1080, false) },
+    { name: "a 390 x 844 phone", size: { width: 326, height: 676 } },
+  ];
+
+  it.each(windows.flatMap((window) => [1, 2, 4, 7].map((others) => ({ ...window, others }))))(
+    "shows equal tiles and counts the rest at $name with $others others",
+    ({ size, others }) => {
+      const remotes = ["bob", "carol", "dave", "erin", "frank", "grace", "heidi"].slice(0, others);
+      const layout = resolve(
+        { name: "share", remotes, pinned: null, presenting: true, spotlight: false },
+        size,
+        { mode: "tile", corner: "bottom-right" },
+      );
+      const people = [...layout.rects.rail, ...(layout.rects.overflow ? [layout.rects.overflow] : [])];
+      const share = sharePicture(layout.rects.main, 16 / 9);
+      const whole = { width: Math.min(size.width, size.height * (16 / 9)) };
+
+      expect(layout.main.kind).toBe("presentation");
+      expect(layout.rail[0].kind === "local").toBe(layout.split.mode === "side" || others <= 2);
+      expect(layout.hints.visibleRemoteIds.length).toBeGreaterThanOrEqual(Math.min(others, 2));
+      expect(layout.hints.visibleRemoteIds.length + layout.hints.hiddenIds.length).toBe(others);
+      expect(layout.rects.overflow !== null).toBe(layout.hints.hiddenIds.length > 0);
+      expect(new Set(people.map(({ width, height }) => `${width}x${height}`)).size).toBe(1);
+      if (layout.split.mode === "side") expect(people[0].width / people[0].height).toBeCloseTo(16 / 9, 1);
+      expect(share.width / whole.width).toBeGreaterThan(0.85);
+    },
+  );
+
+  it("gives the last places to other people when the rail is too short for everyone", () => {
+    const layout = resolve(SCENARIOS[1], { width: 900, height: 290 }, { mode: "tile", corner: "bottom-right" });
+
+    expect(layout.rail.map((tile) => tile.kind)).toEqual(["remote"]);
+    expect(layout.rects.overflow).not.toBeNull();
+  });
+
+  it("does not hide anybody to make room for your own picture", () => {
+    const layout = resolve(SCENARIOS[1], { width: 1216, height: 430 }, { mode: "tile", corner: "bottom-right" });
+
+    expect(layout.hints.visibleRemoteIds).toEqual(["bob", "carol", "dave"]);
+    expect(layout.rects.overflow).toBeNull();
   });
 });
 

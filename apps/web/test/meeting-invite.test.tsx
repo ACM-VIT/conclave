@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import GridLayout from "../src/app/components/GridLayout";
@@ -8,6 +8,7 @@ import MeetingInvite, {
   type MeetingInvitePhase,
 } from "../src/app/components/MeetingInvite";
 import MeetingInfoTag from "../src/app/components/MeetingInfoTag";
+import OneTipPerCall from "../src/app/components/OneTipPerCall";
 import { DEFAULT_MEET_VIEW_SETTINGS } from "../src/app/lib/meet-view";
 import type { Participant } from "../src/app/lib/types";
 
@@ -216,6 +217,7 @@ function Stage({
   isMobile: boolean;
 }) {
   const invite = useMeetingInvite(roomId, peers.length > 0);
+  const [viewSettings, setViewSettings] = useState(DEFAULT_MEET_VIEW_SETTINGS);
   const phase = showsGrid ? invite.phase : null;
   if (!showsGrid) return <p>Whiteboard</p>;
   return (
@@ -230,7 +232,8 @@ function Stage({
       isMirrorCamera={false}
       activeSpeakerId={null}
       getDisplayName={(id) => id}
-      viewSettings={{ ...DEFAULT_MEET_VIEW_SETTINGS, hideTilesWithoutVideo: false }}
+      viewSettings={viewSettings}
+      onViewSettingsChange={setViewSettings}
       isMobile={isMobile}
       soloInvite={
         phase ? (
@@ -437,7 +440,11 @@ describe("Toolbar copy hint", () => {
 
   const renderTag = (quietHint: boolean) =>
     act(async () =>
-      root.render(<MeetingInfoTag roomId="abc-defg-hij" quietHint={quietHint} />),
+      root.render(
+        <OneTipPerCall isInCall>
+          <MeetingInfoTag roomId="abc-defg-hij" quietHint={quietHint} />
+        </OneTipPerCall>,
+      ),
     );
 
   it("stays quiet while the invite explains the link, and keeps the copy action", async () => {

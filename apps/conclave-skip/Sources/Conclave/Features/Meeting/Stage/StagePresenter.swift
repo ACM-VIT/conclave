@@ -118,6 +118,7 @@ final class StagePresenter {
     @ObservationIgnored private var announcedEntrySession = -1
     @ObservationIgnored private var lastGameActive = false
     @ObservationIgnored private var lastLiveNotes = LiveNotesState.off
+    @ObservationIgnored private var hadCompany = false
     @ObservationIgnored private var noticeExpiryTask: Task<Void, Never>? = nil
     @ObservationIgnored private var noticeExpiryDeadline = 0.0
 
@@ -180,7 +181,7 @@ final class StagePresenter {
         if !currentSpeakerId.isEmpty { lastSpokeAt[currentSpeakerId] = atMillis }
         currentSpeakerId = id
         speakerSinceMillis = atMillis
-        speaking.setSpeaker(id)
+        speaking.setSpeaker(heardSpeakerId)
         if !id.isEmpty { lastSpokeAt[id] = atMillis }
         if inputs.hideTilesWithoutVideo {
 
@@ -434,6 +435,8 @@ final class StagePresenter {
 
     var speakerUserId: String { currentSpeakerId }
 
+    private var heardSpeakerId: String { inputs.isRecovering ? "" : currentSpeakerId }
+
     func slotModels() -> [TileChromeModel] {
         var result: [TileChromeModel] = []
         for slot in layout.slots {
@@ -460,6 +463,7 @@ final class StagePresenter {
         visibility = StageVisibilityReport.none
         hasVisibilityReport = false
         remoteOrder = []
+        hadCompany = false
         featuredUserId = ""
         currentSpeakerId = ""
         speakerSinceMillis = 0.0
@@ -608,14 +612,22 @@ final class StagePresenter {
             hiddenActivityKind: activityResolution.hiddenActivityKind,
             showsVideoOverActivity: activityResolution.showsVideoOverActivity,
             isAloneConfirmed: inputs.isAloneConfirmed,
-            meetingLink: inputs.meetingLink
+            meetingLink: inputs.meetingLink,
+            inviteLink: inputs.inviteLink
         )
         if candidate != layout {
             layout = candidate.withRevision(layout.revision + 1)
         }
         if kind != nextKind { kind = nextKind }
-        let nextAlone = StageAlonePolicy.snapshot(inputs, kind: nextKind)
+        if !remoteOrder.isEmpty || inputs.hasViewers { hadCompany = true }
+        let alonePhase = StageAlonePolicy.phase(inputs, kind: nextKind, hadCompany: hadCompany)
+        let nextAlone = StageAlonePolicy.snapshot(inputs, phase: alonePhase)
         if nextAlone != alone { alone = nextAlone }
+        let invitePhase = nextAlone == nil && !inputs.inviteLink.isEmpty ? alonePhase : StageAlonePhase.company
+        if invitePhase != notices.invitePhase {
+            notices.setInvitePhase(invitePhase, nowMillis: now())
+            publishNotices()
+        }
         pip.apply(inputs: inputs, layout: layout)
 
         for participant in present {
@@ -623,6 +635,7 @@ final class StagePresenter {
             tileChrome.entry(for: participant.userId).picture.follow(participant)
         }
         tileChrome.prune(keeping: presentIds)
+        speaking.setSpeaker(heardSpeakerId)
         speaking.prune(keeping: presentIds)
         writeBindings(layout.slots, present: present)
 
@@ -1005,7 +1018,7 @@ final class StagePresenter {
 
     func setToastLaneSuspended(_ suspended: Bool) {
         if suspended == notices.isToastLaneSuspended { return }
-        notices.setToastLaneSuspended(suspended)
+        notices.setToastLaneSuspended(suspended, nowMillis: now())
         publishNotices()
     }
 

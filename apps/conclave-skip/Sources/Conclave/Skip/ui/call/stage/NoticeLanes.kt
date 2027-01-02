@@ -150,6 +150,7 @@ private fun NoticeBanner(stage: StagePresenter, notice: MeetingNotice) {
             when (action.id) {
                 NoticeAction.expand -> expanded = !expanded
                 NoticeAction.openSettings -> openNoticeSettings(context, notice)
+                NoticeAction.shareInvite -> NativeMeetingShare.shareMeetingLink(link = stage.layout.inviteLink, roomId = stage.capsule.title)
                 else -> stage.performNoticeAction(noticeId = notice.id, actionId = action.id)
             }
         })
@@ -236,10 +237,7 @@ internal fun noticeBannerKind(notice: MeetingNotice): ConclaveBannerKind = when 
 internal fun noticeBannerText(notice: MeetingNotice): String = when (notice.kind) {
     NoticeKind.offline -> conclaveString("stg_banner_offline")
     NoticeKind.captivePortal -> conclaveString("stg_banner_captive_portal")
-    NoticeKind.reconnecting -> {
-        val title = conclaveString("stg_banner_reconnecting")
-        if (notice.count > 0) title + "\n" + conclaveString("stg_banner_attempt", notice.count, notice.total) else title
-    }
+    NoticeKind.reconnecting -> conclaveString("stg_banner_reconnecting")
     NoticeKind.serverRestart -> if (notice.serverText.isNotEmpty()) notice.serverText else conclaveString("stg_banner_server_restart")
     NoticeKind.recapPosting -> conclaveString("ctl_banner_recap")
     NoticeKind.recapFailed -> conclaveString("ctl_banner_recap_failed")
@@ -254,6 +252,7 @@ internal fun noticeBannerText(notice: MeetingNotice): String = when (notice.kind
         else conclaveString("stg_banner_notice_from", notice.name) + " " + notice.serverText
     NoticeKind.liveNotesStarted -> liveNotesNoticeOf(LocalContext.current, notice.detail)
     NoticeKind.voiceAssistant -> conclaveString("stg_banner_voice_assistant", AIProviderPolicy.openAI)
+    NoticeKind.invite -> stageAloneStatus(StageAlonePhase.init(rawValue = notice.detail) ?: StageAlonePhase.nobodyYet)
     NoticeKind.catchUp -> conclavePlural("stg_banner_catch_up", notice.count, notice.count)
     NoticeKind.audioOnly -> conclaveString("stg_banner_audio_only")
     NoticeKind.veryPoorConnection -> conclaveString("stg_banner_poor_connection")
@@ -281,6 +280,7 @@ internal fun noticeActionTitle(actionId: String, notice: MeetingNotice, expanded
     NoticeAction.vote -> conclaveString("stg_vote")
     NoticeAction.acknowledge -> conclaveString("saf_ok")
     NoticeAction.leave -> conclaveString("stg_leave")
+    NoticeAction.shareInvite -> conclaveString("ds_share_invite")
     NoticeAction.allow -> conclaveString("sys_allow")
     NoticeAction.notNow -> conclaveString("ds_not_now")
     NoticeAction.expand -> if (expanded) conclaveString("stg_less") else conclaveString("stg_more")
@@ -314,6 +314,7 @@ internal fun noticeToastMessage(notice: MeetingNotice): String = when (notice.ki
     NoticeKind.hostCameraOff -> conclaveString("stg_toast_host_camera")
     NoticeKind.hostLoweredHand -> conclaveString("stg_toast_host_hand")
     NoticeKind.hostStoppedShare -> conclaveString("stg_toast_host_share")
+    NoticeKind.presenterReplaced -> conclaveString("stg_toast_presenter_replaced", notice.name)
     NoticeKind.becameHost -> conclaveString("stg_toast_became_host")
     NoticeKind.lostHost -> conclaveString("stg_toast_lost_host")
     NoticeKind.routeChanged -> conclaveString("stg_toast_route", notice.name)

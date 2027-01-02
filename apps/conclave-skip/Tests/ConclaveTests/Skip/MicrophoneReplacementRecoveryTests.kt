@@ -4,6 +4,7 @@ import android.os.Looper
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.intrinsics.suspendCoroutineUninterceptedOrReturn
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -375,6 +376,50 @@ class MicrophoneReplacementRecoveryTests {
         val session = media.SendSessionListener(socket)
         field("sendSession").set(media, session)
         return session
+    }
+
+    class RefusingSocket : io.socket.client.Socket(null, "/", null) {
+        override fun emit(event: String?, vararg args: Any?): io.socket.emitter.Emitter {
+            (args.lastOrNull() as? io.socket.client.Ack)?.call(JSONObject().put("error", "The host has blocked participants from unmuting"))
+            return this
+        }
+    }
+
+    class SignalingSendTransport : SendTransport(0L) {
+        var session: Listener? = null
+        var makeProducer: ((String) -> Producer)? = null
+        override fun isClosed(): Boolean = false
+        override fun getId(): String = "send-1"
+        override fun produce(
+            listener: Producer.Listener?,
+            track: MediaStreamTrack?,
+            encodings: MutableList<RtpParameters.Encoding>?,
+            codecOptions: String?,
+            codec: String?,
+            appData: String?,
+        ): Producer = makeProducer!!.invoke(session!!.onProduce(this, "audio", "{}", appData.orEmpty()))
+    }
+
+    private suspend fun produceMicrophone(call: Call, transport: SendTransport): Any? =
+        suspendCoroutineUninterceptedOrReturn { continuation ->
+            WebRTCClient::class.java.declaredMethods.single { it.name == "produceMicrophoneAudio" }
+                .apply { isAccessible = true }
+                .invoke(call.media, transport, call.track, ConnectionQuality.good, continuation)
+        }
+
+    @Test
+    fun aMicrophoneTheServerRefusedCarriesTheReasonAndNotALostLine() {
+        val call = liveCall()
+        prepareForCleanup(call)
+        val (socket, _) = silentSocketManager()
+        SocketIOManager::class.java.getDeclaredField("socket").apply { isAccessible = true }.set(socket, RefusingSocket())
+        val transport = unsafe.allocateInstance(SignalingSendTransport::class.java) as SignalingSendTransport
+        transport.session = startSendSession(call.media, socket)
+        transport.makeProducer = { id -> (unsafe.allocateInstance(FakeProducer::class.java) as FakeProducer).also { it.fakeId = id } }
+        field("sendSession").set(call.media, null)
+        field("sendTransport").set(call.media, transport)
+        val refused = runCatching { runBlocking { produceMicrophone(call, transport) } }.exceptionOrNull()
+        assertEquals("The host has blocked participants from unmuting", refused?.message)
     }
 
     private val cameraAppData = "{\"type\":\"webcam\",\"paused\":false}"

@@ -149,6 +149,9 @@
     "%@ is presenting" : {
       "extractionState" : "manual"
     },
+    "%@ is presenting now" : {
+      "extractionState" : "manual"
+    },
     "%@ is presenting. Only one person can share at a time." : {
       "extractionState" : "manual"
     },
@@ -1054,9 +1057,6 @@
       "extractionState" : "manual"
     },
     "Assumed white system label on the accent: %@" : {
-      "extractionState" : "manual"
-    },
-    "Attempt %lld of %lld" : {
       "extractionState" : "manual"
     },
     "Attendee" : {
@@ -2457,6 +2457,9 @@
       "extractionState" : "manual"
     },
     "Everyone Can Control" : {
+      "extractionState" : "manual"
+    },
+    "Everyone else left" : {
       "extractionState" : "manual"
     },
     "Everyone except hosts is muted. People can unmute again unless unmuting is turned off." : {
@@ -3866,6 +3869,9 @@
     "No one else can join" : {
       "extractionState" : "manual"
     },
+    "No one else is here yet" : {
+      "extractionState" : "manual"
+    },
     "No one is here yet" : {
       "extractionState" : "manual"
     },
@@ -4037,6 +4043,9 @@
       "extractionState" : "manual"
     },
     "Only http and https URLs are supported." : {
+      "extractionState" : "manual"
+    },
+    "Only the host can start a game." : {
       "extractionState" : "manual"
     },
     "Only the person sharing can control it." : {
@@ -5623,9 +5632,6 @@
     "The host has paused messaging. You'll be able to chat when it reopens." : {
       "extractionState" : "manual"
     },
-    "The host is picking a game." : {
-      "extractionState" : "manual"
-    },
     "The host limited video quality for this meeting." : {
       "extractionState" : "manual"
     },
@@ -5642,6 +5648,9 @@
       "extractionState" : "manual"
     },
     "The host turned off microphones for participants." : {
+      "extractionState" : "manual"
+    },
+    "The host turned off screen sharing for participants." : {
       "extractionState" : "manual"
     },
     "The meeting server is restarting. Try again in a moment." : {
@@ -6197,9 +6206,6 @@
       "extractionState" : "manual"
     },
     "Waiting" : {
-      "extractionState" : "manual"
-    },
-    "Waiting for others" : {
       "extractionState" : "manual"
     },
     "Waiting for players" : {

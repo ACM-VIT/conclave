@@ -533,7 +533,7 @@ private fun StageRendererSlot(
 @Composable
 internal fun StageLiveVideo(
     slotId: String, userId: String, isLocal: Boolean, isShare: Boolean, videoKey: String, fit: StageVideoFit, mirror: Boolean,
-    avatarSeed: String = "", isSpotlight: Boolean = false,
+    avatarSeed: String, isSpotlight: Boolean = false,
     backing: StageVideoBacking = StageVideoBacking.Texture, cornerRadiusPx: Float = 0f,
     picture: TilePicture? = null,
 ) {

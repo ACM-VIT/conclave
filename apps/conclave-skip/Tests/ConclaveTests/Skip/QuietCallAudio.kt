@@ -26,6 +26,17 @@ internal fun systemCallNobodyTakes(): SystemCall {
     )
 }
 
+internal fun beInACall() {
+    val presence = CallPresence()
+    presence.apply(CallPresenceInputs.make(callSession = 1, sessionPhase = MeetingPhaseKind.entering))
+    presence.apply(CallPresenceInputs.make(callSession = 1, sessionPhase = MeetingPhaseKind.inCall))
+    useCallPresence(presence)
+}
+
+internal fun useCallPresence(presence: CallPresence) {
+    CallNotificationBridge.presenceAdapters(presence, systemCallNobodyTakes())
+}
+
 internal fun useThisTestsContext() {
     skip.foundation.ProcessInfo::class.java.getDeclaredField("launchContext").apply { isAccessible = true }
         .set(skip.foundation.ProcessInfo.processInfo, null)
@@ -56,4 +67,5 @@ internal fun useUnansweredTransports(media: WebRTCClient) {
     set("receiveTransportCreation", Mutex())
     set("transportConnects", ConcurrentHashMap<String, Any>())
     set("produceAnswers", ConcurrentHashMap<String, Any>())
+    set("produceFailures", ConcurrentHashMap<String, Throwable>())
 }

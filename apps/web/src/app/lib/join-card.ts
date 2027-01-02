@@ -1,4 +1,8 @@
-import { ASKED_TOO_OFTEN_ERROR, type WaitingRoomStatus } from "@conclave/meeting-core/waiting-room";
+import {
+  ASKED_TOO_OFTEN_ERROR,
+  KEPT_OUT_ERROR,
+  type WaitingRoomStatus,
+} from "@conclave/meeting-core/waiting-room";
 import { isInTransit, isKnocking } from "./knocking";
 import type { SetupNotice } from "./setup-notice";
 import type { ConnectionState, MeetError } from "./types";
@@ -15,6 +19,7 @@ export type JoinCardPhase =
   | { kind: "waiting"; waitingFor: WaitingFor }
   | { kind: "declined"; reason: string }
   | { kind: "notFound" }
+  | { kind: "ended" }
   | { kind: "failed"; action: EntryAction; reason: string };
 
 export const READY_TO_JOIN: JoinCardPhase = { kind: "ready" };
@@ -29,6 +34,7 @@ export const declinedReason = (hostName: string | null): string =>
 
 const failureReason = (error: MeetError | null): string => {
   if (!error) return CHECK_CONNECTION;
+  if (error.message === KEPT_OUT_ERROR) return "A host has to let you back in.";
   if (error.causes) return mediaErrorAdvice(error) ?? "Check your camera and mic.";
   switch (error.code) {
     case "PERMISSION_DENIED":
@@ -43,6 +49,7 @@ const failureReason = (error: MeetError | null): string => {
     case "JOIN_REJECTED":
     case "NETWORK_BLOCKED":
     case "ROOM_NOT_FOUND":
+    case "MEETING_ENDED":
     case "TRANSPORT_ERROR":
       return CHECK_CONNECTION;
   }
@@ -78,6 +85,7 @@ export const joinCardPhase = ({
   }
   if (connectionState === "error" || (action && error && !isInTransit(connectionState))) {
     if (error?.code === "ROOM_NOT_FOUND") return { kind: "notFound" };
+    if (error?.code === "MEETING_ENDED") return { kind: "ended" };
     if (error?.message === ASKED_TOO_OFTEN_ERROR) {
       return { kind: "declined", reason: ASKED_TOO_OFTEN_ERROR };
     }
@@ -138,6 +146,10 @@ export const joinCardWords = (
       return isRoutedRoom
         ? { title: "Meeting not found", detail: "Check the code with whoever sent it." }
         : { title: ready.title, detail: "No meeting has this code" };
+    case "ended":
+      return isRoutedRoom
+        ? { title: "This meeting has ended", detail: "You can join if the host starts it again." }
+        : { title: ready.title, detail: "This meeting has ended" };
     case "failed":
       return isRoutedRoom
         ? {
