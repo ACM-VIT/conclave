@@ -125,7 +125,9 @@ private fun ParticipantTile(
     var slotSize by remember(sourceSlot.id) { mutableStateOf(IntSize.Zero) }
     val bare = PipController.chromeHiddenForPip
     val isShare = sourceSlot.id.startsWith("share:")
-    val fit = if (PipController.inPipMode) { if (isShare) StageVideoFit.fit else StageVideoFit.fill }
+    val inPip = PipController.inPipMode
+    val hiddenByPip = inPip && PipStageLayoutPolicy.isHidden(sourceSlot.id, shown = stage.pip.shown, next = stage.pip.next)
+    val fit = if (inPip && !hiddenByPip) { if (isShare) StageVideoFit.fit else StageVideoFit.fill }
         else stage.videoFit(slot = sourceSlot, slotWidth = slotSize.width.toDouble(), slotHeight = slotSize.height.toDouble())
     val slot = StageSlot(id = sourceSlot.id, role = sourceSlot.role, userId = sourceSlot.userId, fit = fit)
     val model = stageSlotModel(entry.model, isShare)
@@ -180,7 +182,7 @@ private fun ParticipantTile(
         fadesWithChrome = stripHides || stripAlpha.value < 1f)
     val keptBacking = remember { KeptVideoBacking() }
     val backing = keptBacking.backing(stageBacking, isFloating = bare)
-    val backedRadius = if (bare) 0f else with(LocalDensity.current) { stageCornerRadius(role).toPx() }
+    val backedRadius = if (bare && !hiddenByPip) 0f else with(LocalDensity.current) { stageCornerRadius(role).toPx() }
 
     val drag = remember { SelfViewDragState() }
     val scope = rememberCoroutineScope()

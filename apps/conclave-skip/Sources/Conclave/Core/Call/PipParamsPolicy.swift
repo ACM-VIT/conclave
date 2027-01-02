@@ -302,8 +302,12 @@ enum PipStageLayoutPolicy {
                    height - pictureHeight(choice, isGroup: false, pictureRatio: pictureRatio, width: width, height: height))
     }
 
-    static func frames(shown: PipTargetChoice, next: PipTargetChoice, isGroup: Bool, shownRatio: Double = 0.0, width: Double,
-                       height: Double) -> [StageFrame] {
+    static func isHidden(_ slotId: String, shown: PipTargetChoice, next: PipTargetChoice) -> Bool {
+        slotId != shown.slotId && slotId != next.slotId
+    }
+
+    static func frames(shown: PipTargetChoice, next: PipTargetChoice, slots: [StageSlot], stageFrames: [StageFrame], isGroup: Bool,
+                       shownRatio: Double = 0.0, width: Double, height: Double) -> [StageFrame] {
         if width <= 0 || height <= 0 { return [] }
         var frames: [StageFrame] = []
         for choice in [shown, next] {
@@ -311,6 +315,11 @@ enum PipStageLayoutPolicy {
             frames.append(StageFrame(slotId: choice.slotId, x: choice == shown ? 0.0 : width, y: 0.0, width: width,
                                      height: pictureHeight(choice, isGroup: isGroup, pictureRatio: choice == shown ? shownRatio : 0.0,
                                                            width: width, height: height)))
+        }
+        for slot in slots {
+            if !isHidden(slot.id, shown: shown, next: next) { continue }
+            let home = StageLayoutPolicy.find(slot.id, in: stageFrames) ?? StageFrame(slotId: slot.id, x: 0.0, y: 0.0, width: width, height: height)
+            frames.append(StageFrame(slotId: slot.id, x: width + home.x, y: home.y, width: home.width, height: home.height))
         }
         return frames
     }

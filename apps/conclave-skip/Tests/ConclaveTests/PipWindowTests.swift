@@ -415,23 +415,51 @@ struct PipLabelTests {
 
 struct PipLayoutTests {
     @Test func theShownPictureFillsTheWindowAndTheNextOneWaitsOutsideIt() {
-        let frames = PipStageLayoutPolicy.frames(shown: choice("maya"), next: choice("leo"), isGroup: true, width: 200, height: 200)
+        let frames = PipStageLayoutPolicy.frames(shown: choice("maya"), next: choice("leo"), slots: [], stageFrames: [], isGroup: true,
+                                                 width: 200, height: 200)
         #expect(frames.map(\.slotId) == ["p:maya", "p:leo"])
         #expect(frames[0].x == 0 && frames[0].width == 200 && frames[0].height == 200 - PipShapePolicy.labelHeight)
         #expect(frames[1].x >= 200)
-        let one = PipStageLayoutPolicy.frames(shown: choice("maya"), next: .none, isGroup: false, width: 200, height: 112)
+        let one = PipStageLayoutPolicy.frames(shown: choice("maya"), next: .none, slots: [], stageFrames: [], isGroup: false, width: 200, height: 112)
         #expect(one == [StageFrame(slotId: "p:maya", x: 0, y: 0, width: 200, height: 112)])
-        #expect(PipStageLayoutPolicy.frames(shown: choice("maya"), next: .none, isGroup: false, width: 0, height: 0).isEmpty)
+        #expect(PipStageLayoutPolicy.frames(shown: choice("maya"), next: .none, slots: [], stageFrames: [], isGroup: false, width: 0, height: 0).isEmpty)
+    }
+
+    @Test func everyTileThatIsNotInTheWindowKeepsItsOwnSizeOutsideIt() {
+        let viewport = StageViewport(width: 411, height: 914, insetTop: 90, insetBottom: 100, insetLeading: 0, insetTrailing: 0,
+                                     widthClass: StageSizeClass.compact, heightClass: StageSizeClass.medium,
+                                     placement: StageChromePlacement.bottomBar)
+        let slots = ["maya", "leo", "nina", "sam"].map { StageSlot(id: "p:" + $0, role: .grid, userId: $0, fit: .fill) }
+        let onStage = StageLayoutPolicy.frames(viewport: viewport, kind: .grid, slots: slots, selfCorner: "")
+        let inWindow = PipStageLayoutPolicy.frames(shown: choice("maya"), next: choice("leo"), slots: slots, stageFrames: onStage,
+                                                   isGroup: true, width: 160, height: 200)
+        #expect(Set(inWindow.map(\.slotId)) == Set(slots.map(\.id)) && inWindow.count == slots.count)
+        for id in ["p:nina", "p:sam"] {
+            guard let home = StageLayoutPolicy.find(id, in: onStage), let away = StageLayoutPolicy.find(id, in: inWindow) else {
+                Issue.record("no place for \(id)")
+                continue
+            }
+            #expect(away.width == home.width && away.height == home.height && away.y == home.y && away.x >= 160)
+        }
+    }
+
+    @Test func aTileTheStageHasNoPlaceForStillGetsASizeOutsideTheWindow() {
+        let late = [StageSlot(id: "p:nina", role: .grid, userId: "nina", fit: .fill)]
+        let frames = PipStageLayoutPolicy.frames(shown: choice("maya"), next: .none, slots: late, stageFrames: [], isGroup: true,
+                                                 width: 160, height: 200)
+        #expect(StageLayoutPolicy.find("p:nina", in: frames) == StageFrame(slotId: "p:nina", x: 160, y: 0, width: 160, height: 200))
     }
 
     @Test func aSharedPictureTouchesTheTopAndTheLabelTakesWhatIsLeft() {
         let share = PipTargetChoice(slotId: "share:leo", userId: "leo", isShare: true)
         let wide = 16.0 / 9.0
-        let big = PipStageLayoutPolicy.frames(shown: share, next: .none, isGroup: true, shownRatio: wide, width: 320, height: 220)
+        let big = PipStageLayoutPolicy.frames(shown: share, next: .none, slots: [], stageFrames: [], isGroup: true, shownRatio: wide,
+                                               width: 320, height: 220)
         #expect(big[0].y == 0 && big[0].height == 180)
         #expect(PipStageLayoutPolicy.labelHeight(share, pictureRatio: wide, width: 320, height: 220) == 40)
 
-        let small = PipStageLayoutPolicy.frames(shown: share, next: .none, isGroup: true, shownRatio: wide, width: 160, height: 100)
+        let small = PipStageLayoutPolicy.frames(shown: share, next: .none, slots: [], stageFrames: [], isGroup: true, shownRatio: wide,
+                                               width: 160, height: 100)
         #expect(small[0].height == 100 - PipShapePolicy.labelHeight)
         #expect(PipStageLayoutPolicy.labelHeight(share, pictureRatio: wide, width: 160, height: 100) == PipShapePolicy.labelHeight)
         #expect(PipStageLayoutPolicy.labelHeight(choice("leo"), pictureRatio: wide, width: 320, height: 320) == PipShapePolicy.labelHeight)
