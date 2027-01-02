@@ -132,6 +132,31 @@ describe("two hosts who change the webinar at once", () => {
     expect((await watch(sfu, slug, "Eve", CODE)).answer).toEqual(NOT_LIVE);
   });
 
+  it("keep the access code when the one who pressed Off is removed before their turn", async () => {
+    const stores = durable();
+    const { through, hold } = holdable();
+    const sfu = await startSfu({
+      ...stores,
+      recovery: { ...stores.recovery, write: (...record) => through(() => stores.recovery.write(...record)) },
+    });
+    const ada = await hostOf(sfu, ROOM);
+    const { seat: max, userId } = await speak(sfu, ada, account("Max"));
+    await ada.ask("promoteHost", { userId });
+    const save = hold();
+    const saving = ada.ask("webinar:updateConfig", { enabled: true, inviteCode: CODE });
+    await save.waiting;
+
+    max.socket.emit("webinar:updateConfig", { enabled: false, inviteCode: null }, () => {});
+    await max.ask("webinar:getConfig");
+    const removing = ada.ask("kickUser", { userId });
+    await vi.waitFor(() => expect(max.socket.connected).toBe(false));
+    save.open();
+    await Promise.all([saving, removing]);
+
+    await vi.waitFor(async () =>
+      expect(await ada.ask("webinar:getConfig")).toMatchObject({ enabled: false, requiresInviteCode: true }));
+  });
+
   it("leave it on when On was pressed last, here and on the next SFU", async () => {
     const stores = durable();
     const { through, hold } = holdable();

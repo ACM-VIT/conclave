@@ -58,6 +58,8 @@ type WebinarChange = {
   settings: Omit<WebinarUpdateRequest, "enabled" | "inviteCode" | "linkSlug">;
 };
 
+const ONLY_OFF: WebinarChange = { isOn: false, inviteCodeHash: undefined, link: undefined, settings: {} };
+
 const inviteCodeHashOf = (inviteCode: unknown): string | null => {
   if (typeof inviteCode !== "string" || !inviteCode.trim()) return null;
   const code = normalizeInviteCode(inviteCode);
@@ -181,7 +183,7 @@ export const registerWebinarHandlers = (context: ConnectionContext): void => {
     const reservedBy = link ? await state.controlPlane.read(webinarBySlug(link)) : null;
     if (state.webinarConfigs.get(room.channelId) !== config) return "Not in a room";
     const seat = stillAdminOf(context, room);
-    if ("error" in seat && isOn !== false) return seat.error;
+    if ("error" in seat) return isOn === false ? commitChange(room, config, ONLY_OFF, notify) : seat.error;
     if (reservedBy && getRoomChannelId(reservedBy.clientId, reservedBy.roomId) !== room.channelId) {
       return WEBINAR_LINK_IN_USE;
     }
