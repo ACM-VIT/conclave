@@ -59,6 +59,24 @@ describe("microphone control", () => {
   });
 });
 
+describe("screen sharing", () => {
+  const offers = (props: ControlsBarProps) => {
+    const { center, overflow } = buildControlsConfig(props);
+    return [...center, ...overflow, ...buildPaletteActions(props, NO_DEVICES)].some(
+      ({ label }) => label === "Share screen",
+    );
+  };
+
+  it.each([{ compact: true }, { slim: true }, {}])(
+    "is offered only where the browser can share (%o)",
+    (layout) => {
+      const props = { ...buildProps(false), ...layout };
+      expect(offers(props)).toBe(true);
+      expect(offers({ ...props, onToggleScreenShare: undefined })).toBe(false);
+    },
+  );
+});
+
 describe("shared browser controls", () => {
   it("keeps navigation and close actions available while a browser is active", () => {
     const overflow = buildControlsConfig({

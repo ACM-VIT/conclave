@@ -4,6 +4,7 @@ import { Logger } from "../../utilities/loggers.js";
 import { drainCalendarTasks } from "../calendarTasks.js";
 import { secretsMatch } from "../secret.js";
 import {
+  cancelMeeting,
   createMeeting,
   deleteMeeting,
   listMeetings,
@@ -12,6 +13,7 @@ import {
   updateMeeting,
   type MeetingAccess,
 } from "../controlPlane/meetingCommands.js";
+import { isSchedulingEmailConfigured } from "../schedulingEmails.js";
 import type { SfuState } from "../state.js";
 import { canonicalizeClientId, resolveDefaultClientId } from "../clientIds.js";
 import { controlPlaneRoute, sendFailure } from "./controlPlaneReplies.js";
@@ -326,7 +328,17 @@ export const registerScheduledMeetingRoutes = (
     "/scheduled-meetings/:id/cancel",
     controlPlaneRoute("cancel a scheduled meeting", async (req, res) => {
       if (!requireSecret(req, res)) return;
-      await changeMeeting(req, res, { status: "cancelled" });
+      const id = meetingId(req, res);
+      if (!id) return;
+      const result = await state.controlPlane.commit(
+        cancelMeeting(id, accessOf(req), { mailGuest: isSchedulingEmailConfigured() }),
+      );
+      if (!result.ok) {
+        sendFailure(res, result);
+        return;
+      }
+      runCalendarWork();
+      res.json({ scheduledMeeting: serializeMeeting(result.value) });
     }),
   );
 };

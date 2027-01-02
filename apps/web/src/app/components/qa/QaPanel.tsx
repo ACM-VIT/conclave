@@ -1,6 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 import { ChevronUp, MessageCircleQuestion } from "lucide-react";
 import { color, font } from "@conclave/ui-tokens";
 import type {
@@ -9,7 +17,7 @@ import type {
   WebinarQaStatus,
 } from "../../lib/types";
 import PanelNoticeSlot from "../PanelNoticeSlot";
-import { useConnectionRequest } from "../../hooks/useConnectionRequest";
+import { useConnectionRequest, type ConnectionRequest } from "../../hooks/useConnectionRequest";
 import PanelHeader from "../PanelHeader";
 
 const ICON_STROKE = 1.75;
@@ -112,6 +120,9 @@ const COPY: Record<QaAudience, { audience: string; placeholder: string; off: str
 };
 
 export function QaPanel({
+  draft,
+  onDraftChange,
+  asking,
   audience,
   entries,
   qaEnabled,
@@ -124,6 +135,9 @@ export function QaPanel({
   waiting = false,
   connection,
 }: {
+  draft: string;
+  onDraftChange: Dispatch<SetStateAction<string>>;
+  asking: ConnectionRequest;
   audience: QaAudience;
   entries: WebinarQaEntry[];
   qaEnabled: boolean;
@@ -143,8 +157,6 @@ export function QaPanel({
   waiting?: boolean;
   connection?: unknown;
 }) {
-  const [draft, setDraft] = useState("");
-  const asking = useConnectionRequest(connection);
   const moderating = useConnectionRequest(connection);
   const isSending = asking.busy !== null;
   const busyEntryId = moderating.busy;
@@ -187,8 +199,8 @@ export function QaPanel({
       setSubmitError(result.error ?? "Could not send your question.");
       return;
     }
-    setDraft("");
-  }, [draft, isSending, onSubmit, waiting, asking]);
+    onDraftChange((current) => (current.trim() === question ? "" : current));
+  }, [draft, isSending, onDraftChange, onSubmit, waiting, asking]);
 
   const moderate = async (id: string, action: QaModerateAction) => {
     if (!onModerate) return;
@@ -336,7 +348,7 @@ export function QaPanel({
               ref={composerRef}
               value={draft}
               onChange={(event) =>
-                setDraft(event.target.value.slice(0, MAX_QUESTION_LENGTH))
+                onDraftChange(event.target.value.slice(0, MAX_QUESTION_LENGTH))
               }
               onKeyDown={(event) => {
                 if (event.key === "Enter" && !event.shiftKey) {

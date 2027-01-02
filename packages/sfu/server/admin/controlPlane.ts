@@ -187,7 +187,7 @@ const activateHostSeat = (room: Room, seat: Admin, joining: ConnectionContext | 
   }
   if (joining) return;
   emitToHost(seat, "pendingUsersSnapshot", { users: toPendingUserSnapshots(room), roomId });
-  emitChatHistorySnapshot(seat.socket, room);
+  emitChatHistorySnapshot(seat, room);
   seat.socket.emit("roomLockChanged", { locked: room.isLocked, roomId });
   emitToHost(seat, "admin:roomStateChanged", { roomId, snapshot: toRoomSnapshot(room) });
   if (seatContext) {
@@ -231,7 +231,10 @@ export const applyHostGrant = (
 };
 
 const promoteNextAdmin = (room: Room): Admin[] | null => {
-  for (const client of [...room.clients.values()]) {
+  const presentFirst = [...room.clients.values()].sort(
+    (one, other) => Number(room.isAbsent(one.id)) - Number(room.isAbsent(other.id)),
+  );
+  for (const client of presentFirst) {
     if (client instanceof Admin || client.isObserver || client.isWebinarAttendee) continue;
     const userKey = room.userKeysById.get(client.id);
     if (!userKey) continue;
@@ -244,6 +247,7 @@ const promoteNextAdmin = (room: Room): Admin[] | null => {
 export const NO_HOST_LEFT_MESSAGE = "The meeting ended because no one who can host it is left.";
 
 type Peers = { emit: (event: string, payload: unknown) => unknown };
+type Sender = { to: (channel: string) => Peers };
 
 export const ensureHost = (
   io: SocketIOServer,
@@ -366,7 +370,7 @@ const toParticipantSnapshot = (
     cameraOff: !hasLiveVideo,
     producerTransportConnected: Boolean(client.producerTransport),
     consumerTransportConnected: Boolean(client.consumerTransport),
-    pendingDisconnect: room.hasPendingDisconnect(client.id),
+    pendingDisconnect: room.isAbsent(client.id),
     producers,
     consumerCount: consumers.length,
     consumers,
@@ -685,6 +689,7 @@ export const closeProducerById = (
   }
 
   room.removeProducerIndexById(producerId);
+  if (removed.type === "webcam") client.turnedOffByHost.add(removed.kind);
   if (removed.kind === "video" && removed.type === "screen") {
     room.clearScreenShareProducer(producerId);
   }
@@ -709,7 +714,7 @@ export const closeProducerById = (
 };
 
 const shouldCloseProducer = (
-  info: ProducerInfo,
+  info: Pick<ProducerInfo, "kind" | "type">,
   selector?: {
     kinds?: MediaKind[];
     types?: ProducerType[];
@@ -779,24 +784,18 @@ export const closeClientProducers = (options: {
     }
   }
 
+  for (const kind of ["audio", "video"] as const) {
+    if (!shouldCloseProducer({ kind, type: "webcam" }, selector)) continue;
+    const wasOn = kind === "audio" ? webcamAudioClosed : webcamVideoClosed;
+    turnOff(room, target, kind, wasOn ? io.to(room.channelId) : target.socket);
+  }
+
   if (closedProducers.length > 0) {
     if (webcamAudioClosed) {
       target.isMuted = true;
-      io.to(room.channelId).emit("participantMuted", {
-        userId,
-        muted: true,
-        roomId: room.id,
-      });
       runDetached("Syncing the room's transcript relay", () => state.transcriptRelays.syncRoom(room));
     }
-    if (webcamVideoClosed) {
-      target.isCameraOff = true;
-      io.to(room.channelId).emit("participantCameraOff", {
-        userId,
-        cameraOff: true,
-        roomId: room.id,
-      });
-    }
+    if (webcamVideoClosed) target.isCameraOff = true;
     emitWebinarFeedChanged(io, state, room);
     target.socket.emit("admin:mediaEnforced", {
       roomId: room.id,
@@ -808,6 +807,18 @@ export const closeClientProducers = (options: {
   }
 
   return { closedCount: closedProducers.length, closedProducers };
+};
+
+export const turnOff = (
+  room: Room,
+  client: Client,
+  kind: MediaKind,
+  audience: { emit: (event: string, payload: object) => unknown } = client.socket,
+): void => {
+  client.turnedOffByHost.add(kind);
+  const who = { userId: client.id, roomId: room.id };
+  if (kind === "audio") audience.emit("participantMuted", { ...who, muted: true });
+  else audience.emit("participantCameraOff", { ...who, cameraOff: true });
 };
 
 export const applyRoomPolicyUpdate = (
@@ -1182,14 +1193,13 @@ export const clearAllRaisedHands = (io: SocketIOServer, room: Room): number => {
  * Deterministically remove a client from a room RIGHT NOW as part of a
  * moderation action (kick / block).
  *
- * Why this exists: a normal network drop schedules a ~15s disconnect grace
- * (Room.scheduleDisconnect / disconnectHandlers) during which the client's
- * producers keep flowing. If a host kicks/blocks that user concurrently, calling
- * `socket.disconnect(true)` on the already-dead socket is a no-op and does NOT
- * cancel the pending grace, so media would keep flowing for the full grace
- * window. Here the seat ends at once through `teardownClient`, the same
- * teardown a disconnect runs, so media, a transcript relay and everything
- * else the seat holds stop now.
+ * Why this exists: a normal network drop keeps the seat for a while
+ * (`seatAbsence.ts`), during which the client's producers keep flowing. If a
+ * host kicks/blocks that user concurrently, calling `socket.disconnect(true)`
+ * on the already-dead socket is a no-op and does NOT cancel the pending grace,
+ * so media would keep flowing for the full grace window. Here the seat ends at
+ * once through `teardownClient`, the same teardown a disconnect runs, so media,
+ * a transcript relay and everything else the seat holds stop now.
  */
 export const forceRemoveClientNow = (options: {
   io: SocketIOServer;
@@ -1205,6 +1215,43 @@ export const forceRemoveClientNow = (options: {
   cleanupRoom(state, room);
   if (removed && handOff) ensureHost(io, state, room);
   return removed;
+};
+
+export const vacateSeat = (options: {
+  state: SfuState;
+  room: Room;
+  userId: string;
+  sender: Sender;
+  replacedBy?: string;
+}): void => {
+  const { state, room, userId, sender, replacedBy } = options;
+  const roomKey = room.channelId;
+  for (const removal of room.apps.clearUserAwareness(userId)) {
+    sender.to(stageChannelOf(roomKey)).emit("apps:awareness", {
+      appId: removal.appId,
+      awarenessUpdate: removal.awarenessUpdate,
+    } satisfies AppsAwarenessData);
+  }
+
+  room.removeClient(userId);
+  if (replacedBy) {
+    state.transcriptRelays.handOver({ roomKey, fromUserId: userId, toUserId: replacedBy });
+    return;
+  }
+  state.transcriptRelays.releaseSeat({ roomKey, userId }).catch((error) => {
+    Logger.warn(`Transcript SFU relay stop for ${userId} in room ${roomKey} failed: ${error}`);
+  });
+};
+
+export const tellWhoLeft = (options: {
+  room: Room;
+  seat: Client;
+  peers: Peers;
+  replacedBy?: string;
+}): void => {
+  const { room, seat, peers, replacedBy } = options;
+  if (seat.isWebinarAttendee) return;
+  peers.emit("userLeft", { userId: seat.id, roomId: room.id, ...(replacedBy ? { replacedBy } : {}) });
 };
 
 /**
@@ -1224,39 +1271,20 @@ export const teardownClient = (options: {
   // The socket of a seat that is moving to another room. It is not told that
   // the seat left.
   leaving?: Socket;
+  replacedBy?: string;
 }): { removed: boolean; wasAdmin: boolean } => {
-  const { io, state, room, userId, leaving } = options;
+  const { io, state, room, userId, leaving, replacedBy } = options;
   const target = room.getClient(userId);
-  // Cancel any in-flight disconnect grace so the timer cannot run again.
-  room.clearPendingDisconnect(userId);
+  room.regainLine(userId);
   if (!target) return { removed: false, wasAdmin: false };
 
-  const roomChannelId = room.channelId;
   const wasAdmin = target instanceof Admin && !target.isObserver;
-  const peersIn = (channel: string): Peers => (leaving ?? io).to(channel);
-  const peers = peersIn(roomChannelId);
+  const sender = leaving ?? io;
+  const peers: Peers = sender.to(room.channelId);
 
-  // Clear awareness before removing the client so peers stop seeing its cursor.
-  for (const removal of room.apps.clearUserAwareness(userId)) {
-    peersIn(stageChannelOf(roomChannelId)).emit("apps:awareness", {
-      appId: removal.appId,
-      awarenessUpdate: removal.awarenessUpdate,
-    } satisfies AppsAwarenessData);
-  }
-
-  room.removeClient(userId);
-  state.transcriptRelays
-    .releaseSeat({ roomKey: roomChannelId, userId })
-    .catch((error) => {
-      Logger.warn(
-        `Transcript SFU relay stop for ${userId} in room ${roomChannelId} failed: ${error}`,
-      );
-    });
+  vacateSeat({ state, room, userId, sender, replacedBy });
   runDetached("Syncing the room's transcript relay", () => state.transcriptRelays.syncRoom(room));
-
-  if (!target.isWebinarAttendee) {
-    peers.emit("userLeft", { userId, roomId: room.id });
-  }
+  tellWhoLeft({ room, seat: target, peers, replacedBy });
   emitWebinarAttendeeCountChanged(io, state, room);
   emitWebinarFeedChanged(io, state, room);
   const quality = room.updateVideoQuality();
@@ -1458,6 +1486,7 @@ export const closeProducerForMediaKey = (options: {
   }
   const producer = target.getProducer(kind, type);
   if (!producer) {
+    if (type === "webcam") turnOff(room, target, kind);
     return { closed: false };
   }
   const producerId = producer.id;
@@ -1466,6 +1495,7 @@ export const closeProducerForMediaKey = (options: {
     return { closed: false };
   }
   room.removeProducerIndexById(producerId);
+  if (type === "webcam") target.turnedOffByHost.add(kind);
   if (kind === "video" && type === "screen") {
     room.clearScreenShareProducer(producerId);
   }

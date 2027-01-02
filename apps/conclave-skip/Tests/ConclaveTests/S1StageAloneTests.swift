@@ -137,22 +137,22 @@ struct S1StageAloneTests {
         #expect(StageAlonePolicy.usesCompactLayout(androidHand, titleLine: 28, statusLine: 20))
         #expect(StageAlonePolicy.titleLineLimit(androidHand, titleLine: 28, statusLine: 20) == 2)
         #expect(StageAlonePolicy.compositionHeight(compact: true, titleLines: 2, titleLine: 28, statusLine: 20) == 80)
-        #expect(StageAlonePolicy.compositionHeight(compact: false, titleLines: 1, titleLine: 28, statusLine: 20) == 136)
+        #expect(StageAlonePolicy.compositionHeight(compact: false, titleLines: 1, titleLine: 28, statusLine: 20) == 196)
         #expect(StageAlonePolicy.usesCompactLayout(androidHand, titleLine: 28 * 1.3, statusLine: 20 * 1.3))
         #expect(StageAlonePolicy.titleLineLimit(androidHand, titleLine: 28 * 1.3, statusLine: 20 * 1.3) == 1)
 
         let androidBare = StageViewport(width: 891, height: 411, insetTop: 24 + 60, insetBottom: 24 + 76, insetLeading: 0,
                                         insetTrailing: 0, widthClass: StageSizeClass.expanded, heightClass: StageSizeClass.compact,
                                         placement: .bottomBar)
-        #expect(!StageAlonePolicy.usesCompactLayout(androidBare, titleLine: 28, statusLine: 20))
-        #expect(StageAlonePolicy.titleLineLimit(androidBare, titleLine: 28, statusLine: 20) == 1)
+        #expect(StageAlonePolicy.usesCompactLayout(androidBare, titleLine: 28, statusLine: 20))
+        #expect(StageAlonePolicy.titleLineLimit(androidBare, titleLine: 28, statusLine: 20) == 2)
 
         let iosHand = StageViewportPolicy.iOS(contentWidth: 750, contentHeight: 369,
                                               safeArea: StageChromeInsets(top: 0, bottom: 21, leading: 47, trailing: 47),
                                               regularWidth: false, compactHeight: true, topReserve: 108, barReserve: 64,
                                               trailingReserve: 64)
         #expect(iosHand.height == 390 && iosHand.insetTop == 108 && StageAlonePolicy.bandHeight(iosHand) == 173)
-        #expect(!StageAlonePolicy.usesCompactLayout(iosHand, titleLine: 28, statusLine: 20))
+        #expect(StageAlonePolicy.usesCompactLayout(iosHand, titleLine: 28, statusLine: 20))
         #expect(StageAlonePolicy.titleLineLimit(iosHand, titleLine: 28, statusLine: 20) == 2)
         let ax2Title = 28.0 * 39.0 / 22.0
         let ax2Status = 20.0 * 30.0 / 15.0
@@ -194,9 +194,62 @@ struct S1StageAloneTests {
         #expect(StageAlonePolicy.titleLineLimit(androidHand, titleLine: 56, statusLine: 40) == 1)
     }
 
-    @Test func theAloneFilesAreStaticAndOfferNoShareOrCopy() throws {
-        let labels = Mirror(reflecting: StageAloneSnapshot(slotId: "p:you", roomLabel: "abc", seed: "abc")).children.compactMap { $0.label }
-        #expect(labels == ["slotId", "roomLabel", "seed"])
+    @Test func beingAloneOffersTheInviteUntilSomebodyComesAndSaysWhenEveryoneLeft() throws {
+        let cameraOff = presenter(solo())
+        #expect(cameraOff.alone?.phase == .nobodyYet && cameraOff.notices.banner == nil)
+
+        let stage = presenter(solo(cameraOn: true))
+        let invite = try #require(stage.notices.banner)
+        #expect(invite.kind == NoticeKind.invite && invite.detail == StageAlonePhase.nobodyYet.rawValue)
+        #expect(invite.actions.map(\.id) == [NoticeAction.shareInvite])
+        stage.apply(solo())
+        #expect(stage.notices.banner == nil && stage.alone?.phase == .nobodyYet)
+
+        stage.apply(StageFixtureScript.base(count: 2, localCameraOn: true))
+        #expect(stage.notices.banner == nil && stage.alone == nil)
+        stage.apply(solo(cameraOn: true))
+        #expect(stage.notices.banner?.detail == StageAlonePhase.everyoneLeft.rawValue)
+        stage.apply(solo())
+        #expect(stage.alone?.phase == .everyoneLeft)
+        stage.reset()
+        stage.apply(solo())
+        #expect(stage.alone?.phase == .nobodyYet)
+    }
+
+    private func webinarHost(cameraOn: Bool, viewers: Int, viewerLink: String = "https://conclave.acmvit.in/w/launch") -> StageInputs {
+        StageFixtureScript.copy(solo(cameraOn: cameraOn), isWebinarEnabled: true, viewerLink: viewerLink, viewerCount: viewers)
+    }
+
+    @Test func aWebinarHostWithViewersIsNotToldThatNobodyIsHere() {
+        for cameraOn in [true, false] {
+            let stage = presenter(webinarHost(cameraOn: cameraOn, viewers: 3))
+            #expect(stage.alone == nil && stage.notices.banner == nil)
+        }
+        let stage = presenter(webinarHost(cameraOn: false, viewers: 3))
+        stage.apply(webinarHost(cameraOn: false, viewers: 0))
+        #expect(stage.alone?.phase == .everyoneLeft)
+    }
+
+    @Test func aWebinarHostWithoutViewersIsOfferedOnlyTheViewerLink() throws {
+        let link = "https://conclave.acmvit.in/w/launch"
+        let cameraOn = presenter(webinarHost(cameraOn: true, viewers: 0))
+        #expect(cameraOn.notices.banner?.kind == NoticeKind.invite && cameraOn.layout.inviteLink == link)
+        #expect(presenter(webinarHost(cameraOn: false, viewers: 0)).alone?.inviteLink == link)
+        #expect(presenter(webinarHost(cameraOn: true, viewers: 0, viewerLink: "")).notices.banner == nil)
+        #expect(presenter(webinarHost(cameraOn: false, viewers: 0, viewerLink: "")).alone?.inviteLink == "")
+        #expect(presenter(solo()).alone?.inviteLink == StageFixtureScript.meetingLink)
+    }
+
+    @Test func theCallTellsTheStageAboutItsViewersAndTheirLink() {
+        let viewModel = isolatedViewModel()
+        viewModel.state.roomId = "room-a"
+        viewModel.state.isWebinarEnabled = true
+        #expect(viewModel.makeStageInputs().inviteLink == "")
+        viewModel.state.webinarLinkURL = "https://conclave.acmvit.in/w/launch"
+        #expect(viewModel.makeStageInputs().inviteLink == "https://conclave.acmvit.in/w/launch")
+        #expect(!viewModel.makeStageInputs().hasViewers)
+        viewModel.state.webinarAttendeeCount = 2
+        #expect(viewModel.makeStageInputs().hasViewers)
     }
 
     @Test func theToastLaneSitsAboveTheControlBarAndClearsTileNameTags() throws {

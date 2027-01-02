@@ -808,6 +808,7 @@ export interface UserLeftNotification {
 
 export interface ChatMessage {
   id: string;
+  sendId?: string;
   userId: string;
   displayName: string;
   content: string;
@@ -899,6 +900,7 @@ export interface SendChatData {
   replyTo?: ChatReplyPreview;
   ttsVoiceToken?: string;
   suppressEmbeds?: boolean;
+  sendId?: string;
 }
 
 export interface ChatMessageNotification extends ChatMessage {}

@@ -14,6 +14,13 @@ import { ToolEngine } from "../../core/tools/engine";
 import { getPageElements, removeElement, updateElement } from "../../core/doc/index";
 import { useWhiteboardElements } from "../../shared/hooks/useWhiteboardElements";
 import { renderCanvas } from "../renderer/renderCanvas";
+import {
+  BOARD_FONT_STACK,
+  getMaxStickyScroll,
+  growStickyToText,
+  STICKY_LINE_HEIGHT,
+  STICKY_TEXT_INSET,
+} from "../renderer/stickyText";
 import type { AppUser } from "../../../../sdk/types/index";
 import { getColorForUser } from "../../core/presence/colors";
 import type { ArrowElement, StickyElement, TextElement, WhiteboardElement } from "../../core/model/types";
@@ -75,8 +82,6 @@ type EditableElement = TextElement | StickyElement;
 const isEditableElement = (element: WhiteboardElement): element is EditableElement =>
   element.type === "text" || element.type === "sticky";
 
-const FONT_STACK = 'Virgil, "Segoe Print", "Comic Sans MS", "Marker Felt", cursive';
-const STICKY_TEXT_INSET = 8;
 const MOVE_WRITE_INTERVAL_MS = 16;
 const RESIZE_HANDLE_HIT_RADIUS = 8;
 const ROTATE_HANDLE_OFFSET = 26;
@@ -121,7 +126,7 @@ const measureTextBounds = (text: string, fontSize: number) => {
   );
   const longestLineWidth = context
     ? (() => {
-        context.font = `${fontSize}px ${FONT_STACK}`;
+        context.font = `${fontSize}px ${BOARD_FONT_STACK}`;
         return lines.reduce((max, line) => {
           const value = line.length > 0 ? line : " ";
           return Math.max(max, context.measureText(value).width);
@@ -136,18 +141,10 @@ const measureTextBounds = (text: string, fontSize: number) => {
   };
 };
 
-const getStickyTextHeight = (element: StickyElement) => {
-  const lines = element.text.split("\n");
-  return Math.max(element.fontSize * 1.3, lines.length * element.fontSize * 1.3);
-};
-
-const getStickyViewportHeight = (element: StickyElement) => {
-  return Math.max(0, element.height - STICKY_TEXT_INSET * 2);
-};
-
-const getMaxStickyScroll = (element: StickyElement) => {
-  return Math.max(0, Math.ceil(getStickyTextHeight(element) - getStickyViewportHeight(element)));
-};
+const withText = (element: EditableElement, text: string): EditableElement =>
+  element.type === "sticky"
+    ? growStickyToText({ ...element, text })
+    : { ...element, text, ...measureTextBounds(text || " ", element.fontSize) };
 
 type ResizableElement = Extract<
   WhiteboardElement,
@@ -840,25 +837,13 @@ export function WhiteboardCanvas({
         item.id === editingElementId && isEditableElement(item)
     );
     const text = editingText.replace(/\r\n/g, "\n");
-    if (element) {
-      if (element.type === "text") {
-        if (text.trim().length === 0) {
-          removeElement(doc, pageId, element.id);
-          if (selectedId === element.id) {
-            setSelectedId(null);
-          }
-        } else {
-          const bounds = measureTextBounds(text, element.fontSize);
-          updateElement(doc, pageId, {
-            ...element,
-            text,
-            width: bounds.width,
-            height: bounds.height,
-          });
-        }
-      } else {
-        updateElement(doc, pageId, { ...element, text });
+    if (element?.type === "text" && text.trim().length === 0) {
+      removeElement(doc, pageId, element.id);
+      if (selectedId === element.id) {
+        setSelectedId(null);
       }
+    } else if (element && element.text !== text) {
+      updateElement(doc, pageId, withText(element, text));
     }
     setEditingElementId(null);
     setEditingText("");
@@ -874,17 +859,7 @@ export function WhiteboardCanvas({
       );
       if (!element) return;
       const text = value.replace(/\r\n/g, "\n");
-      if (element.type === "text") {
-        const bounds = measureTextBounds(text.length > 0 ? text : " ", element.fontSize);
-        updateElement(doc, pageId, {
-          ...element,
-          text,
-          width: bounds.width,
-          height: bounds.height,
-        });
-      } else {
-        updateElement(doc, pageId, { ...element, text });
-      }
+      updateElement(doc, pageId, withText(element, text));
     },
     [doc, editingElementId, pageId]
   );
@@ -1479,7 +1454,7 @@ export function WhiteboardCanvas({
         ),
         color: editingElement.color,
         fontSize: editingElement.fontSize,
-        fontFamily: FONT_STACK,
+        fontFamily: BOARD_FONT_STACK,
         lineHeight: "1.3",
         border: "none",
         borderRadius: 0,
@@ -1499,14 +1474,14 @@ export function WhiteboardCanvas({
 
     return {
       position: "absolute",
-      left: editingElement.x + 8,
-      top: editingElement.y + 8,
-      width: Math.max(60, editingElement.width - 16),
-      height: Math.max(40, editingElement.height - 16),
+      left: editingElement.x + STICKY_TEXT_INSET,
+      top: editingElement.y + STICKY_TEXT_INSET,
+      width: Math.max(60, editingElement.width - STICKY_TEXT_INSET * 2),
+      height: Math.max(40, editingElement.height - STICKY_TEXT_INSET * 2),
       color: editingElement.textColor,
       fontSize: editingElement.fontSize,
-      fontFamily: FONT_STACK,
-      lineHeight: "1.25",
+      fontFamily: BOARD_FONT_STACK,
+      lineHeight: STICKY_LINE_HEIGHT,
       border: "none",
       borderRadius: 6,
       backgroundColor: "transparent",

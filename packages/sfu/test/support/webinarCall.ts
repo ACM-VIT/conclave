@@ -59,9 +59,9 @@ export const moveToAudience = async (host: Seat, speaker: Awaited<ReturnType<typ
 
 export const loseConnection = async (sfu: Sfu, seat: Seat, roomId = ROOM) => {
   const room = sfu.state.rooms.get(`conclave:${roomId}`)!;
-  const pending = room.pendingDisconnects.size;
+  const pending = room.lostLines.size;
   seat.socket.io.engine.close();
-  await vi.waitFor(() => expect(room.pendingDisconnects.size).toBe(pending + 1));
+  await vi.waitFor(() => expect(room.lostLines.size).toBe(pending + 1));
 };
 
 export const scheduled = async (

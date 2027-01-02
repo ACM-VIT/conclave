@@ -39,6 +39,7 @@ import {
   captureDisplayMedia,
   captureGeneration,
   holdClone,
+  canShareScreen,
   isCaptureReleased,
   wasReturnedSince,
 } from "../lib/media-captures";
@@ -46,7 +47,7 @@ import { createCameraSession, type CameraCaptureHolder, type CameraSession } fro
 import { captureOrDefault } from "../lib/picked-device";
 import { installProducer } from "../lib/producer-slot";
 import type { DeviceIntentStore } from "../lib/device-intent";
-import { deviceClaims } from "../lib/device-claim";
+import { deviceClaims, type DeviceClaim } from "../lib/device-claim";
 import {
   clearMediaDeviceError,
   createMediaDeviceError,
@@ -210,9 +211,7 @@ interface UseMeetMediaOptions {
   isPublishingJoinMedia?: boolean;
 }
 
-type MediaToggleAnswer =
-  | { ok: true }
-  | { ok: false; answered: boolean; error: string };
+type MediaToggleAnswer = { success: boolean } | { error: string };
 
 export type ProducerTransportEnsureOptions = {
   forCameraPublish?: boolean;
@@ -1136,69 +1135,41 @@ export function useMeetMedia({
     hold.ready.then(hold.release, hold.release);
   }, [getAudioContext]);
 
-  const emitToggleMedia = useCallback(
-    (
-      eventName: "toggleMute" | "toggleCamera",
-      producerId: string,
-      paused: boolean,
-      timeoutMs: number,
-    ) => {
+  const emitToggleCamera = useCallback(
+    (producerId: string, paused: boolean) => {
       const socket = socketRef.current;
       if (!socket || !socket.connected) {
-        return Promise.resolve<MediaToggleAnswer>({
+        return Promise.resolve<{ ok: boolean; error?: string }>({
           ok: false,
-          answered: false,
           error: "Socket not connected",
         });
       }
 
-      return new Promise<MediaToggleAnswer>((resolve) => {
+      return new Promise<{ ok: boolean; error?: string }>((resolve) => {
         let settled = false;
         const timeout = window.setTimeout(() => {
           if (settled) return;
           settled = true;
-          resolve({ ok: false, answered: false, error: `${eventName} timeout` });
-        }, timeoutMs);
+          resolve({ ok: false, error: "toggleCamera timeout" });
+        }, TOGGLE_CAMERA_ACK_TIMEOUT_MS);
 
         socket.emit(
-          eventName,
+          "toggleCamera",
           { producerId, paused },
-          (response: { success: boolean } | { error: string }) => {
+          (response: MediaToggleAnswer) => {
             if (settled) return;
             settled = true;
             window.clearTimeout(timeout);
             if ("error" in response) {
-              resolve({ ok: false, answered: true, error: response.error });
+              resolve({ ok: false, error: response.error });
               return;
             }
             resolve({ ok: true });
-          }
+          },
         );
       });
     },
-    [socketRef]
-  );
-
-  const emitToggleMute = useCallback(
-    (producerId: string, paused: boolean) =>
-      emitToggleMedia(
-        "toggleMute",
-        producerId,
-        paused,
-        TOGGLE_MUTE_ACK_TIMEOUT_MS,
-      ),
-    [emitToggleMedia],
-  );
-
-  const emitToggleCamera = useCallback(
-    (producerId: string, paused: boolean) =>
-      emitToggleMedia(
-        "toggleCamera",
-        producerId,
-        paused,
-        TOGGLE_CAMERA_ACK_TIMEOUT_MS,
-      ),
-    [emitToggleMedia],
+    [socketRef],
   );
 
   const closeLocalAudioProducerForReplacement = useCallback(
@@ -1220,39 +1191,65 @@ export function useMeetMedia({
     [audioProducerRef, intentionalLocalProducerCloseIdsRef, socketRef],
   );
 
+  const microphoneSendRef = useRef<DeviceClaim | null>(null);
   const sendMicrophoneChoice = useCallback(
     async (producer: Producer) => {
       const claim = claimDevice("audio");
+      microphoneSendRef.current = claim;
       const paused = !microphoneChosen();
       const isCurrent = () =>
+        microphoneSendRef.current === claim &&
         claimIsCurrent(claim) &&
         !producer.closed &&
         audioProducerRef.current?.id === producer.id;
 
-      do {
-        const result = await emitToggleMute(producer.id, paused);
-        if (result.ok || !isCurrent()) return;
-        if (result.answered) {
-          console.warn(
-            "[Meets] The server refused the microphone state; replacing the producer:",
-            { paused, error: result.error },
-          );
-          closeLocalAudioProducerForReplacement(producer);
-          requestAudioProducerRecovery();
-          return;
-        }
-      } while (socketRef.current?.connected);
+      const answer = await new Promise<MediaToggleAnswer | null>((resolve) => {
+        let resend: number | undefined;
+        const settle = (value: MediaToggleAnswer | null) => {
+          window.clearTimeout(resend);
+          resolve(value);
+        };
+        const send = () => {
+          const socket = socketRef.current;
+          if (!isCurrent() || !socket?.connected) {
+            settle(null);
+            return;
+          }
+          resend = window.setTimeout(send, TOGGLE_MUTE_ACK_TIMEOUT_MS);
+          socket.emit("toggleMute", { producerId: producer.id, paused }, settle);
+        };
+        send();
+      });
+      if (!answer || !("error" in answer) || !isCurrent()) return;
+      console.warn(
+        "[Meets] The server refused the microphone state; replacing the producer:",
+        { paused, error: answer.error },
+      );
+      closeLocalAudioProducerForReplacement(producer);
+      requestAudioProducerRecovery();
     },
     [
       audioProducerRef,
       claimDevice,
       claimIsCurrent,
       closeLocalAudioProducerForReplacement,
-      emitToggleMute,
       microphoneChosen,
       requestAudioProducerRecovery,
       socketRef,
     ],
+  );
+
+  const applyMicrophoneChoice = useCallback(
+    (producer: Producer, publishedPaused: boolean) => {
+      const paused = !microphoneChosen();
+      if (producer.track) setNoiseCancellationTrackEnabled(producer.track, !paused);
+      try {
+        if (paused) producer.pause();
+        else producer.resume();
+      } catch {}
+      if (paused !== publishedPaused) void sendMicrophoneChoice(producer);
+    },
+    [microphoneChosen, sendMicrophoneChoice],
   );
 
   const getPublishNetworkProfile =
@@ -4035,12 +4032,6 @@ export function useMeetMedia({
         }
 
         if (microphoneUnmuteDisabledRef.current) setIsMuted(true);
-        const pausedNow = !microphoneChosen();
-        setNoiseCancellationTrackEnabled(audioTrack, !pausedNow);
-        try {
-          if (pausedNow) audioProducer.pause();
-          else if (shouldStartPaused) audioProducer.resume();
-        } catch {}
 
         if (
           !installProducer(
@@ -4053,7 +4044,7 @@ export function useMeetMedia({
           removeCreatedTrackFromLocalStream();
           return;
         }
-        if (pausedNow !== shouldStartPaused) void sendMicrophoneChoice(audioProducer);
+        applyMicrophoneChoice(audioProducer, shouldStartPaused);
         createdTrack = null;
         setMediaError((current) => clearMediaDeviceError(current, "microphone"));
         audioProducer.on("transportclose", () => {
@@ -4125,7 +4116,7 @@ export function useMeetMedia({
     claimDevice,
     claimIsCurrent,
     settleClaim,
-    sendMicrophoneChoice,
+    applyMicrophoneChoice,
   ]);
 
   useEffect(() => {
@@ -6284,6 +6275,15 @@ export function useMeetMedia({
 
     if (screenSharePublishingDisabledRef.current) return;
 
+    if (!canShareScreen()) {
+      setMeetError({
+        code: "UNKNOWN",
+        message: "This browser can’t share your screen",
+        recoverable: true,
+      });
+      return;
+    }
+
     if (activeScreenShareId) {
       setMeetError({
         code: "UNKNOWN",
@@ -6554,7 +6554,11 @@ export function useMeetMedia({
         console.info("[Meets] Screen share cancelled by user");
       } else {
         logCallError("[Meets] Error starting screen share", err);
-        setMeetError(createMeetError(err, "MEDIA_ERROR"));
+        setMeetError({
+          code: "UNKNOWN",
+          message: "Couldn’t share your screen. Try again.",
+          recoverable: true,
+        });
       }
     } finally {
       screenShareStartInFlightRef.current = false;
@@ -6599,6 +6603,7 @@ export function useMeetMedia({
     runCameraTrackOperation,
     replaceWebcamProducerTopology,
     requestAudioProducerRecovery,
+    applyMicrophoneChoice,
     requestCameraProducerRecovery,
     prepareAudioPublishTrack,
     toggleMute,

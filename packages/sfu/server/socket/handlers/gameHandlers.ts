@@ -195,7 +195,7 @@ const collectAdminIds = (room: Room): string[] => {
 const collectReconnectingIds = (room: Room): string[] => {
   const ids: string[] = [];
   for (const client of room.clients.values()) {
-    if (client.socket.connected === false || room.hasPendingDisconnect(client.id)) {
+    if (client.socket.connected === false || room.isAbsent(client.id)) {
       ids.push(client.id);
     }
   }
