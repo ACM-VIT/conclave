@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { Awareness, encodeAwarenessUpdate } from "y-protocols/awareness";
 import * as Y from "yjs";
 import { closeRecordedCalls, sit, type Seat } from "./support/recordedCall.js";
-import { account, ROOM, speak, watch, webinar } from "./support/webinarCall.js";
+import { account, moveToAudience, ROOM, speak, watch, WATCHING, watchAs, webinar } from "./support/webinarCall.js";
 
 vi.mock("../utilities/createWorkers.js", async (original) => ({
   ...(await original<object>()),
@@ -78,4 +78,23 @@ it("shows viewers that a page is shared, and not where to control it", async () 
   const received = ben.seat.person.received.map(({ text }) => text).join();
   expect(received).not.toContain("vnc.example.test");
   expect(received).not.toContain("example.org/plan");
+});
+
+it("sends a player who was moved to the audience no more private views of the game", async () => {
+  const { sfu, host, slug } = await webinar({ publicAccess: true });
+  const ben = await speak(sfu, host, account("Ben"));
+  await host.ask("game:start", { gameId: "wordle" });
+  await ben.seat.heard("game:view");
+  await moveToAudience(host, ben);
+  const { seat, answer } = await watchAs(sfu, slug, account("Ben"));
+  expect(answer).toMatchObject(WATCHING);
+  const room = sfu.state.rooms.get(`conclave:${ROOM}`)!;
+  expect(room.gameSession?.hasPlayer(ben.userId)).toBe(true);
+  expect(room.getClient(ben.userId)?.isWebinarAttendee).toBe(true);
+
+  const before = host.events.length;
+  await host.ask("game:move", { gameId: "wordle", type: "start" });
+  await host.heard("game:view", undefined, before);
+  await seat.ask("game:getState");
+  expect(seat.events.filter(({ event }) => event === "game:view")).toEqual([]);
 });

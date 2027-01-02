@@ -220,7 +220,7 @@ const broadcastGame = (io: SocketIOServer, room: Room): void => {
   io.to(stageChannelOf(room.channelId)).emit("game:state", publicGameState(room, session, now));
   for (const player of session.getPlayers()) {
     const client = room.clients.get(player.id);
-    if (!client) continue;
+    if (!client || !isOnStage(client)) continue;
     client.socket.emit("game:view", {
       gameId: session.gameId,
       view: session.getPlayerView(player.id, now),
