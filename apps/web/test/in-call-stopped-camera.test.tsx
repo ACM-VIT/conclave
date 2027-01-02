@@ -234,6 +234,46 @@ describe("a stopped camera has one owner", () => {
     expect([notLive(world, call()), unwanted(world, call())]).toEqual([[], []]);
   });
 
+  it("does not come back in the place of another camera the person chose while the call was reconnecting", async () => {
+    world.deadCameras.add("default");
+    await pass(5_500);
+    const reopened = openedCameras().at(-1)!;
+    expect(reopened).toMatchObject({ deviceId: "default", readyState: "live" });
+    call().refs.reconnectInFlightRef.current = true;
+    await act(async () => call().state.setConnectionState("reconnecting"));
+    await act(async () => call().switchDevice("video", "cam-2"));
+    expect(openedCameras().at(-1)).toBe(reopened);
+    world.deadCameras.clear();
+    call().refs.reconnectInFlightRef.current = false;
+    await act(async () => call().state.setConnectionState("joined"));
+    await pass(2_000);
+    expect(reopened.readyState).toBe("ended");
+    expect(camera()?.deviceId).toBe("cam-2");
+    expect([notLive(world, call()), unwanted(world, call())]).toEqual([[], []]);
+  });
+
+  it("keeps the camera that a second try opened when the first try answers late", async () => {
+    world.deadCameras.add("default");
+    world.holds.add("capture");
+    await pass(12_000);
+    await act(async () => call().media.stoppedCamera.tryAgain());
+    expect(world.pending.map(({ hold }) => hold)).toEqual(["capture", "capture"]);
+    world.holds.clear();
+    await act(async () => world.releaseOne(1));
+    await rig.settle();
+    const second = openedCameras().at(-1)!;
+    expect(second.readyState).toBe("live");
+    await act(async () => world.releaseAll());
+    await rig.settle();
+    const first = openedCameras().at(-1)!;
+    expect(first).not.toBe(second);
+    expect(first.readyState).toBe("ended");
+    world.deadCameras.clear();
+    await pass(1_000);
+    expect(camera()).toBe(second);
+    expect([notLive(world, call()), unwanted(world, call())]).toEqual([[], []]);
+  });
+
   it("does not turn off the other camera the person chose when its own refusal comes late", async () => {
     world.deadCameras.add("default");
     world.holds.add("capture");
