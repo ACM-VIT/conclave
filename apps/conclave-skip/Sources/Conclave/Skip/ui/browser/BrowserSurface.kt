@@ -263,8 +263,6 @@ private fun BoxScope.BrowserStateOverlay(browser: BrowserStagePresenter, model: 
             ActivityStatusBlockKind.none -> Box(Modifier.fillMaxSize())
         }
     }
-    ActivityStatusChip(conclaveString("br_reconnecting"), showsLock = false, identifier = "browser.reconnecting",
-        visible = BrowserChromePolicy.showsReconnectingChip(model), reduceMotion = removeAnimations)
 }
 
 @Composable

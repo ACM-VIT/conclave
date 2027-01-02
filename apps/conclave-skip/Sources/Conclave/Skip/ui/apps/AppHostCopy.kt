@@ -6,7 +6,6 @@ internal fun appHostTagResource(tag: AppHostTag): String? = when (tag) {
     AppHostTag.none -> null
     AppHostTag.viewOnly -> "app_view_only"
     AppHostTag.lockedForOthers -> "app_locked_others"
-    AppHostTag.reconnecting -> "ds_state_reconnecting"
 }
 
 internal fun appHostToolResource(tool: AppWhiteboardTool): String = when (tool) {

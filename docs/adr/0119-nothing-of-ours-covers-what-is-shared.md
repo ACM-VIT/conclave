@@ -29,7 +29,7 @@ On Android the top bar also holds the banners (ADR 0083), and some of them stay 
 
 **Messages keep off the picture where there is a place for them.** With the people below, a message lies over the people. With the people beside, it lies under the picture and not over the people. On a short window there is no free place, and there it covers the lowest edge of the picture for the few seconds it stays. On Android a banner follows [ADR 0083](0083-android-banners-stay-off-an-open-activity.md).
 
-A lost line is told once, by the banner of the call. A game does not repeat it inside its own area, because the second notice moved the game down and the banner lay on top of it.
+A lost line is told once, by the banner of the call. A game does not repeat it inside its own area, because the second notice moved the game down and the banner lay on top of it. The whiteboard, the other apps and the shared browser show their own notice only when their own connection is down and the call's is not.
 
 ## Consequences
 

@@ -5764,7 +5764,6 @@ final class MeetingViewModel {
             isHost: state.isAdmin,
             isAttendee: state.isWebinarAttendee,
             isLocked: state.isAppsLocked,
-            isReconnecting: !live,
             keepsAppDocuments: state.appsRevision != nil
         ))
     }

@@ -58,8 +58,7 @@ enum AppHostChromePolicy {
 
     static func chip(_ model: AppHostModel) -> AppHostTag {
         if isFailed(model) { return AppHostTag.none }
-        if model.phase == AppHostPhase.opening && model.tag != AppHostTag.reconnecting { return AppHostTag.none }
-        return model.tag
+        return model.phase == AppHostPhase.opening ? AppHostTag.none : model.tag
     }
 
     static func chipShowsLock(_ tag: AppHostTag) -> Bool {
@@ -97,10 +96,6 @@ enum BrowserChromePolicy {
         case .failed: return ActivityStatusBlock.failure(showsRetry: true, needsUpdate: false)
         case .loading, .live, .reconnecting: return ActivityStatusBlock.none
         }
-    }
-
-    static func showsReconnectingChip(_ model: BrowserStageModel) -> Bool {
-        return model.load == BrowserLoadState.reconnecting
     }
 
     static func canFocusKeyboard(_ model: BrowserStageModel) -> Bool {

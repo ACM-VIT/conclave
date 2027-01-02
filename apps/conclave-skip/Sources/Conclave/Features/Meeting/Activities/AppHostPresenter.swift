@@ -10,7 +10,7 @@ enum AppHostIssue: String, CaseIterable, Equatable {
 }
 
 enum AppHostTag: String, CaseIterable, Equatable {
-    case none, viewOnly, lockedForOthers, reconnecting
+    case none, viewOnly, lockedForOthers
 }
 
 enum AppHostCommandKind: String, CaseIterable, Equatable {
@@ -63,13 +63,12 @@ struct AppHostInputs: Equatable {
     let isHost: Bool
     let isAttendee: Bool
     let isLocked: Bool
-    let isReconnecting: Bool
     let keepsAppDocuments: Bool
 
     static func make(callSession: Int = 0, appId: String = "", isHost: Bool = false, isAttendee: Bool = false,
-                     isLocked: Bool = false, isReconnecting: Bool = false, keepsAppDocuments: Bool = false) -> AppHostInputs {
+                     isLocked: Bool = false, keepsAppDocuments: Bool = false) -> AppHostInputs {
         return AppHostInputs(callSession: callSession, appId: appId, isHost: isHost, isAttendee: isAttendee,
-                             isLocked: isLocked, isReconnecting: isReconnecting, keepsAppDocuments: keepsAppDocuments)
+                             isLocked: isLocked, keepsAppDocuments: keepsAppDocuments)
     }
 }
 
@@ -1414,8 +1413,7 @@ final class AppHostPresenter {
         return canEdit ? AppHostPhase.ready : AppHostPhase.readOnly
     }
 
-    static func tag(isReconnecting: Bool, isLocked: Bool, isHost: Bool) -> AppHostTag {
-        if isReconnecting { return AppHostTag.reconnecting }
+    static func tag(isLocked: Bool, isHost: Bool) -> AppHostTag {
         if isLocked { return isHost ? AppHostTag.lockedForOthers : AppHostTag.viewOnly }
         return AppHostTag.none
     }
@@ -1712,7 +1710,7 @@ final class AppHostPresenter {
             canLock: hasApp && inputs.isHost,
             closePending: closePending,
             lockPending: lockPending,
-            tag: hasApp ? AppHostPresenter.tag(isReconnecting: inputs.isReconnecting, isLocked: inputs.isLocked, isHost: inputs.isHost) : AppHostTag.none,
+            tag: hasApp ? AppHostPresenter.tag(isLocked: inputs.isLocked, isHost: inputs.isHost) : AppHostTag.none,
             bundleVersion: bundleVersion,
             editorCount: embedStatus.editorCount,
             nameCount: hasApp && inputs.appId == "wheel" && appStatus.kind == "wheel" ? appStatus.entries.count : 0,
@@ -2007,8 +2005,7 @@ enum AppHostFixtures {
         let locked = state == .whiteboardViewOnly || state == .whiteboardLockedHost
         relay.begin(appId: "whiteboard", callSessionId: "fixture-call", isReadOnly: locked && !host)
         relay.setUser(id: "fixture-you", name: "You")
-        presenter.apply(AppHostInputs.make(callSession: 1, appId: "whiteboard", isHost: host, isLocked: locked,
-                                           isReconnecting: state == .whiteboardReconnecting))
+        presenter.apply(AppHostInputs.make(callSession: 1, appId: "whiteboard", isHost: host, isLocked: locked))
         if state == .whiteboardReconnecting { relay.setConnection(live: false) }
         if state == .versionMismatch {
             presenter.apply(event: ActiveAppEvent.make(kind: ActiveAppEventKind.failed, appSessionId: relay.appSessionId,
