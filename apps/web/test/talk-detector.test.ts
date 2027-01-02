@@ -14,6 +14,10 @@ const melody: Sound = (seconds) => ({
   pitch: [196, 220, 247, 262][Math.floor(seconds * 2) % 4],
 });
 const drone: Sound = (seconds) => ({ ...talking(seconds), level: 0.2 });
+const thumps: Sound = (seconds) => ({
+  level: seconds % 0.5 < 0.35 ? 0.2 : 0,
+  pitch: 90 * (1 + 0.15 * Math.sin(2 * Math.PI * 5 * seconds)),
+});
 const room: Sound = (seconds) => ({ ...talking(seconds), level: 0.001 });
 
 const play = (sound: Sound) => {
@@ -45,6 +49,7 @@ describe("ADR 0109: what counts as talking on a muted microphone", () => {
   it.each([
     ["a melody of held notes", melody, 0],
     ["a voice that never pauses, like a hum or a fan", drone, 0],
+    ["a desk that thumps under the keys, whose pitch jumps about", thumps, 0],
     ["talk far away in a quiet room", room, 0],
     ["the other people's voices out of the loudspeaker", talking, 0.3],
   ])("is not %s", (_, sound, loudspeakerLevel) => {

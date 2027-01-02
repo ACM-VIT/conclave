@@ -22,6 +22,7 @@ const PITCH_REACH = (PITCH_WINDOW + LONGEST_PERIOD) * PITCH_STEP;
 const MIN_VOICING = 0.6;
 const SAME_VOICE_STEP = 0.15;
 const MIN_GLIDE = 0.0045;
+const MAX_GLIDE = 0.015;
 const MIN_GLIDES = 10;
 
 type Frame = { level: number; speech: boolean; period: number };
@@ -98,7 +99,9 @@ const soundsLikeTalking = (frames: readonly Frame[]): boolean => {
     const glide = Math.abs(Math.log(period / previous));
     return glide < SAME_VOICE_STEP ? [glide] : [];
   });
-  return glides.length > MIN_GLIDES && middleOf(glides) > MIN_GLIDE;
+  if (glides.length <= MIN_GLIDES) return false;
+  const glide = middleOf(glides);
+  return glide > MIN_GLIDE && glide < MAX_GLIDE;
 };
 
 export type TalkDetector = (samples: Float32Array, loudspeakerLevel: number) => boolean;
