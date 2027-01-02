@@ -13,11 +13,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -39,14 +37,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -306,15 +301,8 @@ internal fun SharePlaceholder(model: TileChromeModel, binding: RendererBinding, 
 @Composable
 internal fun ShareResetZoomChip(state: ShareZoomState, zoomable: Boolean, onReset: () -> Unit, modifier: Modifier = Modifier) {
     if (!zoomable || !state.settled.isZoomed) return
-    val density = LocalDensity.current
-    val direction = LocalLayoutDirection.current
-    val insets = WindowInsets.safeDrawing
-    val top = with(density) { insets.getTop(density).toDp() } + StageCanvasMetrics.TOP_RESERVE_DP.dp
-    val end = with(density) {
-        (if (direction == LayoutDirection.Ltr) insets.getRight(density, direction) else insets.getLeft(density, direction)).toDp()
-    } + 12.dp
     ConclaveStageChip(title = conclaveString("stg_reset_zoom"), identifier = "stage.share.resetZoom",
-        modifier = modifier.padding(top = top, end = end), onClick = onReset)
+        modifier = modifier.padding(DesignTokens.space8.dp), onClick = onReset)
 }
 
 @Composable

@@ -28,6 +28,7 @@ struct ConclaveTileChrome<Renderer: View, SelfViewAccessory: View>: View {
     let isSolo: Bool
     let showsHandBadge: Bool
     let overlayInsets: EdgeInsets
+    let isBare: Bool
     @ViewBuilder let renderer: () -> Renderer
     @ViewBuilder let selfViewAccessory: () -> SelfViewAccessory
 
@@ -35,7 +36,7 @@ struct ConclaveTileChrome<Renderer: View, SelfViewAccessory: View>: View {
          isSpotlight: Bool = false, cornerRadius: CGFloat = CGFloat(DesignTokens.radiusTile),
          actions: [ConclaveTileAction] = [], identifier: String, accessibilityName: String? = nil,
          isSolo: Bool = false, showsHandBadge: Bool = true,
-         overlayInsets: EdgeInsets = EdgeInsets(),
+         overlayInsets: EdgeInsets = EdgeInsets(), isBare: Bool = false,
          @ViewBuilder renderer: @escaping () -> Renderer,
          @ViewBuilder selfViewAccessory: @escaping () -> SelfViewAccessory) {
         self.model = model
@@ -49,6 +50,7 @@ struct ConclaveTileChrome<Renderer: View, SelfViewAccessory: View>: View {
         self.isSolo = isSolo
         self.showsHandBadge = showsHandBadge
         self.overlayInsets = overlayInsets
+        self.isBare = isBare
         self.renderer = renderer
         self.selfViewAccessory = selfViewAccessory
     }
@@ -64,18 +66,21 @@ struct ConclaveTileChrome<Renderer: View, SelfViewAccessory: View>: View {
                 if model.isCameraOff {
                     CameraOffFace(model: model, density: density, isSolo: isSolo, contentInsets: overlayInsets)
                 }
-                TileOverlays(model: model, speaking: speaking, variant: variant, density: density,
-                             showsName: !isSolo || !model.isCameraOff, showsHandBadge: showsHandBadge,
-                             selfViewAccessory: selfViewAccessory)
-                    .padding(overlayInsets)
-                    .padding(insetSpeakingRing ? CGFloat(DesignTokens.space8) : 0)
-                if variant == .selfView {
-                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .strokeBorder(HostingTheme.inCallBorder, lineWidth: 1)
+                if !isBare {
+                    TileOverlays(model: model, speaking: speaking, variant: variant, density: density,
+                                 showsName: !isSolo || !model.isCameraOff, showsHandBadge: showsHandBadge,
+                                 selfViewAccessory: selfViewAccessory)
+                        .padding(overlayInsets)
+                        .padding(insetSpeakingRing ? CGFloat(DesignTokens.space8) : 0)
+                    if variant == .selfView {
+                        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                            .strokeBorder(HostingTheme.inCallBorder, lineWidth: 1)
+                    }
+                    ConclaveSpeakingRing(state: speaking,
+                                         cornerRadius: insetSpeakingRing ? CGFloat(DesignTokens.radiusTile) : cornerRadius)
+                        .padding(insetSpeakingRing ? overlayInsets : EdgeInsets())
+                        .padding(insetSpeakingRing ? CGFloat(DesignTokens.space8) : 0)
                 }
-                ConclaveSpeakingRing(state: speaking, cornerRadius: insetSpeakingRing ? CGFloat(DesignTokens.radiusTile) : cornerRadius)
-                    .padding(insetSpeakingRing ? overlayInsets : EdgeInsets())
-                    .padding(insetSpeakingRing ? CGFloat(DesignTokens.space8) : 0)
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
         }

@@ -115,7 +115,8 @@ struct ParticipantTile: View {
                            isSolo: stage.kind == .solo && model.isLocal && !isShare,
                            showsHandBadge: !model.isLocal,
                            overlayInsets: EdgeInsets(top: CGFloat(insets.top), leading: CGFloat(insets.leading),
-                                                    bottom: CGFloat(insets.bottom), trailing: CGFloat(insets.trailing))) {
+                                                    bottom: CGFloat(insets.bottom), trailing: CGFloat(insets.trailing)),
+                           isBare: slot.role == .share) {
             ShareZoomContainer(zoom: zoom, isZoomable: zoomable, slotId: slot.id, stage: stage) {
                 RendererSlotView(slotId: slot.id, userId: slot.userId, isLocal: model.isLocal, isShare: isShare, fit: slot.fit,
                                  binding: binding, stage: stage, renderers: renderers)
@@ -154,7 +155,6 @@ struct ParticipantTile: View {
                 ShareSlotOverlays(zoom: zoom, model: model, stage: stage, isZoomable: zoomable, slotId: slot.id)
             }
         }
-        .modifier(ShareStripFade(stage: stage, role: slot.role))
         .modifier(SelfViewDragModifier(slot: slot, stage: stage))
     }
 

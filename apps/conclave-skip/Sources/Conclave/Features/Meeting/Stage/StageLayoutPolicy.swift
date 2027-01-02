@@ -83,8 +83,10 @@ enum StageLayoutPolicy {
         switch kind {
         case .grid:
             return StageCapacity(gridSlots: gridCap(viewport: viewport, viewMaxTiles: viewMaxTiles), railSlots: 0)
-        case .spotlight, .sidebar, .presentation, .game, .app, .browser:
+        case .spotlight, .sidebar:
             return StageCapacity(gridSlots: 0, railSlots: railCapacity(viewport: viewport))
+        case .presentation, .game, .app, .browser:
+            return StageCapacity(gridSlots: 0, railSlots: SharedStagePolicy.plan(viewport: viewport, kind: kind).capacity)
         case .solo, .oneOnOne, .attendeeWaiting, .attendeeLive:
             return StageCapacity(gridSlots: 0, railSlots: 0)
         }
@@ -143,7 +145,9 @@ enum StageLayoutPolicy {
             }
         }
         let gridFrames = kind == StageKind.grid ? gridFramesFor(viewport: viewport, slots: gridSlots) : []
-        let railFrames = railFramesFor(viewport: viewport, slots: railSlots)
+        let railFrames = SharedStagePolicy.isShared(kind)
+            ? SharedStagePolicy.frames(SharedStagePolicy.plan(viewport: viewport, kind: kind), slots: railSlots)
+            : railFramesFor(viewport: viewport, slots: railSlots)
         let mainFrame = mainFrameFor(viewport: viewport, kind: kind, hasRail: !railSlots.isEmpty)
         let selfLift = selfNameTagLift(viewport: viewport, kind: kind, slots: slots, corner: selfCorner)
         for slot in slots {
@@ -172,7 +176,10 @@ enum StageLayoutPolicy {
 
     static func mainFrameFor(viewport: StageViewport, kind: StageKind, hasRail: Bool) -> StageFrame {
         switch kind {
-        case .sidebar, .game, .app, .browser:
+        case .presentation, .game, .app, .browser:
+            return hasRail ? SharedStagePolicy.plan(viewport: viewport, kind: kind).shared
+                : SharedStagePolicy.sharedAlone(viewport: viewport, kind: kind)
+        case .sidebar:
             let area = contentFrame(viewport)
             if !hasRail { return area }
             let gap = StageLayoutPolicy.gap(viewport)

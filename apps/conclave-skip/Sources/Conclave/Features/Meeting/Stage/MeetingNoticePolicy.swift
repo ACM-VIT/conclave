@@ -353,6 +353,9 @@ enum NoticeLaneGeometryPolicy {
                 }
             }
         }
+        if let edge = SharedStagePolicy.peopleEdge(frames: frames, slots: slots) {
+            trailing = max(trailing, viewport.width - edge + selfViewGap)
+        }
         return NoticeLaneGeometry(bannerPlace: bannerPlace(viewport: viewport, slots: slots), bannerTop: viewport.insetTop,
                                   bannerBottom: viewport.insetBottom + StageLayoutPolicy.padding(viewport),
                                   toastBottom: viewport.insetBottom, toastLeading: leading, toastTrailing: trailing)
@@ -360,14 +363,16 @@ enum NoticeLaneGeometryPolicy {
 
     static func bannerPlace(viewport: StageViewport, slots: [StageSlot]) -> NoticeBannerPlace {
         var hasActivity = false
+        var hasShare = false
         var hasTiles = false
         for slot in slots {
             if slot.role == .activity { hasActivity = true }
+            if slot.role == .share { hasShare = true }
             if slot.role == .rail { hasTiles = true }
         }
-        if !hasActivity { return .stageTop }
+        if !hasActivity && !hasShare { return .stageTop }
         if !SpotlightRailPolicy.isStrip(viewport) { return .topBar }
-        return hasTiles ? .tileStrip : .stageTop
+        return hasActivity && hasTiles ? .tileStrip : .stageTop
     }
 }
 

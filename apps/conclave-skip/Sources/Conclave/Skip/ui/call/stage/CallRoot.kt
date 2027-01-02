@@ -197,7 +197,7 @@ private fun StageSurface(
         }
         NoticeLaneSuspension(stage, coverage)
         StageAnnouncementRegion(stage)
-        StageVisibilityReporter(stage, coverage, chrome, origin)
+        StageVisibilityReporter(stage, coverage, origin)
     }
 }
 
@@ -243,9 +243,8 @@ private fun stageAnnouncementText(announcement: StageAnnouncement): String = whe
 }
 
 @Composable
-private fun StageVisibilityReporter(stage: StagePresenter, coverage: PanelStageCoverage, chrome: StageChromeVisibilityState, origin: Offset) {
+private fun StageVisibilityReporter(stage: StagePresenter, coverage: PanelStageCoverage, origin: Offset) {
     val layout = stage.layout
-    val hidden = chrome.state.isHidden
     val inPip = PipController.inPipMode
 
     val choice = stage.pipTarget
@@ -253,14 +252,14 @@ private fun StageVisibilityReporter(stage: StagePresenter, coverage: PanelStageC
     val density = LocalDensity.current.density.toDouble()
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val isGroup = stage.pip.isGroup
-    val report = remember(layout, coverage, hidden, inPip, choice, isGroup, sizeRevision, density, rtl, origin) {
+    val report = remember(layout, coverage, inPip, choice, isGroup, sizeRevision, density, rtl, origin) {
         val viewport = stage.viewport
         val frames = StageLayoutPolicy.frames(viewport = viewport, kind = layout.kind, slots = layout.slots, selfCorner = layout.selfCorner)
         val pipTarget = PipTargetPolicy.frame(choice = choice, frames = frames, canvasWidth = viewport.width,
             originX = origin.x.toDouble(), originY = origin.y.toDouble(), scale = density, isRightToLeft = rtl,
             frameSize = stage.frameSizes.size(slotId = choice.slotId), isGroup = isGroup)
-        StageVisibilityPolicy.report(frames = frames, slots = layout.slots, viewport = viewport, kind = layout.kind,
-            coverage = coverage.rawValue, chromeHidden = hidden, isInPip = inPip, pipTarget = pipTarget)
+        StageVisibilityPolicy.report(frames = frames, slots = layout.slots, viewport = viewport,
+            coverage = coverage.rawValue, isInPip = inPip, pipTarget = pipTarget)
     }
     LaunchedEffect(report) {
         delay(StageVisibilityPolicy.debounceMillis.toLong())

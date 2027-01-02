@@ -36,7 +36,7 @@ internal object StageCanvasMetrics {
 }
 
 internal fun stageViewportFrom(
-    width: Double, height: Double, top: Double, bottom: Double, leading: Double, trailing: Double,
+    width: Double, height: Double, top: Double, bottom: Double, leading: Double, trailing: Double, controlsStay: Boolean = true,
 ): StageViewport {
     val widthClass = when {
         width < StageCanvasMetrics.MEDIUM_WIDTH_DP -> StageSizeClass.compact
@@ -55,6 +55,9 @@ internal fun stageViewportFrom(
         heightClass = heightClass,
 
         placement = StageChromePlacement.bottomBar,
+        passingControls = StageViewportPolicy.passingControls(
+            StageChromeInsets(top = StageCanvasMetrics.TOP_RESERVE_DP, bottom = StageCanvasMetrics.BAR_RESERVE_DP, leading = 0.0, trailing = 0.0),
+            heightClass = heightClass, controlsStay = controlsStay),
     )
 }
 
@@ -70,6 +73,7 @@ internal fun StageCanvas(stage: StagePresenter, renderers: StageRenderers, chrom
     val showsBrowserPage = stage.layout.activityKind == ActivityKind.browser.rawValue &&
         LocalActivitySession.current?.browserPage?.model?.isActive == true
     val insets = if (showsBrowserPage) WindowInsets.safeDrawing.exclude(WindowInsets.ime) else WindowInsets.safeDrawing
+    val accessibility = rememberSystemAccessibility().state()
     BoxWithConstraints(modifier.fillMaxSize()) {
         val scale = density.density.toDouble()
         val left = insets.getLeft(density, direction) / scale
@@ -81,6 +85,7 @@ internal fun StageCanvas(stage: StagePresenter, renderers: StageRenderers, chrom
             bottom = insets.getBottom(density) / scale,
             leading = if (direction == LayoutDirection.Ltr) left else right,
             trailing = if (direction == LayoutDirection.Ltr) right else left,
+            controlsStay = stage.controlsStay || accessibility.isScreenReaderRunning,
         )
 
         val inPip = PipController.inPipMode

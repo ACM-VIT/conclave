@@ -859,28 +859,25 @@ class VideoRenderingTests {
         for (role in listOf(StageSlotRole.grid, StageSlotRole.gridWide, StageSlotRole.spotlightMain, StageSlotRole.programFeed)) {
             for (hasRail in listOf(false, true)) {
                 assertEquals(role.rawValue, StageVideoBacking.Surface,
-                    StageVideoBackingPolicy.backing(role = role, hasRail = hasRail, fadesWithChrome = false))
+                    StageVideoBackingPolicy.backing(role = role, hasRail = hasRail))
             }
         }
     }
 
-    @Test fun railTilesGoOneLevelUpUnlessTheyFadeWithTheChrome() {
-        assertEquals(StageVideoBacking.OverlaySurface,
-            StageVideoBackingPolicy.backing(role = StageSlotRole.rail, hasRail = true, fadesWithChrome = false))
-        assertEquals(StageVideoBacking.Texture,
-            StageVideoBackingPolicy.backing(role = StageSlotRole.rail, hasRail = true, fadesWithChrome = true))
+    @Test fun railTilesGoOneLevelUp() {
+        assertEquals(StageVideoBacking.OverlaySurface, StageVideoBackingPolicy.backing(role = StageSlotRole.rail, hasRail = true))
     }
 
     @Test fun aFloatingTileTakesTheOverlayLevelOnlyWhenNoRailNeedsIt() {
         for (role in listOf(StageSlotRole.selfFloating, StageSlotRole.speakerInset)) {
-            assertEquals(StageVideoBacking.OverlaySurface, StageVideoBackingPolicy.backing(role = role, hasRail = false, fadesWithChrome = false))
-            assertEquals(StageVideoBacking.Texture, StageVideoBackingPolicy.backing(role = role, hasRail = true, fadesWithChrome = false))
+            assertEquals(StageVideoBacking.OverlaySurface, StageVideoBackingPolicy.backing(role = role, hasRail = false))
+            assertEquals(StageVideoBacking.Texture, StageVideoBackingPolicy.backing(role = role, hasRail = true))
         }
     }
 
     @Test fun tilesThatZoomOrHideStayLayersInTheWindow() {
         for (role in listOf(StageSlotRole.share, StageSlotRole.selfMinimized)) {
-            assertEquals(StageVideoBacking.Texture, StageVideoBackingPolicy.backing(role = role, hasRail = false, fadesWithChrome = false))
+            assertEquals(StageVideoBacking.Texture, StageVideoBackingPolicy.backing(role = role, hasRail = false))
         }
     }
 
@@ -907,7 +904,6 @@ class VideoRenderingTests {
                 for (corner in listOf("top-left", "top-right", "bottom-left", "bottom-right")) {
                     val frames = StageLayoutPolicy.frames(viewport = viewport, kind = kind, slots = skip.lib.Array(slots), selfCorner = corner)
                     val hasRail = StageVideoBackingPolicy.hasRail(slots)
-                    val compactHeight = StageLayoutPolicy.isCompactHeight(viewport)
                     for (later in slots.indices) {
                         for (earlier in 0 until later) {
                             val below = StageLayoutPolicy.find(slots[earlier].id, frames) ?: continue
@@ -915,8 +911,7 @@ class VideoRenderingTests {
                             if (!StageLayoutPolicy.overlaps(below, above)) continue
                             overlapsSeen += 1
                             val backings = listOf(slots[earlier], slots[later]).map { slot ->
-                                StageVideoBackingPolicy.backing(role = slot.role, hasRail = hasRail,
-                                    fadesWithChrome = ShareZoomPolicy.railHidesWithChrome(kind = kind, role = slot.role, isCompactHeight = compactHeight))
+                                StageVideoBackingPolicy.backing(role = slot.role, hasRail = hasRail)
                             }
                             if (backings.contains(StageVideoBacking.Texture)) continue
                             assertEquals("$kind ${slots[earlier].id} under ${slots[later].id} at $corner", StageVideoBacking.Surface, backings[0])

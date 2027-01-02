@@ -7,8 +7,6 @@ import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.VectorConverter
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -166,18 +164,11 @@ private fun ParticipantTile(
 
     val paused = model.isLocal && !isShare && !model.isCameraOff && stage.chrome.isCameraPaused
 
-    val chromeVisibility = LocalStageChromeVisibility.current
     val viewport = LocalStageViewport.current ?: stage.viewport
     val tileInsets = StageViewportPolicy.tileInsets(kind = kind, role = role, viewport = viewport)
-    val stripHides = !bare && role == StageSlotRole.rail
-        && ShareZoomPolicy.railHidesWithChrome(kind = kind, role = role, isCompactHeight = StageLayoutPolicy.isCompactHeight(viewport))
-    val stripHidden = stripHides && (chromeVisibility?.state?.isHidden ?: false)
     val reduceMotion = rememberReduceMotion()
-    val stripAlpha = animateFloatAsState(if (stripHidden) 0f else 1f,
-        if (reduceMotion || !stripHides) snap<Float>() else ConclaveMotion.chromeFade<Float>(), label = "stage.strip")
 
-    val stageBacking = StageVideoBackingPolicy.backing(role = role, hasRail = StageVideoBackingPolicy.hasRail(stage.layout.slots),
-        fadesWithChrome = stripHides || stripAlpha.value < 1f)
+    val stageBacking = StageVideoBackingPolicy.backing(role = role, hasRail = StageVideoBackingPolicy.hasRail(stage.layout.slots))
     val keptBacking = remember { KeptVideoBacking() }
     val backing = keptBacking.backing(stageBacking, isFloating = bare)
     val backedRadius = if (bare) 0f else with(LocalDensity.current) { stageCornerRadius(role).toPx() }
@@ -197,7 +188,6 @@ private fun ParticipantTile(
                 val offset = drag.offset.value
                 translationX = offset.x
                 translationY = offset.y
-                alpha = stripAlpha.value
             },
     ) {
         ConclaveTileChrome(
@@ -223,7 +213,7 @@ private fun ParticipantTile(
             showsHandBadge = !model.isLocal,
             overlayInsets = PaddingValues(start = tileInsets.leading.dp, top = tileInsets.top.dp,
                 end = tileInsets.trailing.dp, bottom = tileInsets.bottom.dp),
-            bare = bare,
+            bare = bare || role == StageSlotRole.share,
         ) {
             ShareZoomBox(zoom, zoomable, slot.id, stage, Modifier.fillMaxSize().graphicsLayer { alpha = if (minimized) 0f else 1f }) {
                 StageRendererSlot(slot.id, slot.userId, model.isLocal, isShare, slot.fit, binding, stage, renderers, backing,
