@@ -25,6 +25,8 @@ export class ConnectionCancelled extends Error {
   }
 }
 
+export class DialAgain extends ConnectionCancelled {}
+
 export const closeLine = (socket: Socket): void => {
   socket.io.engine.transport.close();
 };

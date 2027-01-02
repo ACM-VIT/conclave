@@ -46,6 +46,7 @@ import type { EarlyConnections } from "../lib/early-connection";
 import {
   closeLine,
   ConnectionCancelled,
+  DialAgain,
   openSfuSocket,
   openSfuSocketAfterOutage,
 } from "../lib/sfu-socket";
@@ -1317,7 +1318,6 @@ export function useMeetSocket({
   >(async () => "unread");
   const cancelPathProbeRef = useRef<(() => void) | null>(null);
   const reconnectBackoffCancelRef = useRef<(() => void) | null>(null);
-  const redialRef = useRef(false);
   const manualReconnectRetryRequestedRef = useRef(false);
   const retryReconnectRef = useRef<() => Promise<void>>(async () => {});
   const reconnectPhaseRef = useRef<ReconnectRecoveryPhase | null>(null);
@@ -9936,7 +9936,8 @@ export function useMeetSocket({
             resolve(socket);
           } catch (err) {
             if (!isWanted()) {
-              reject(new ConnectionCancelled());
+              const { reason } = request.signal;
+              reject(reason instanceof DialAgain ? reason : new ConnectionCancelled());
               return;
             }
             // Adopting the identity the token names is the expected way in:
@@ -10197,10 +10198,7 @@ export function useMeetSocket({
         isPausing: Boolean(cancelBackoff),
         isDialling: !socketRef.current?.connected,
       });
-      if (decision.redial) {
-        redialRef.current = true;
-        connectionRequestRef.current?.abort();
-      }
+      if (decision.redial) connectionRequestRef.current?.abort(new DialAgain());
       if (decision.markUserRetry) {
         manualReconnectRetryRequestedRef.current = true;
       }
@@ -10345,11 +10343,10 @@ export function useMeetSocket({
         }
         const attempt = reconnectAttemptsRef.current + 1;
         const delay =
-          attemptState.skipNextDelay || redialRef.current
+          attemptState.skipNextDelay
             ? 0
             : (attemptState.nextDelayOverrideMs ?? reconnectPauseMs(attempt));
         attemptState.skipNextDelay = false;
-        redialRef.current = false;
         attemptState.nextDelayOverrideMs = null;
         reconnectAttemptsRef.current = attempt;
 
@@ -10490,7 +10487,10 @@ export function useMeetSocket({
             finishRoomEnded(err.notice);
             return;
           }
-          if (redialRef.current) continue;
+          if (err instanceof DialAgain) {
+            attemptState.skipNextDelay = true;
+            continue;
+          }
           if (err instanceof JoinIdentityChangedError) {
             cleanupRoomResources({
               resetRoomId: false,
