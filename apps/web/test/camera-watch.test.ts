@@ -7,13 +7,16 @@ class Camera {
   readyState = "live";
   stats = { totalFrames: 0 };
   picturesLeft = Number.POSITIVE_INFINITY;
+  private due = 0;
   constructor(public fps = 30) {}
   stop() {
     this.readyState = "ended";
   }
   run(ms: number) {
     if (this.readyState !== "live") return;
-    const pictures = Math.min(this.picturesLeft, (this.fps * ms) / 1000);
+    this.due += (this.fps * ms) / 1000;
+    const pictures = Math.min(this.picturesLeft, Math.floor(this.due));
+    this.due -= Math.floor(this.due);
     this.picturesLeft -= pictures;
     this.stats.totalFrames += pictures;
   }
