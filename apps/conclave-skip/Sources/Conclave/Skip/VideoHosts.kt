@@ -7,7 +7,6 @@ import android.graphics.SurfaceTexture
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
-import android.view.Choreographer
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.TextureView
@@ -138,53 +137,23 @@ private val videoSurfaceDetachWait = VideoDetachWait(VideoDetachWait.LIMIT_MILLI
 internal class SurfaceVideoHost(
     context: Context, private val backend: VideoRenderBackend, overlay: Boolean,
     private val detachWait: VideoDetachWait = videoSurfaceDetachWait,
-) : SurfaceView(context), SurfaceHolder.Callback, VideoHost {
+) : SurfaceView(context), SurfaceHolder.Callback2, VideoHost {
     private val records = VideoHostRecords()
     private var released = false
-    private var fit = false
-    private var expectedFrame = RendererFrameSize.zero
-    var bufferSize = VideoBufferSize(0, 0)
-        private set
-    private var shownBufferSize: VideoBufferSize? = null
     private var presentationToken = 0
-    private var surfaceToken = 0
     private var surfaceLive = false
-    private var bufferSizeSettling = false
-    private var changedSinceLastFrame = false
-    private val settleFrame = object : Choreographer.FrameCallback {
-        override fun doFrame(frameTimeNanos: Long) {
-            if (changedSinceLastFrame) {
-                changedSinceLastFrame = false
-                Choreographer.getInstance().postFrameCallback(this)
-            } else {
-                bufferSizeSettling = false
-                updateBufferSize()
-            }
-        }
-    }
     private val renderer = VideoTileRenderer(
         backend = backend,
         letterboxInBuffer = true,
         backgroundRgb = DesignTokens.androidInCallBackground,
         onFrameSizeChanged = { width, height ->
-            videoHostMain.post {
-                if (released) return@post
-                records.frameSizeChanged(width, height)
-                updateBufferSize()
-            }
+            videoHostMain.post { if (!released) records.frameSizeChanged(width, height) }
         },
         onFirstFramePresented = { token ->
             videoHostMain.post {
                 if (released || !surfaceLive || token != presentationToken) return@post
                 hasFrame = true
                 onPicture?.invoke()
-            }
-        },
-        onBufferSizeShown = { token, width, height ->
-            videoHostMain.post {
-                if (released || !surfaceLive || token < surfaceToken) return@post
-                shownBufferSize = VideoBufferSize(width, height)
-                sizeBufferOnceSettled()
             }
         },
     )
@@ -203,14 +172,8 @@ internal class SurfaceVideoHost(
     }
 
     override fun setMirror(mirror: Boolean) { renderer.mirror = mirror }
-    override fun setCornerRadius(radius: Float) { renderer.cornerRadiusInViewPixels = radius }
-
-    override fun setFit(fit: Boolean) {
-        if (this.fit == fit) return
-        this.fit = fit
-        renderer.fit = fit
-        updateBufferSize()
-    }
+    override fun setCornerRadius(radius: Float) { renderer.cornerRadius = radius }
+    override fun setFit(fit: Boolean) { renderer.fit = fit }
 
     override fun clearImage() {
         hasFrame = false
@@ -221,19 +184,13 @@ internal class SurfaceVideoHost(
     override fun release() {
         if (released) return
         released = true
-        Choreographer.getInstance().removeFrameCallback(settleFrame)
         renderer.release()
         backend.release()
     }
 
     override fun attachIdentity(ledger: RendererIdentityLedger?, key: String) = records.attachIdentity(ledger, key)
     override fun releaseIdentity() = records.releaseIdentity()
-    override fun attachFrameSizes(store: RendererFrameSizeStore?, slotId: String) {
-        expectedFrame = store?.lastSize(slotId = slotId) ?: RendererFrameSize.zero
-        startAtExpectedSize()
-        records.attachFrameSizes(store, slotId)
-    }
-
+    override fun attachFrameSizes(store: RendererFrameSizeStore?, slotId: String) = records.attachFrameSizes(store, slotId)
     override fun detachFrameSizes() = records.detachFrameSizes()
 
     override fun surfaceCreated(holder: SurfaceHolder) = surfaceAvailable(holder.surface)
@@ -241,21 +198,20 @@ internal class SurfaceVideoHost(
     fun surfaceAvailable(target: Any) {
         records.surfaceAvailable()
         surfaceLive = true
-        shownBufferSize = null
         presentationToken += 1
-        surfaceToken = presentationToken
         renderer.attachSurface(target, presentationToken)
     }
 
-    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-        bufferSize = VideoBufferSize(width, height)
-        renderer.windowSized(width, height)
-    }
+    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = renderer.windowSized(width, height)
+
+    override fun surfaceRedrawNeeded(holder: SurfaceHolder) {}
+
+    override fun surfaceRedrawNeededAsync(holder: SurfaceHolder, drawingFinished: Runnable) =
+        if (hasFrame) renderer.redraw(drawingFinished) else drawingFinished.run()
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
         records.surfaceDestroyed()
         surfaceLive = false
-        shownBufferSize = null
         hasFrame = false
         if (!detachWait.await(renderer.surfaceGoneAfterDetach())) {
             renderer.abandonSurface()
@@ -265,56 +221,7 @@ internal class SurfaceVideoHost(
 
     override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
         super.onSizeChanged(width, height, oldWidth, oldHeight)
-        renderer.viewAspect = if (width > 0 && height > 0) width.toFloat() / height.toFloat() else 0f
-        renderer.viewWidth = width
-        startAtExpectedSize()
-        sizeBufferOnceSettled()
         if (!surfaceLive) post { invalidate() }
-    }
-
-    private fun startAtExpectedSize() {
-        if (surfaceLive || released || width <= 0 || height <= 0 || renderer.frameWidth > 0) return
-        if (expectedFrame.width > 0 && expectedFrame.height > 0) sizeBuffer(expectedFrame.width, expectedFrame.height)
-    }
-
-    private fun sizeBufferOnceSettled() {
-        changedSinceLastFrame = true
-        if (released || bufferSizeSettling) return
-        bufferSizeSettling = true
-        Choreographer.getInstance().postFrameCallback(settleFrame)
-    }
-
-    private fun updateBufferSize() {
-        if (bufferSizeSettling || shownBufferSize != bufferSize || width <= 0 || height <= 0) return
-        sizeBuffer(renderer.frameWidth, renderer.frameHeight)
-    }
-
-    private fun sizeBuffer(frameWidth: Int, frameHeight: Int) {
-        val size = VideoBufferSizePolicy.bufferSize(viewWidth = width, viewHeight = height, frameWidth = frameWidth,
-            frameHeight = frameHeight, fit = fit)
-        if (size == bufferSize) return
-        bufferSize = size
-        if (size.width == width && size.height == height) holder.setSizeFromLayout() else holder.setFixedSize(size.width, size.height)
-    }
-}
-
-internal data class VideoBufferSize(val width: Int, val height: Int)
-
-internal object VideoBufferSizePolicy {
-    const val MIN_UPSCALE = 1.1f
-    const val MIN_SIDE = 16
-
-    fun bufferSize(viewWidth: Int, viewHeight: Int, frameWidth: Int, frameHeight: Int, fit: Boolean): VideoBufferSize {
-        val view = VideoBufferSize(viewWidth, viewHeight)
-        if (viewWidth <= 0 || viewHeight <= 0 || frameWidth <= 0 || frameHeight <= 0) return view
-        val scaleX = viewWidth.toFloat() / frameWidth.toFloat()
-        val scaleY = viewHeight.toFloat() / frameHeight.toFloat()
-        val upscale = if (fit) minOf(scaleX, scaleY) else maxOf(scaleX, scaleY)
-        if (upscale < MIN_UPSCALE) return view
-        val width = Math.round(viewWidth / upscale)
-        val height = Math.round(viewHeight / upscale)
-        if (width < MIN_SIDE || height < MIN_SIDE) return view
-        return VideoBufferSize(width, height)
     }
 }
 
