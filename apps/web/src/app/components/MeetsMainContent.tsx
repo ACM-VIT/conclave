@@ -24,6 +24,7 @@ import AttendeeEntry from "./AttendeeEntry";
 import JoinScreen, { type MeetingMedia } from "./JoinScreen";
 import type { RoomAiController } from "../hooks/useRoomAi";
 import { useElementSize } from "../hooks/useElementSize";
+import { useMeetingDrafts } from "../hooks/useMeetingDrafts";
 import type { ConfirmAiUse } from "../hooks/useAiConsent";
 import ControlsBar, { type ControlsBarProps } from "./ControlsBar";
 import CommandPalette from "./CommandPalette";
@@ -111,7 +112,6 @@ import type { EarlyConnections } from "../lib/early-connection";
 import type { SendChatImage } from "../lib/chat-image-upload";
 import type { ReactionStore } from "../lib/reaction-store";
 import {
-  formatDisplayName,
   isBrowserVideoUserId,
   isSystemUserId,
 } from "../lib/utils";
@@ -416,19 +416,6 @@ const getLiveVideoStream = (stream: MediaStream | null): MediaStream | null => {
     return null;
   }
   return stream;
-};
-
-const normalizeMentionToken = (value: string): string =>
-  value.trim().toLowerCase().replace(/[^a-z0-9._-]/g, "");
-
-const getMentionTokenForParticipant = (
-  userId: string,
-  displayName: string,
-): string => {
-  return (
-    normalizeMentionToken(displayName) ||
-    normalizeMentionToken(userId.split("#")[0] ?? "")
-  );
 };
 
 type PipCorner = "top-left" | "top-right" | "bottom-left" | "bottom-right";
@@ -1337,24 +1324,12 @@ export default function MeetsMainContent({
     setParticipantAudioBlocked(false);
     setParticipantAudioPlaybackAttempt(0);
   }, [isJoined]);
-  const mentionableParticipants = useMemo(
+  const peopleInChat = useMemo(
     () =>
-      nonSystemParticipants
-        .filter((participant) => participant.userId !== currentUserId)
-        .map((participant) => {
-          const displayName = formatDisplayName(
-            resolveDisplayName(participant.userId),
-          );
-          return {
-            userId: participant.userId,
-            displayName,
-            mentionToken: getMentionTokenForParticipant(
-              participant.userId,
-              displayName,
-            ),
-          };
-        })
-        .sort((left, right) => left.displayName.localeCompare(right.displayName)),
+      [
+        currentUserId,
+        ...nonSystemParticipants.filter(({ isLeaving }) => !isLeaving).map(({ userId }) => userId),
+      ].map((userId) => ({ userId, displayName: resolveDisplayName(userId) })),
     [nonSystemParticipants, currentUserId, resolveDisplayName],
   );
   const handleToggleParticipants = useCallback(() => {
@@ -1659,6 +1634,8 @@ export default function MeetsMainContent({
     isWebinarAttendee,
     onPollStarted: handlePollStarted,
   });
+  const { pollDraft, setPollDraft, launchingPoll, questionDraft, setQuestionDraft, askingQuestion } =
+    useMeetingDrafts({ isJoined, pollsConnection: polls.connection, qaConnection: meetingQa.connection });
   const authorityRuntime = useAuthorityRuntime();
   const isPollsAvailable = polls.isAvailable;
   const isPollsOpen = activityPanel === "polls" && isPollsAvailable;
@@ -2553,6 +2530,9 @@ export default function MeetsMainContent({
 
           {isWebinarQaOpen && isWebinarQaEnabled ? (
             <QaPanel
+              draft={questionDraft}
+              onDraftChange={setQuestionDraft}
+              asking={askingQuestion}
               audience="webinar"
               entries={webinarQaEntries}
               qaEnabled={isWebinarQaEnabled}
@@ -2798,7 +2778,7 @@ export default function MeetsMainContent({
             isDmEnabled={isDmEnabled}
             areImageAttachmentsEnabled={areImageAttachmentsEnabled}
             isAdmin={isAdmin}
-            mentionableParticipants={mentionableParticipants}
+            people={peopleInChat}
             replyTarget={replyTarget}
             onReply={onReplyToMessage}
             onToggleReaction={onToggleMessageReaction}
@@ -2839,6 +2819,9 @@ export default function MeetsMainContent({
 
       {isJoined && isPollsOpen && (
         <PollsPanel
+          draft={pollDraft}
+          onDraftChange={setPollDraft}
+          launching={launchingPoll}
           polls={polls.polls}
           isHost={polls.canManage}
           canVote={polls.canVote}
@@ -2856,6 +2839,9 @@ export default function MeetsMainContent({
 
       {isJoined && isMeetingQaOpen && (
         <QaPanel
+          draft={questionDraft}
+          onDraftChange={setQuestionDraft}
+          asking={askingQuestion}
           audience="meeting"
           entries={webinarQaEntries}
           qaEnabled

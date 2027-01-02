@@ -584,9 +584,7 @@ final class MeetingViewModel {
     private var remoteProducerCloseGraceProducers: [String: ProducerInfo] = [:]
     private var pendingDisplayNameSnapshot: DisplayNameSnapshotNotification?
 
-    private var pendingOptimisticChatSends: [(id: String, signature: String)] = []
-
-    private var clearedOptimisticChatIds: Set<String> = []
+    private var clearedChatMessageIds: Set<String> = []
 
     private var chatHistoryMessageIds: Set<String> = []
 
@@ -2241,7 +2239,7 @@ final class MeetingViewModel {
             let eventContext = self.currentSocketEventContext()
             Task { @MainActor in
                 guard self.isCurrentSocketEvent(eventContext, roomId: notification.roomId) else { return }
-                if self.shouldBufferRoomSnapshotDuringJoin {
+                if self.shouldBufferRoomSnapshotDuringJoin, !self.state.isLocalIdentityUserId(notification.userId) {
                     self.appendPendingPreAckRosterEvent(.participantMuted(notification))
                     return
                 }
@@ -2254,7 +2252,7 @@ final class MeetingViewModel {
             let eventContext = self.currentSocketEventContext()
             Task { @MainActor in
                 guard self.isCurrentSocketEvent(eventContext, roomId: notification.roomId) else { return }
-                if self.shouldBufferRoomSnapshotDuringJoin {
+                if self.shouldBufferRoomSnapshotDuringJoin, !self.state.isLocalIdentityUserId(notification.userId) {
                     self.appendPendingPreAckRosterEvent(.participantCameraOff(notification))
                     return
                 }
@@ -2814,7 +2812,14 @@ final class MeetingViewModel {
 
         guard muted else { return }
 
+        turnOffPendingEntryMedia(mic: true)
         applyLocalMuteNow(context: context ?? currentSocketEventContext())
+    }
+
+    private func turnOffPendingEntryMedia(mic: Bool = false, camera: Bool = false) {
+        guard let pending = state.pendingEntryMediaIntent else { return }
+        state.pendingEntryMediaIntent = EntryMediaIntent(mic: pending.mic && !mic, camera: pending.camera && !camera,
+                                                         generation: pending.generation)
     }
 
     private func applyLocalMuteNow(context: SocketEventContext) {
@@ -2855,6 +2860,7 @@ final class MeetingViewModel {
     private func applyLocalCameraOffStateFromServer(_ cameraOff: Bool, context: SocketEventContext? = nil) {
 
         guard cameraOff else { return }
+        turnOffPendingEntryMedia(camera: true)
         let eventContext = context ?? currentSocketEventContext()
 
         localCameraIntentRevision += 1
@@ -3401,11 +3407,10 @@ final class MeetingViewModel {
 
     private func clearRoomConversationStateForFreshJoin() {
         state.chatMessages.removeAll()
-        pendingOptimisticChatSends.removeAll()
         chatHistoryMessageIds.removeAll()
         countedAssistantAnswerIds.removeAll()
         cancelConclaveAssistantRequests()
-        clearedOptimisticChatIds.removeAll()
+        clearedChatMessageIds.removeAll()
         retainedChatWireTexts.removeAll()
         resetChatPhoto()
         state.systemMessages.removeAll()
@@ -10795,11 +10800,10 @@ final class MeetingViewModel {
         adminActionsInFlight.removeAll()
         state.chatMessages.removeAll()
         state.isChatImageUploading = false
-        pendingOptimisticChatSends.removeAll()
         chatHistoryMessageIds.removeAll()
         countedAssistantAnswerIds.removeAll()
         cancelConclaveAssistantRequests()
-        clearedOptimisticChatIds.removeAll()
+        clearedChatMessageIds.removeAll()
         retainedChatWireTexts.removeAll()
         resetChatPhoto()
 
@@ -12179,12 +12183,8 @@ final class MeetingViewModel {
                     addSystemMessage(.info(ChatCommand.helpText), notice: ChatNotice.help)
 
                 case .clear:
+                    clearedChatMessageIds.formUnion(state.chatMessages.map { $0.id })
                     state.chatMessages.removeAll()
-
-                    for pending in pendingOptimisticChatSends {
-                        clearedOptimisticChatIds.insert(pending.id)
-                    }
-                    pendingOptimisticChatSends.removeAll()
                     state.systemMessages.removeAll()
                     state.unreadChatCount = 0
                     clearChatOverlayMessages()
@@ -12326,14 +12326,25 @@ final class MeetingViewModel {
         beginChatRefreshBatch()
         defer { endChatRefreshBatch() }
         for message in snapshot.messages { conclaveAssistant.confirmInTheRoom(answerId: message.id) }
-        var existingIds = Set(state.chatMessages.map { $0.id })
-        for message in snapshot.messages.map({ $0.chatMessage(taggedRoomId: snapshot.roomId) }) where !existingIds.contains(message.id) {
-            let normalized = normalizedChatMessage(message)
-            guard isVisibleChatMessage(normalized) else { continue }
-            existingIds.insert(normalized.id)
-
-            chatHistoryMessageIds.insert(normalized.id)
-            state.chatMessages.append(normalized)
+        for message in snapshot.messages {
+            let latest = normalizedChatMessage(message.chatMessage(taggedRoomId: snapshot.roomId))
+            guard isVisibleChatMessage(latest) else { continue }
+            if let index = state.chatMessages.firstIndex(where: { $0.id == latest.id }) {
+                let shown = state.chatMessages[index]
+                var caughtUp = rebuiltChatMessage(latest, clientId: shown.clientId, sendStatus: nil, reactions: latest.reactions)
+                caughtUp.timestamp = shown.timestamp
+                state.chatMessages[index] = caughtUp
+                continue
+            }
+            let sendId = latest.clientId ?? latest.id
+            guard !clearedChatMessageIds.contains(latest.id), !clearedChatMessageIds.contains(sendId) else { continue }
+            if let index = state.chatMessages.firstIndex(where: { $0.clientId == sendId }) {
+                retainedChatWireTexts.removeValue(forKey: sendId)
+                state.chatMessages[index] = latest
+                continue
+            }
+            chatHistoryMessageIds.insert(latest.id)
+            state.chatMessages.append(latest)
         }
         state.chatMessages.sort { $0.timestamp < $1.timestamp }
     }
@@ -12497,7 +12508,7 @@ final class MeetingViewModel {
             throw MeetingActionResponseError(message: "Reconnect before sending chat.")
         }
         let message = try await socketManager.sendChat(content: content, gif: gif, image: image, replyTo: replyTo,
-                                                       suppressEmbeds: suppressEmbeds)
+                                                       suppressEmbeds: suppressEmbeds, sendId: optimisticMessageId)
         guard isCurrentJoinedCall(actionContext) else {
             if let optimisticMessageId {
                 removeOptimisticChatMessage(id: optimisticMessageId)
@@ -12584,37 +12595,9 @@ final class MeetingViewModel {
             return nil
         }
 
-        if state.isLocalIdentityUserId(normalized.userId),
-           let pendingIndex = pendingOptimisticChatSends.firstIndex(where: {
-               $0.signature == Self.chatEchoSignature(
-                   content: normalized.content,
-                   gif: normalized.gif,
-                   image: normalized.image,
-                   replyTo: normalized.replyTo
-               )
-           }) {
-            let optimisticId = pendingOptimisticChatSends[pendingIndex].id
-            pendingOptimisticChatSends.remove(at: pendingIndex)
-            if let messageIndex = state.chatMessages.firstIndex(where: { $0.id == optimisticId }) {
-
-                let acknowledged = rebuiltChatMessage(normalized, clientId: optimisticId, sendStatus: nil,
-                                                      reactions: normalized.reactions)
-                state.chatMessages[messageIndex] = acknowledged
-                return acknowledged
-            }
-        }
         state.chatMessages.append(normalized)
         playTtsIfNeeded(for: normalized, sourceContent: message.content, shouldSpeakTts: shouldSpeakTts)
         return normalized
-    }
-
-    static func chatEchoSignature(
-        content: String,
-        gif: ChatGifAttachment?,
-        image: ChatImageAttachment?,
-        replyTo: ChatReplyPreview?
-    ) -> String {
-        "\(content)|\(gif?.url ?? "")|\(image?.url ?? "")|\(replyTo?.id ?? "")"
     }
 
     @discardableResult
@@ -12671,24 +12654,10 @@ final class MeetingViewModel {
             sendStatus: ChatSendStatus.sending,
             suppressEmbeds: suppressEmbeds
         )
-        let appended = appendChatMessage(message)
-        if let appended {
-
-            pendingOptimisticChatSends.append((
-                id: appended.id,
-                signature: Self.chatEchoSignature(
-                    content: appended.content,
-                    gif: appended.gif,
-                    image: appended.image,
-                    replyTo: appended.replyTo
-                )
-            ))
-        }
-        return appended
+        return appendChatMessage(message)
     }
 
     private func removeOptimisticChatMessage(id: String) {
-        pendingOptimisticChatSends.removeAll { $0.id == id }
         state.chatMessages.removeAll { $0.id == id }
     }
 
@@ -12699,13 +12668,7 @@ final class MeetingViewModel {
         context: CallActionContext,
         shouldSpeakTts: Bool = false
     ) -> ChatMessage? {
-        pendingOptimisticChatSends.removeAll { $0.id == optimisticMessageId }
-        guard isSameCallContext(context) else { return nil }
-        if clearedOptimisticChatIds.contains(optimisticMessageId) {
-
-            clearedOptimisticChatIds.remove(optimisticMessageId)
-            return nil
-        }
+        guard isSameCallContext(context), !clearedChatMessageIds.contains(optimisticMessageId) else { return nil }
         let normalized = normalizedChatMessage(message)
         guard isCurrentRoomEvent(normalized.roomId), isVisibleChatMessage(normalized) else {
             removeOptimisticChatMessage(id: optimisticMessageId)
@@ -13769,16 +13732,23 @@ final class MeetingViewModel {
         )
     }
 
+    private func chatAuthorName(for userId: String, namedInMessage name: String) -> String {
+        let isInCall = state.isLocalIdentityUserId(userId) || state.knownDisplayName(for: userId) != nil
+        let current = state.chatDisplayName(for: userId)
+        return name.isEmpty || (isInCall && !current.isEmpty) ? current : name
+    }
+
     func makeChatMessageInput(_ message: ChatMessage) -> ChatMessageInput {
         let isOwn = state.isLocalIdentityUserId(message.userId)
         let isAssistant = message.userId == ConclaveAssistantChatIdentity.userId
-        let fullName = state.chatDisplayName(for: message.userId)
-        let senderName = isAssistant ? ConclaveAssistantChatIdentity.displayName : (fullName.isEmpty ? message.displayName : fullName)
+        let senderName = isAssistant
+            ? ConclaveAssistantChatIdentity.displayName
+            : chatAuthorName(for: message.userId, namedInMessage: message.displayName)
         var reply: ChatReplyRef? = nil
         if let replyTo = message.replyTo {
-            let authorName = state.chatDisplayName(for: replyTo.userId)
+            let authorName = chatAuthorName(for: replyTo.userId, namedInMessage: replyTo.displayName)
             let media = replyTo.hasImage == true ? "photo" : (replyTo.hasGif ? "gif" : "")
-            reply = ChatReplyRef(messageId: replyTo.id, authorName: authorName.isEmpty ? replyTo.displayName : authorName,
+            reply = ChatReplyRef(messageId: replyTo.id, authorName: authorName,
                                  isAuthorYou: state.isLocalIdentityUserId(replyTo.userId), preview: replyTo.content,
                                  media: media, isPrivate: replyTo.isDirect ?? false)
         }
@@ -14025,7 +13995,7 @@ final class MeetingViewModel {
         }
         do {
             let message = try await socketManager.sendChat(content: wireText, gif: gif, image: image, replyTo: replyTo,
-                                                           suppressEmbeds: suppressEmbeds)
+                                                           suppressEmbeds: suppressEmbeds, sendId: clientId)
             guard isCurrentRoomContext(context.roomId) else {
                 removeOptimisticChatMessage(id: clientId)
                 return
@@ -14046,12 +14016,7 @@ final class MeetingViewModel {
     }
 
     private func acknowledgeRetainedChat(clientId: String, with message: ChatMessage) {
-        pendingOptimisticChatSends.removeAll { $0.id == clientId }
         retainedChatWireTexts.removeValue(forKey: clientId)
-        if clearedOptimisticChatIds.contains(clientId) {
-            clearedOptimisticChatIds.remove(clientId)
-            return
-        }
         let normalized = normalizedChatMessage(message)
         var messages = state.chatMessages
         guard let index = messages.firstIndex(where: { $0.clientId == clientId }) else { return }
@@ -14068,7 +14033,6 @@ final class MeetingViewModel {
     }
 
     private func markChatSendFailed(clientId: String, failure: ChatFailure, serverText: String) {
-        pendingOptimisticChatSends.removeAll { $0.id == clientId }
         guard let index = state.chatMessages.firstIndex(where: { $0.clientId == clientId && $0.id == clientId }) else { return }
         let message = state.chatMessages[index]
         let status = ChatSendStatus(delivery: ChatMessageDelivery.failed, failure: failure.rawValue, serverText: serverText,
@@ -14084,11 +14048,6 @@ final class MeetingViewModel {
         let wireText = retainedChatWireTexts[clientId] ?? message.content
         state.chatMessages[index] = rebuiltChatMessage(message, clientId: clientId, sendStatus: ChatSendStatus.sending,
                                                        reactions: message.reactions)
-        pendingOptimisticChatSends.append((
-            id: clientId,
-            signature: Self.chatEchoSignature(content: message.content, gif: message.gif, image: message.image,
-                                              replyTo: message.replyTo)
-        ))
         let context = currentCallActionContext()
         let replyTo = message.replyTo
         Task {
@@ -14098,7 +14057,6 @@ final class MeetingViewModel {
     }
 
     func discardChatSend(clientId: String) {
-        pendingOptimisticChatSends.removeAll { $0.id == clientId }
         retainedChatWireTexts.removeValue(forKey: clientId)
         state.chatMessages.removeAll { $0.clientId == clientId && $0.delivery == ChatMessageDelivery.failed }
     }
