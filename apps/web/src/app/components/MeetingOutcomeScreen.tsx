@@ -29,12 +29,12 @@ interface MeetingOutcomeScreenProps {
 const personNote = ({ isHost, isYou, name }: CallPerson): string | null =>
   isYou ? (name === "You" ? null : "You") : isHost ? "Host" : null;
 
-function PeopleInCall({ people }: { people: readonly CallPerson[] }) {
+function PeopleWhoWereThere({ people }: { people: readonly CallPerson[] }) {
   const labelId = useId();
   return (
     <div className="flex flex-col bg-[#121214] px-6 pt-6 sm:px-8 sm:pt-8 md:contain-size short-screen:px-5 short-screen:pt-5 short-screen:contain-size">
       <p id={labelId} className={CARD_LABEL}>
-        In the call
+        Who was in the call
       </p>
       <ul aria-labelledby={labelId} className="mt-2 max-h-49 min-h-0 overflow-y-auto pb-2 md:max-h-none md:pb-0 short-screen:max-h-none short-screen:pb-0">
         {people.map((person) => {
@@ -140,7 +140,7 @@ export default function MeetingOutcomeScreen({
     <CardPage>
       {view.showsPeople ? (
         <CentredCard className="max-w-[420px] overflow-hidden md:grid md:max-w-5xl md:grid-cols-2 lg:grid-cols-[4fr_3fr] short-screen:grid short-screen:max-w-5xl short-screen:grid-cols-2">
-          <PeopleInCall people={outcome.people} />
+          <PeopleWhoWereThere people={outcome.people} />
           <div className="p-6 sm:p-8 short-screen:p-5">
             <CardHeading id={headingId} title={view.title} detail={view.detail} />
             {view.asksForRating ? <CallRating onRate={onRate} /> : null}

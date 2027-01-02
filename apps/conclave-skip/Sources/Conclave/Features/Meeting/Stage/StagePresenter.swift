@@ -181,7 +181,7 @@ final class StagePresenter {
         if !currentSpeakerId.isEmpty { lastSpokeAt[currentSpeakerId] = atMillis }
         currentSpeakerId = id
         speakerSinceMillis = atMillis
-        speaking.setSpeaker(id)
+        speaking.setSpeaker(heardSpeakerId)
         if !id.isEmpty { lastSpokeAt[id] = atMillis }
         if inputs.hideTilesWithoutVideo {
 
@@ -435,6 +435,8 @@ final class StagePresenter {
 
     var speakerUserId: String { currentSpeakerId }
 
+    private var heardSpeakerId: String { inputs.isRecovering ? "" : currentSpeakerId }
+
     func slotModels() -> [TileChromeModel] {
         var result: [TileChromeModel] = []
         for slot in layout.slots {
@@ -633,6 +635,7 @@ final class StagePresenter {
             tileChrome.entry(for: participant.userId).picture.follow(participant)
         }
         tileChrome.prune(keeping: presentIds)
+        speaking.setSpeaker(heardSpeakerId)
         speaking.prune(keeping: presentIds)
         writeBindings(layout.slots, present: present)
 

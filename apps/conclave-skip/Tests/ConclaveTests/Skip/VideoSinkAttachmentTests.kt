@@ -1,6 +1,10 @@
 package conclave.module
 
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -52,6 +56,35 @@ class VideoSinkAttachmentTests {
         val attachment = VideoSinkAttachment.attach(track, sink)
         assertEquals("a remount wrapped a sink for a disposed track", emptyList<VideoSink>(), sinksOf(track))
         attachment.detach()
+    }
+
+    @Test
+    fun aTrackIsNotGivenBackWhileAnotherThreadIsStillTakingItsPictureOff() {
+        val isTakingOff = CountDownLatch(1)
+        val mayTakeOff = CountDownLatch(1)
+        val order = CopyOnWriteArrayList<String>()
+        val track = object : VideoTrack(1L) {
+            override fun addSink(sink: VideoSink) {}
+            override fun removeSink(sink: VideoSink) {
+                isTakingOff.countDown()
+                mayTakeOff.await(5, TimeUnit.SECONDS)
+                order.add("taken off")
+            }
+        }
+        val attachment = VideoSinkAttachment.attach(track, sink)
+        val detaching = Thread { attachment.detach() }.apply { start() }
+        assertTrue(isTakingOff.await(5, TimeUnit.SECONDS))
+        val closing = Thread {
+            VideoTrackLedger.end(track)
+            order.add("freed")
+        }.apply { start() }
+        closing.join(200)
+        assertEquals("the track was freed under a running removal", emptyList<String>(), order.toList())
+
+        mayTakeOff.countDown()
+        detaching.join(5_000)
+        closing.join(5_000)
+        assertEquals(listOf("taken off", "freed"), order.toList())
     }
 
     @Suppress("UNCHECKED_CAST")

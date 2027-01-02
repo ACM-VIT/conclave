@@ -76,6 +76,7 @@ export interface ControlsBarProps {
   onSendReaction: (reaction: ReactionOption) => void;
   onLeave: () => void;
   onEndForEveryone?: () => void;
+  hasOthersInCall?: boolean;
   selectedAudioInputDeviceId?: string;
   selectedAudioOutputDeviceId?: string;
   selectedVideoInputDeviceId?: string;
@@ -136,7 +137,7 @@ export interface ControlsBarProps {
   hasAppWaiting?: boolean;
   /** A toast is up. One-time tips wait, so they do not cover it. */
   isToastShowing?: boolean;
-  isCallStruggling?: boolean;
+  holdTips?: boolean;
   onToggleApps?: () => void;
   isDevPlaygroundEnabled?: boolean;
   isDevPlaygroundActive?: boolean;

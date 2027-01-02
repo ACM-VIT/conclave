@@ -640,6 +640,7 @@ export interface MeetError {
     /** Signaling works but this network lets no audio or video through. */
     | "NETWORK_BLOCKED"
     | "JOIN_REJECTED"
+    | "MEETING_ENDED"
     | "UNKNOWN";
   message: string;
   recoverable: boolean;

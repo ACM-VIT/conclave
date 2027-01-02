@@ -34,6 +34,12 @@ import {
   type VideoEffectsState,
 } from "../lib/video-effects";
 import {
+  getBackgroundPicture,
+  getLoadedBackgroundPicture,
+  loadBackgroundPicture,
+} from "../lib/background-pictures";
+import { useEffectsToRun } from "./useEffectsToRun";
+import {
   prewarmMeetVideoPipeRuntime,
   startMeetVideoPipeEffect,
 } from "../lib/meet-videopipe-runtime";
@@ -1287,13 +1293,6 @@ let lowLightSourceSampleCtx: CanvasRenderingContext2D | null = null;
 let lowLightMaskSampleCtx: CanvasRenderingContext2D | null = null;
 let autoFrameMaskSampleCanvas: HTMLCanvasElement | null = null;
 let autoFrameMaskSampleCtx: CanvasRenderingContext2D | null = null;
-const backgroundImageCache = new Map<
-  string,
-  {
-    image: HTMLImageElement | null;
-    promise: Promise<HTMLImageElement | null> | null;
-  }
->();
 const backgroundPrewarmQueuePromises = new Map<string, Promise<void>>();
 const videoEffectsAssetPrewarmPromises = new Map<string, Promise<void>>();
 
@@ -3276,40 +3275,6 @@ const warnVideoEffects = (
   );
 };
 
-const hashString = (value: string) => {
-  let hash = 0;
-  for (let index = 0; index < value.length; index += 1) {
-    hash = (hash * 31 + value.charCodeAt(index)) | 0;
-  }
-  return Math.abs(hash).toString(36);
-};
-
-const getBackgroundImageSource = (
-  background: BackgroundEffectId,
-  customBackgroundDataUrl?: string | null,
-  customBackgroundId?: string | null,
-) => {
-  if (background === "custom") {
-    if (!customBackgroundDataUrl) return null;
-    return {
-      cacheKey: customBackgroundId
-        ? `custom:${customBackgroundId}`
-        : `custom:${customBackgroundDataUrl.length}:${hashString(
-            customBackgroundDataUrl,
-          )}`,
-      src: customBackgroundDataUrl,
-      source: "custom",
-    };
-  }
-
-  const assetPath =
-    BACKGROUND_ASSET_PATHS[background as keyof typeof BACKGROUND_ASSET_PATHS] ??
-    null;
-  return assetPath
-    ? { cacheKey: `asset:${assetPath}`, src: assetPath, source: "asset" }
-    : null;
-};
-
 const getFaceFilterEffectGraphStats = (
   filter: FaceFilterId,
 ): FaceFilterEffectGraphStats | null => {
@@ -3331,80 +3296,6 @@ const getFaceFilterEffectGraphStats = (
   };
 };
 
-const loadBackgroundImage = (
-  background: BackgroundEffectId,
-  instanceId: number,
-  customBackgroundDataUrl?: string | null,
-  customBackgroundId?: string | null,
-): Promise<HTMLImageElement | null> => {
-  const imageSource = getBackgroundImageSource(
-    background,
-    customBackgroundDataUrl,
-    customBackgroundId,
-  );
-  if (!imageSource || typeof window === "undefined") {
-    return Promise.resolve(null);
-  }
-
-  const cached = backgroundImageCache.get(imageSource.cacheKey);
-  if (cached?.image) {
-    return Promise.resolve(cached.image);
-  }
-  if (cached?.promise) {
-    return cached.promise;
-  }
-
-  const image = new Image();
-  image.decoding = "async";
-  image.loading = "eager";
-
-  const promise = new Promise<HTMLImageElement | null>((resolve) => {
-    image.onload = () => {
-      image
-        .decode()
-        .catch(() => undefined)
-        .finally(() => {
-          backgroundImageCache.set(imageSource.cacheKey, {
-            image,
-            promise: null,
-          });
-          logVideoEffects(instanceId, "background_image_loaded", {
-            background,
-            source: imageSource.source,
-            cacheKey: imageSource.cacheKey,
-            width: image.naturalWidth,
-            height: image.naturalHeight,
-          });
-          resolve(image);
-        });
-    };
-    image.onerror = () => {
-      backgroundImageCache.set(imageSource.cacheKey, {
-        image: null,
-        promise: null,
-      });
-      warnVideoEffects(instanceId, "background_image_failed", {
-        background,
-        source: imageSource.source,
-        cacheKey: imageSource.cacheKey,
-      });
-      resolve(null);
-    };
-  });
-
-  backgroundImageCache.set(imageSource.cacheKey, {
-    image: null,
-    promise,
-  });
-  logVideoEffects(instanceId, "background_image_load_start", {
-    background,
-    source: imageSource.source,
-    cacheKey: imageSource.cacheKey,
-  });
-  image.src = imageSource.src;
-  return promise;
-};
-
 const waitForBackgroundPrewarmCadence = () =>
   new Promise<void>((resolve) => {
     if (typeof window === "undefined") {
@@ -3422,28 +3313,25 @@ const prewarmBackgroundImages = async (
   instanceId: number,
   reason: string,
 ) => {
-  const queuedBackgrounds = Array.from(
-    new Set(
-      backgrounds.filter((background) =>
-        Boolean(getBackgroundImageSource(background)),
-      ),
-    ),
+  const queuedPictures = Array.from(new Set(backgrounds)).flatMap(
+    (background) =>
+      getBackgroundPicture({ ...DEFAULT_VIDEO_EFFECTS, background }) ?? [],
   );
-  if (queuedBackgrounds.length === 0) return;
+  if (queuedPictures.length === 0) return;
 
-  const queueKey = queuedBackgrounds.join("|");
+  const queueKey = queuedPictures.map(({ key }) => key).join("|");
   const existingQueue = backgroundPrewarmQueuePromises.get(queueKey);
   if (existingQueue) {
     logVideoEffects(instanceId, "background_prewarm_queue_reuse", {
       reason,
-      count: queuedBackgrounds.length,
+      count: queuedPictures.length,
       key: queueKey,
     });
     await existingQueue;
     return;
   }
 
-  const bulkPrewarm = queuedBackgrounds.length > 1;
+  const bulkPrewarm = queuedPictures.length > 1;
   const initialConcurrency = bulkPrewarm
     ? isVideoEffectsPipelineBusyForPrewarm()
       ? BACKGROUND_PREWARM_ACTIVE_PIPELINE_CONCURRENCY
@@ -3451,7 +3339,7 @@ const prewarmBackgroundImages = async (
     : 1;
   logVideoEffects(instanceId, "background_prewarm_queue_start", {
     reason,
-    count: queuedBackgrounds.length,
+    count: queuedPictures.length,
     concurrency: initialConcurrency,
     bulk: bulkPrewarm,
     activePipelineCount: activeVideoEffectsPipelineCount,
@@ -3459,19 +3347,21 @@ const prewarmBackgroundImages = async (
 
   let nextIndex = 0;
   const worker = async () => {
-    while (nextIndex < queuedBackgrounds.length) {
+    while (nextIndex < queuedPictures.length) {
       const index = nextIndex;
       nextIndex += 1;
       if (bulkPrewarm && index > 0) {
         await waitForBackgroundPrewarmCadence();
       }
-      await loadBackgroundImage(queuedBackgrounds[index], instanceId).then(
-        () => undefined,
+      await loadBackgroundPicture(queuedPictures[index]).catch((error) =>
+        warnVideoEffects(instanceId, "background_image_failed", {
+          error: getErrorDebugSnapshot(error),
+        }),
       );
     }
   };
 
-  const workerCount = Math.min(initialConcurrency, queuedBackgrounds.length);
+  const workerCount = Math.min(initialConcurrency, queuedPictures.length);
   const queuePromise = Promise.all(
     Array.from({ length: workerCount }, () => worker()),
   ).then(() => undefined);
@@ -3483,25 +3373,9 @@ const prewarmBackgroundImages = async (
   });
   logVideoEffects(instanceId, "background_prewarm_queue_done", {
     reason,
-    count: queuedBackgrounds.length,
+    count: queuedPictures.length,
     concurrency: initialConcurrency,
   });
-};
-
-const getLoadedBackgroundImage = (
-  background: BackgroundEffectId,
-  customBackgroundDataUrl?: string | null,
-  customBackgroundId?: string | null,
-) => {
-  const imageSource = getBackgroundImageSource(
-    background,
-    customBackgroundDataUrl,
-    customBackgroundId,
-  );
-  if (!imageSource) return null;
-  const image = backgroundImageCache.get(imageSource.cacheKey)?.image ?? null;
-  if (!image || image.naturalWidth <= 0 || image.naturalHeight <= 0) return null;
-  return image;
 };
 
 const loadSharedTasksVision = async (
@@ -9131,12 +9005,8 @@ const renderFrame = (
         effects.background as keyof typeof BACKGROUND_ASSET_PATHS
       ],
     );
-  const customBackgroundReady =
-    effects.background !== "custom" || Boolean(backgroundImage);
-  const needsSegmentation =
-    customBackgroundReady && effects.background !== "none";
-  const hasBackgroundEffect =
-    customBackgroundReady && effects.background !== "none";
+  const needsSegmentation = effects.background !== "none";
+  const hasBackgroundEffect = effects.background !== "none";
   const hasSegmentationMask = Boolean(segmentationMask);
   const hasBackgroundImage = Boolean(backgroundImage);
   const sourceBackedReplacement =
@@ -9285,17 +9155,7 @@ const renderFrame = (
   ctx.clearRect(0, 0, width, height);
 
   const drawReplacementBackground = () => {
-    if (effects.background === "blur-light" || effects.background === "blur-strong") {
-      drawBlurredVideoBackground(
-        ctx,
-        backgroundBlurScratch,
-        source,
-        crop,
-        width,
-        height,
-        effects.background,
-      );
-    } else if (backgroundImage) {
+    if (backgroundImage) {
       drawImageCover(
         ctx,
         backgroundImage,
@@ -9305,8 +9165,16 @@ const renderFrame = (
         height,
         "brightness(0.92) saturate(1.04)",
       );
-    } else if (hasImageBackedBackground) {
-      drawVideo(ctx, source, crop, width, height, sourceFilter);
+    } else {
+      drawBlurredVideoBackground(
+        ctx,
+        backgroundBlurScratch,
+        source,
+        crop,
+        width,
+        height,
+        effects.background,
+      );
     }
   };
 
@@ -9427,6 +9295,8 @@ const renderFrame = (
       drawReplacementBackground();
       ctx.restore();
     }
+  } else if (needsSegmentation) {
+    drawReplacementBackground();
   } else {
     drawVideo(ctx, source, crop, width, height, sourceFilter);
   }
@@ -9506,11 +9376,12 @@ const renderFrame = (
 
 export function useVideoEffects({
   sourceStream,
-  effects,
+  effects: chosenEffects,
   processedVideoTrackRef,
   framingRecenterToken = 0,
   mirrorOutput = false,
 }: UseVideoEffectsOptions): UseVideoEffectsResult {
+  const effects = useEffectsToRun(chosenEffects);
   const debugInstanceIdRef = useRef(0);
   if (debugInstanceIdRef.current === 0) {
     videoEffectsInstanceCounter += 1;
@@ -9702,7 +9573,7 @@ export function useVideoEffects({
       retainedLocalOutputCleanupRef.current = cleanupResources;
     }
     processedVideoTrackRef.current = track;
-    setProcessedTrackReady(true);
+    setProcessedTrackReady(false);
     setStatus("loading");
     setProcessedTrack((current) => {
       if (!current || current === track) return track;
@@ -9845,6 +9716,15 @@ export function useVideoEffects({
       processedTrack: getTrackDebugSnapshot(processedTrack),
     });
   }, [debugId, processedTrack, processedVideoTrackRef]);
+
+  const runsWithoutPicture = effects !== chosenEffects;
+  useEffect(() => {
+    if (runsWithoutPicture) {
+      logVideoEffects(debugId, "background_picture_missing", {
+        background: chosenEffects.background,
+      });
+    }
+  }, [chosenEffects.background, debugId, runsWithoutPicture]);
 
   useEffect(() => {
     if (
@@ -11968,16 +11848,10 @@ export function useVideoEffects({
       return faceProcessorWorkerPromise;
     };
 
-    const getRuntimeProcessorNeeds = (currentEffects: VideoEffectsState) => {
-      const customBackgroundReady =
-        currentEffects.background !== "custom" ||
-        Boolean(currentEffects.customBackgroundDataUrl);
-      return {
-        needsSegmentation:
-          customBackgroundReady && currentEffects.background !== "none",
-        needsFace: currentEffects.filter !== "none" || currentEffects.framing,
-      };
-    };
+    const getRuntimeProcessorNeeds = (currentEffects: VideoEffectsState) => ({
+      needsSegmentation: currentEffects.background !== "none",
+      needsFace: currentEffects.filter !== "none" || currentEffects.framing,
+    });
 
     const prestartNeededProcessorWorkers = (
       reason: string,
@@ -15770,39 +15644,11 @@ export function useVideoEffects({
             : null,
         staticCrop: getStaticCropStats(staticCropEligible, performance.now()),
       };
-      const backgroundImageSource =
-        needsSegmentation &&
-        currentEffects.background !== "blur-light" &&
-        currentEffects.background !== "blur-strong"
-          ? getBackgroundImageSource(
-              currentEffects.background,
-              currentEffects.customBackgroundDataUrl,
-              currentEffects.customBackgroundId,
-            )
-          : null;
-      const backgroundImage = backgroundImageSource
-        ? getLoadedBackgroundImage(
-            currentEffects.background,
-            currentEffects.customBackgroundDataUrl,
-            currentEffects.customBackgroundId,
-          )
-        : null;
+      const backgroundPicture = getBackgroundPicture(currentEffects);
+      const backgroundImage = getLoadedBackgroundPicture(backgroundPicture);
       const waitingForBackgroundImage = Boolean(
-        backgroundImageSource && !backgroundImage,
+        backgroundPicture && !backgroundImage,
       );
-      if (
-        backgroundImageSource &&
-        !backgroundImage &&
-        currentEffects.background !== "blur-light" &&
-        currentEffects.background !== "blur-strong"
-      ) {
-        void loadBackgroundImage(
-          currentEffects.background,
-          debugId,
-          currentEffects.customBackgroundDataUrl,
-          currentEffects.customBackgroundId,
-        );
-      }
       const debugProbesEnabled = isVideoEffectsDebugEnabled();
       const probeBackgroundRender =
         debugProbesEnabled &&
@@ -16071,7 +15917,7 @@ export function useVideoEffects({
             sourceTrack: getTrackDebugSnapshot(sourceVideoTrack),
             hasSegmentationMask: Boolean(latestSegmentationMask),
             hasBackgroundImage: Boolean(backgroundImage),
-            backgroundImageSource,
+            backgroundPicture: backgroundPicture?.key ?? null,
           });
         }
         setRuntimeStatus("loading", null);

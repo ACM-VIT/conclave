@@ -537,7 +537,7 @@ class LocalVideoTeardownTests {
             assertEquals(1, dropped.capturer.disposals)
             assertSame(main, dropped.track.disposedOn)
             assertSame(main, dropped.source.disposedOn)
-            assertTrue("a dropped track was disposed outside the ledger", VideoTrackLedger.isDisposed(dropped.track))
+            assertTrue("a dropped track was disposed outside the ledger", VideoTrackLedger.isOver(dropped.track))
         }
     }
 

@@ -119,6 +119,13 @@ export const attendeeView = ({
         detail: "Check the link with whoever sent it.",
         actions: [HOME],
       };
+    case "ended":
+      return {
+        card: "small",
+        title: `This ${event} has ended`,
+        detail: "You can join if the host starts it again.",
+        actions: [{ label: "Try again", does: "reload" }, HOME],
+      };
     case "failed":
       return {
         card: "small",

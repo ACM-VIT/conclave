@@ -188,6 +188,8 @@ interface UseMeetMediaOptions {
   dataSaverMode?: boolean;
   activeVideoEffectsCount?: number;
   shouldUsePreferredVideoPublishTrack?: boolean;
+  hidesRoomRef?: React.RefObject<boolean>;
+  isAwaitingBackground?: boolean;
   getVideoPublishTrackRef?: React.MutableRefObject<
     ((stream?: MediaStream | null) => MediaStreamTrack | null) | null
   >;
@@ -576,6 +578,8 @@ export function useMeetMedia({
   dataSaverMode = false,
   activeVideoEffectsCount = 0,
   shouldUsePreferredVideoPublishTrack = activeVideoEffectsCount > 0,
+  hidesRoomRef,
+  isAwaitingBackground = false,
   getVideoPublishTrackRef,
   onPreferredVideoPublishTrackRejected,
   socketRef,
@@ -630,6 +634,7 @@ export function useMeetMedia({
     (signature: string) => Promise<void>
   >(async () => {});
   const isCameraHeldBackRef = useRef(isCameraHeldBack);
+  const isAwaitingBackgroundRef = useRef(isAwaitingBackground);
   const hasDeferredCameraUpdateRef = useRef(false);
   const applyLatestScreenShareQualitySettingsRef = useRef<
     (signature: string) => Promise<void>
@@ -1369,7 +1374,10 @@ export function useMeetMedia({
   const waitForPreferredVideoPublishTrack = useCallback(
     async (stream: MediaStream, rawTrack: MediaStreamTrack) => {
       const allowProcessedWarmupWait = !isLikelyMobileOrTabletNavigator();
-      if (!shouldUsePreferredVideoPublishTrack || !allowProcessedWarmupWait) {
+      if (
+        !hidesRoomRef?.current &&
+        (!shouldUsePreferredVideoPublishTrack || !allowProcessedWarmupWait)
+      ) {
         return rawTrack;
       }
 
@@ -1390,9 +1398,9 @@ export function useMeetMedia({
         return latestTrack;
       }
 
-      return rawTrack;
+      return hidesRoomRef?.current ? null : rawTrack;
     },
-    [getVideoPublishTrackRef, shouldUsePreferredVideoPublishTrack]
+    [getVideoPublishTrackRef, hidesRoomRef, shouldUsePreferredVideoPublishTrack]
   );
 
   const produceCameraTrackWithRawFallback = useCallback(
@@ -1423,7 +1431,7 @@ export function useMeetMedia({
     }) => {
       return produceWebcamTrackWithRawTrackFallback({
         publishTrack,
-        rawTrack,
+        rawTrack: hidesRoomRef?.current ? publishTrack : rawTrack,
         receiverCapacityTransition,
         produce: (track) =>
           produceWebcamTrack({
@@ -1453,6 +1461,7 @@ export function useMeetMedia({
       });
     },
     [
+      hidesRoomRef,
       onPreferredVideoPublishTrackRejected,
       reportCurrentWebcamCodecFailure,
       webcamCodecPolicyRef,
@@ -1709,18 +1718,19 @@ export function useMeetMedia({
     const raw = getFirstLiveTrack(stream?.getVideoTracks() ?? []);
     if (raw && producer && !producer.closed) {
       const candidate = getVideoPublishTrackRef?.current?.(stream) ?? null;
-      const preferred = candidate?.readyState === "live" ? candidate : raw;
+      const fallback = hidesRoomRef?.current ? null : raw;
+      const preferred = candidate?.readyState === "live" ? candidate : fallback;
       const sent = producer.track;
       const agrees =
         sent?.readyState === "live" &&
         (sent === raw || sent === preferred || cameraSession.originOf(sent) === raw);
-      if (!agrees) {
+      if (!agrees && preferred) {
         try {
           await replaceCameraProducerTrack(producer, preferred);
         } catch {
           try {
-            if (preferred === raw) throw new Error("The camera could not be sent");
-            await replaceCameraProducerTrack(producer, raw);
+            if (!fallback || preferred === fallback) throw new Error("The camera could not be sent");
+            await replaceCameraProducerTrack(producer, fallback);
           } catch {
             closeLocalVideoProducerForReplacement(producer);
             requestCameraProducerRecovery();
@@ -2589,14 +2599,14 @@ export function useMeetMedia({
                 newVideoTrack,
               );
               if (!claimHolds(claim)) {
-                stopTracksExcept([...acquiredVideoTracks, publishTrack], []);
+                stopTracksExcept([...acquiredVideoTracks, ...(publishTrack ? [publishTrack] : [])], []);
                 return;
               }
-              attachLocalVideoTrackHandlers(publishTrack);
+              if (publishTrack) attachLocalVideoTrackHandlers(publishTrack);
               try {
-                await replaceCameraProducerTrack(videoProducer, publishTrack);
+                if (publishTrack) await replaceCameraProducerTrack(videoProducer, publishTrack);
               } catch (err) {
-                if (publishTrack.id === newVideoTrack.id) throw err;
+                if (!publishTrack || publishTrack.id === newVideoTrack.id || hidesRoomRef?.current) throw err;
                 console.warn(
                   "[Meets] Processed device-switch track failed; retrying raw camera:",
                   err,
@@ -2608,7 +2618,7 @@ export function useMeetMedia({
                 await replaceCameraProducerTrack(videoProducer, newVideoTrack);
               }
               if (!claimHolds(claim)) {
-                stopTracksExcept([...acquiredVideoTracks, publishTrack], []);
+                stopTracksExcept([...acquiredVideoTracks, ...(publishTrack ? [publishTrack] : [])], []);
                 return;
               }
             } else {
@@ -2657,6 +2667,7 @@ export function useMeetMedia({
       buildVideoConstraints,
       localStreamRef,
       waitForPreferredVideoPublishTrack,
+      hidesRoomRef,
       onPreferredVideoPublishTrackRejected,
       stopTracksExcept,
       closeLocalVideoProducerForReplacement,
@@ -3029,6 +3040,14 @@ export function useMeetMedia({
         if (!claimHolds(claim)) {
           return;
         }
+        if (!publishTrack) {
+          hasDeferredCameraUpdateRef.current = true;
+          stopTracksExcept(oldVideoTracksToStop, [
+            nextVideoTrack,
+            previousProducer?.track ?? null,
+          ]);
+          return;
+        }
         applyCameraContentHint(publishTrack);
         attachLocalVideoTrackHandlers(publishTrack);
         const preferredWebcamCodec = getPreferredWebcamCodec(
@@ -3056,7 +3075,7 @@ export function useMeetMedia({
             try {
               await replaceCameraProducerTrack(previousProducer, publishTrack);
             } catch (err) {
-              if (publishTrack.id === nextVideoTrack.id) throw err;
+              if (publishTrack.id === nextVideoTrack.id || hidesRoomRef?.current) throw err;
               console.warn(
                 "[Meets] Processed quality-switch track failed; retrying raw camera:",
                 err,
@@ -3240,6 +3259,7 @@ export function useMeetMedia({
       intentionalLocalProducerCloseIdsRef,
       localStreamRef,
       waitForPreferredVideoPublishTrack,
+      hidesRoomRef,
       onPreferredVideoPublishTrackRejected,
       getPublishNetworkProfile,
       getCameraPublishSettings,
@@ -3260,7 +3280,7 @@ export function useMeetMedia({
     ): Promise<void> => {
       const requestedIn = captureGeneration();
       return runCameraTrackOperation(async () => {
-        if (isCameraHeldBackRef.current) {
+        if (isCameraHeldBackRef.current || isAwaitingBackgroundRef.current) {
           hasDeferredCameraUpdateRef.current = true;
           return;
         }
@@ -3286,10 +3306,11 @@ export function useMeetMedia({
 
   useEffect(() => {
     isCameraHeldBackRef.current = isCameraHeldBack;
-    if (isCameraHeldBack || !hasDeferredCameraUpdateRef.current) return;
+    isAwaitingBackgroundRef.current = isAwaitingBackground;
+    if (isCameraHeldBack || isAwaitingBackground || !hasDeferredCameraUpdateRef.current) return;
     hasDeferredCameraUpdateRef.current = false;
     void cameraQualitySettingsQueueRef.current?.request("deferred");
-  }, [isCameraHeldBack]);
+  }, [isCameraHeldBack, isAwaitingBackground]);
 
   applyLatestScreenShareQualitySettingsRef.current = async () => {
     const producer = screenProducerRef.current;
@@ -3369,6 +3390,7 @@ export function useMeetMedia({
       if (
         isObserverMode ||
         isCameraHeldBackRef.current ||
+        isAwaitingBackgroundRef.current ||
         isMediaRecoveryBlocked() ||
         !claimHolds(claim) ||
         cameraRecoveryInFlightRef.current ||
@@ -3526,7 +3548,8 @@ export function useMeetMedia({
           currentStream?.getVideoTracks() ?? [],
         );
         const latestPreferredTrack =
-          getVideoPublishTrackRef?.current?.(currentStream) ?? latestRawTrack;
+          getVideoPublishTrackRef?.current?.(currentStream) ??
+          (hidesRoomRef?.current ? null : latestRawTrack);
         if (
           latestPreferredTrack?.readyState === "live" &&
           nextProducer.track?.id !== latestPreferredTrack.id
@@ -3535,6 +3558,7 @@ export function useMeetMedia({
             await replaceCameraProducerTrack(nextProducer, latestPreferredTrack);
           } catch (error) {
             if (
+              hidesRoomRef?.current ||
               !latestRawTrack ||
               latestRawTrack.readyState !== "live" ||
               latestRawTrack.id === latestPreferredTrack.id
@@ -3650,6 +3674,7 @@ export function useMeetMedia({
       isMediaRecoveryBlocked,
       isObserverMode,
       localStreamRef,
+      hidesRoomRef,
       onPreferredVideoPublishTrackRejected,
       prepareCameraProducerTransport,
       produceCameraTrackWithRawFallback,
@@ -4451,7 +4476,7 @@ export function useMeetMedia({
       discardCreatedTrack();
       settleClaim(claim, false);
     };
-    const publishOnceRejoined = () => {
+    const publishByRecovery = () => {
       createdTrack = null;
       settleClaim(claim, true);
       setMediaError((current) => clearMediaDeviceError(current, "camera"));
@@ -4566,11 +4591,15 @@ export function useMeetMedia({
           discardCreatedTrack();
           return;
         }
-        attachLocalVideoTrackHandlers(publishTrack);
         if (cameraPublishingDisabledRef.current) {
           refuse();
           return;
         }
+        if (!publishTrack) {
+          publishByRecovery();
+          return;
+        }
+        attachLocalVideoTrackHandlers(publishTrack);
 
         const quality = videoQualityRef.current;
         const networkProfile = getPublishNetworkProfile();
@@ -4584,7 +4613,7 @@ export function useMeetMedia({
           return;
         }
         if (!publishTransport) {
-          publishOnceRejoined();
+          publishByRecovery();
           return;
         }
         const videoProducer = await produceCameraTrackWithRawFallback({
@@ -4636,7 +4665,7 @@ export function useMeetMedia({
           return;
         }
         if (createdTrack?.readyState === "live" && (publishTransport?.closed || isSendPathDown())) {
-          publishOnceRejoined();
+          publishByRecovery();
           return;
         }
         logCallError("[Meets] Failed to restart video", err);
@@ -4688,6 +4717,7 @@ export function useMeetMedia({
     if (cameraDisabled) return;
     if (cameraEnableDisabled) return;
     if (isCameraOff) return;
+    if (isAwaitingBackground) return;
     if (isMediaRecoveryBlocked()) return;
 
     let disposed = false;
@@ -4713,6 +4743,7 @@ export function useMeetMedia({
         producer &&
         !producer.closed &&
         rawCameraTrack &&
+        !hidesRoomRef?.current &&
         producerTrack?.readyState !== "live"
       ) {
         if (cameraProducerTrackRepairInFlightRef.current) return;
@@ -4808,6 +4839,8 @@ export function useMeetMedia({
     cameraDisabled,
     cameraEnableDisabled,
     isCameraOff,
+    isAwaitingBackground,
+    hidesRoomRef,
     isMediaRecoveryBlocked,
     isObserverMode,
     videoProducerRef,
@@ -4976,7 +5009,7 @@ export function useMeetMedia({
           const publishStream =
             localStreamRef.current ?? new MediaStream([rawCameraTrack]);
           let diagnosticTrack: MediaStreamTrack | null = null;
-          if (policy.codec === "vp9" && sample.frames === 0) {
+          if (policy.codec === "vp9" && sample.frames === 0 && !hidesRoomRef?.current) {
             try {
               diagnosticTrack = holdClone(rawCameraTrack, claim.generation);
               cameraSession.own(diagnosticTrack, rawCameraTrack);
@@ -5282,6 +5315,7 @@ export function useMeetMedia({
     handleLocalTrackEnded,
     attachLocalVideoTrackHandlers,
     getPublishNetworkProfile,
+    hidesRoomRef,
     onPreferredVideoPublishTrackRejected,
     closeLocalVideoProducerForReplacement,
     reportCurrentWebcamCodecFailure,
@@ -5673,6 +5707,7 @@ export function useMeetMedia({
     if (isObserverMode) return;
     if (connectionState !== "joined") return;
     if (isCameraOff) return;
+    if (isAwaitingBackground) return;
     if (isMediaRecoveryBlocked()) return;
     const existingProducer = videoProducerRef.current;
     const existingTrack = existingProducer?.track ?? null;
@@ -5828,6 +5863,7 @@ export function useMeetMedia({
           removeCreatedTrackFromLocalStream();
           return;
         }
+        if (!publishTrack) return;
         attachLocalVideoTrackHandlers(publishTrack);
         const quality = videoQualityRef.current;
         const networkProfile = getPublishNetworkProfile();
@@ -5954,6 +5990,7 @@ export function useMeetMedia({
     cameraEnableDisabled,
     cameraProducerRecoveryPulse,
     isCameraOff,
+    isAwaitingBackground,
     isMediaRecoveryBlocked,
     attachLocalVideoTrackHandlers,
     handleLocalTrackEnded,

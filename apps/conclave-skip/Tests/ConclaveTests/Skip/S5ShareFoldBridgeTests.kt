@@ -62,7 +62,7 @@ class S5ShareFoldBridgeTests {
         CallForegroundService.notificationLane = Executor { it.run() }
         shadowOf(context).grantPermissions(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS)
         previousPresence = CallActionDispatcher.attachedPresence()
-        CallActionDispatcher.attach(CallPresence())
+        beInACall()
         CallNotificationBridge.startGate.setAppActive(true)
         ScreenCaptureManager.startServiceForTesting = { intent, foreground -> recorded += intent to foreground }
         ScreenCaptureManager.armRequestForTesting()
@@ -83,7 +83,7 @@ class S5ShareFoldBridgeTests {
         ScreenCaptureManager.startServiceForTesting = null
         CallNotificationBridge.startGate.setAppActive(false)
         CallNotificationBridge.startGate.reset()
-        CallActionDispatcher.attach(previousPresence ?: CallPresence())
+        useCallPresence(previousPresence ?: CallPresence())
         PipManager.restoreAutoEnterAfterExternalActivity()
     }
 
