@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Notification
 import android.app.NotificationManager
 import android.app.Person
+import android.app.Service
 import android.content.Intent
 import android.os.Looper
 import java.util.concurrent.Executor
@@ -279,6 +280,39 @@ class CallNotificationLaneTests {
         lane.drain()
 
         assertNull(posted())
+    }
+
+    @Test
+    fun aServiceAndroidBringsBackWithoutACallEndsItselfAndTakesItsNotificationAway() {
+        val leftBehind = posted()
+        service.onStartCommand(Intent(CallForegroundService.ACTION_STOP), 0, 1)
+        service.onDestroy()
+        lane.drain()
+        context.getSystemService(NotificationManager::class.java).notify(CallForegroundService.NOTIFICATION_ID, leftBehind)
+        service = Robolectric.buildService(CallForegroundService::class.java).create().get()
+
+        val restart = service.onStartCommand(null, 0, 5)
+        lane.drain()
+
+        assertTrue("the empty service kept running", shadowOf(service).isStoppedBySelf)
+        assertNull("the call that is gone is still announced", posted())
+        assertEquals(Service.START_NOT_STICKY, restart)
+    }
+
+    @Test
+    fun aRunningCallDoesNotAskAndroidToBringItsServiceBackEmpty() {
+        val intent = Intent(CallForegroundService.ACTION_UPDATE)
+        model(muted = false).putInto(intent)
+
+        assertEquals(Service.START_NOT_STICKY, service.onStartCommand(intent, 0, 2))
+        assertEquals(true, CallForegroundService.isRunning)
+    }
+
+    @Test
+    fun theStopOfAnOldCallNamesItsOwnStartSoANewerCallKeepsTheService() {
+        service.onStartCommand(Intent(CallForegroundService.ACTION_STOP), 0, 8)
+
+        assertEquals(8, shadowOf(service).stopSelfId)
     }
 
     @Test

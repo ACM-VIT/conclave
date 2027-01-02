@@ -51,6 +51,8 @@ class CallForegroundService : Service() {
         const val ACTION_SHARE_STOP = "conclave.app.action.CALL_SHARE_STOP"
         const val EXTRA_USER_INITIATED = "conclave.call.userInitiated"
 
+        private const val ANY_START = -1
+
         @Volatile
         var isFixtureOnly: Boolean = false
             private set
@@ -113,42 +115,23 @@ class CallForegroundService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_STOP -> {
-                stopCallService()
-                return START_NOT_STICKY
-            }
-            ACTION_SHARE_START -> {
-                hostProjection()
-                return if (isRunning) START_STICKY else START_NOT_STICKY
-            }
-            ACTION_SHARE_STOP -> {
-                releaseProjection(intent.getBooleanExtra(EXTRA_USER_INITIATED, false))
-                return if (isRunning) START_STICKY else START_NOT_STICKY
-            }
+            ACTION_STOP -> stopCallService(startId)
+            ACTION_SHARE_START -> hostProjection()
+            ACTION_SHARE_STOP -> releaseProjection(intent.getBooleanExtra(EXTRA_USER_INITIATED, false))
             ACTION_UPDATE, ACTION_START -> {
                 val next = CallNotificationBridge.newest(CallNotificationModel.fromIntent(intent)) ?: model ?: lastModel
                 show(next, intent.getBooleanExtra(EXTRA_FIXTURE, false), forced = intent.action == ACTION_START)
-                if (isRunning) return START_STICKY
-                releaseCallWakeLock()
-                stopSelf()
-                return START_NOT_STICKY
-            }
-            else -> {
-                if (PipController.isInCall && lastModel != null) {
-                    model = lastModel
-                    return try {
-                        ensureCallWakeLock()
-                        startOrUpdateForeground(forced = true, userInitiated = false)
-                        START_STICKY
-                    } catch (t: Throwable) {
-                        debugLog("[Call] Failed to restore foreground call service: ${t}")
-                        releaseCallWakeLock()
-                        START_NOT_STICKY
-                    }
+                if (!isRunning) {
+                    releaseCallWakeLock()
+                    stopSelf()
                 }
-                return START_NOT_STICKY
+            }
+            else -> if (!isRunning) {
+                stopCallService(startId)
+                getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID)
             }
         }
+        return START_NOT_STICKY
     }
 
     private fun show(next: CallNotificationModel?, fixture: Boolean, forced: Boolean) {
@@ -186,7 +169,7 @@ class CallForegroundService : Service() {
         super.onDestroy()
     }
 
-    private fun stopCallService() {
+    private fun stopCallService(startId: Int = ANY_START) {
         endProjectionHosting()
         releaseCallWakeLock()
         ongoing.end { it.service === this }
@@ -199,7 +182,7 @@ class CallForegroundService : Service() {
         lastModel = null
         CallActionDispatcher.reportSurface(CallSurfaceStatus.inactive)
         CallActionDispatcher.reportForegroundServiceTypes(microphone = false, camera = false)
-        stopSelf()
+        stopSelf(startId)
     }
 
     private fun ensureCallWakeLock() {
