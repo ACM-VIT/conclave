@@ -35,6 +35,8 @@ The SFU keeps a seat for 120 s. After that the same join request gives the perso
 
 **A shared screen ends when the line is lost.** It never came back with a rejoin, because the system asks for the screen each time. While the line is away there is no button to stop it, so it may not go on.
 
+**A tile keeps the same source for its picture for the whole call.** A new join takes the shared screen of someone else away and gives it back in one step, before anything is drawn. The stage used to throw the source of that tile away and make a new one. The tile on the screen still listened to the old one, so the slide stayed away for minutes while the picture arrived. `RendererBindingStore` now keeps one source for each tile until the call ends, and only its key changes.
+
 **An ICE restart has eight seconds.** After that the app joins again.
 
 **The switch is the person's choice, and the media follows it.** Only the person, a host, or a device that cannot work turns the microphone or camera off. What the WebRTC client reports about itself is never read back as the choice. It also says "off" when a start fails or an old transport closes, and it can say so after the person has chosen again. Turning off works on the old media at once, in the same step as the tap, and no later try can cancel it. Turning on waits for the join.
@@ -68,6 +70,7 @@ The SFU keeps a seat for 120 s. After that the same join request gives the perso
 - `apps/conclave-skip/Sources/Conclave/Core/Session/CallRecovery.swift`: `CallRecovery`, `LineQuestion`, `CallRecoveryClock`, `JoinRefusal`, `RejoinFailurePolicy`
 - `apps/conclave-skip/Sources/Conclave/Core/Networking/NewLine.swift`, `apps/conclave-skip/Sources/Conclave/Skip/AndroidNativeHttpClient.kt`: requests that use no older connection
 - `apps/conclave-skip/Sources/Conclave/Features/Meeting/MeetingViewModel.swift`: `recoverLostLine`, `driveRecovery`, `askWhetherTheLineIsBack`, `settleRecoveryAnswer`, `restartIceOrRejoin`, `retireMediaOfLostLine`, `endScreenShareOfLostLine`, `rejoinsAfterLineFailure`
+- `apps/conclave-skip/Sources/Conclave/Features/Meeting/Stage/StageStores.swift`: `RendererBindingStore`
 - `apps/conclave-skip/Sources/Conclave/Core/Networking/SfuLink.swift`, `apps/conclave-skip/Sources/Conclave/Skip/SfuLink+Android.kt`: one socket, never reopened
 - `apps/conclave-skip/Sources/Conclave/Skip/SfuWebSocketFactory.kt`: the answer to a close frame
 - `apps/conclave-skip/Sources/Conclave/Core/WebRTC/WebRTCClient.swift`: `webcamProduceFailures`; `apps/conclave-skip/Sources/Conclave/Skip/WebRTCClient+Android.kt`: `produceFailures`

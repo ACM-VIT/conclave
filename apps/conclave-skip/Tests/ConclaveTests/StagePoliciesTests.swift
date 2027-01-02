@@ -360,6 +360,23 @@ struct StagePoliciesTests {
         #expect(stage.layout.slots.isEmpty)
     }
 
+    @Test func aShareTakenAwayAndGivenBackAtOnceReachesTheTileOnTheScreen() {
+        func sharing(_ picture: String?) -> StageInputs {
+            let people = [StageParticipantInput.make(userId: "you", displayName: "You", isLocal: true),
+                          StageParticipantInput.make(userId: "amara", displayName: "Amara", isScreenSharing: picture != nil,
+                                                     shareVideoKey: picture ?? "")]
+            return StageInputs.make(callSession: 1, isInCall: true, localUserId: "you", roomLabel: "room",
+                                    participants: people, screenShareUserId: picture == nil ? "" : "amara")
+        }
+        let stage = presenter(sharing("before the line was lost"))
+        let onScreen = stage.bindings.binding(for: "share:amara")
+        #expect(onScreen.videoKey == "before the line was lost")
+        stage.apply(sharing(nil))
+        stage.apply(sharing("after"))
+        #expect(stage.layout.slots.contains { $0.id == "share:amara" })
+        #expect(onScreen.videoKey == "after")
+    }
+
     @Test func rolesSweepKeepsOneSlotIdForYourRenderer() {
         let stage = StagePresenter(shell: MeetingShellPresenter(defaults: IsolatedDefaults.make()))
         stage.setViewport(Self.iphone17e)

@@ -169,16 +169,6 @@ final class RendererBindingStore {
         binding(for: slotId).update(videoKey: videoKey)
     }
 
-    func prune(keeping slotIds: [String]) {
-        var stale: [String] = []
-        for key in bindings.keys {
-            if !slotIds.contains(key) { stale.append(key) }
-        }
-        for key in stale {
-            bindings[key] = nil
-        }
-    }
-
     func removeAll() {
         bindings = [:]
     }

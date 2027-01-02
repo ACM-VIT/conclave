@@ -728,7 +728,6 @@ final class StagePresenter {
             let row = StageOrderPolicy.participant(choice.userId, in: present)
             bindings.write(slotId: choice.slotId, videoKey: (choice.isShare ? row?.shareVideoKey : row?.videoKey) ?? "")
         }
-        bindings.prune(keeping: slotIds)
         frameSizes.forgetShares(except: slotIds)
     }
 
