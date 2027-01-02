@@ -10,6 +10,7 @@
     "./ai-consent": "./src/ai-consent.ts",
     "./caption-languages": "./src/caption-languages.ts",
     "./chat-commands": "./src/chat-commands.ts",
+    "./chat-destination": "./src/chat-destination.ts",
     "./chat-limits": "./src/chat-limits.ts",
     "./early-connection": "./src/early-connection.ts",
     "./grid-layout": "./src/grid-layout.ts",

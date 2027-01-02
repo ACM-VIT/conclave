@@ -135,6 +135,32 @@ export const updateMeeting =
       return done(next);
     });
 
+export const cancelMeeting =
+  (id: string, access: MeetingAccess, options: { mailGuest: boolean }): Command<ScheduledMeeting> =>
+  (tx) => {
+    const before = meetingById(id, access.clientId)(tx);
+    const cancelled = updateMeeting(id, { status: "cancelled" }, access)(tx);
+    if (!cancelled.ok || !before || !options.mailGuest) return cancelled;
+    const guest = before.source === "booking_link" && isActiveMeeting(before) ? before.attendeeEmail : null;
+    if (guest && guest.toLowerCase() !== before.hostEmail.toLowerCase()) {
+      const taskId = `cancellation:${id}`;
+      const waiting = tx.get("deletionTask", taskId)?.value;
+      const schedule = waiting?.lease ? waiting : { lease: null, attempts: 0, nextAttemptAt: tx.now };
+      tx.put("deletionTask", {
+        ...schedule,
+        id: taskId,
+        action: {
+          kind: "cancellation",
+          meetingId: id,
+          recipient: guest,
+          startAt: before.scheduledStartAt,
+          timeZone: before.attendeeTimeZone || "UTC",
+        },
+      });
+    }
+    return cancelled;
+  };
+
 export const deleteMeeting =
   (id: string, access: MeetingAccess): Command<ScheduledMeeting> =>
   (tx) =>

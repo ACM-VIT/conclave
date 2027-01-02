@@ -186,7 +186,7 @@ const activateHostSeat = (room: Room, seat: Admin, joining: ConnectionContext | 
   }
   if (joining) return;
   emitToHost(seat, "pendingUsersSnapshot", { users: toPendingUserSnapshots(room), roomId });
-  emitChatHistorySnapshot(seat.socket, room);
+  emitChatHistorySnapshot(seat, room);
   seat.socket.emit("roomLockChanged", { locked: room.isLocked, roomId });
   emitToHost(seat, "admin:roomStateChanged", { roomId, snapshot: toRoomSnapshot(room) });
   if (seatContext) {

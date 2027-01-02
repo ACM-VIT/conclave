@@ -164,6 +164,7 @@ export default function BluffGame({
               disabled={readOnly}
               placeholder="Make up a believable answer"
               rows={2}
+              className="text-[14px]"
               style={{
                 width: "100%",
                 resize: "none",
@@ -172,7 +173,6 @@ export default function BluffGame({
                 background: color.surface,
                 color: color.text,
                 padding: "10px 12px",
-                fontSize: 14,
                 fontFamily: "inherit",
                 outline: "none",
               }}

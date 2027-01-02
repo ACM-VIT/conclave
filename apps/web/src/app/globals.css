@@ -89,6 +89,13 @@ body {
   color: #fafafa;
 }
 
+@media (pointer: coarse) {
+  input,
+  textarea {
+    font-size: 16px;
+  }
+}
+
 input:focus,
 textarea:focus,
 select:focus {
