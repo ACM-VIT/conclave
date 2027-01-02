@@ -1104,6 +1104,7 @@ interface UseMeetSocketOptions {
     options?: RequestMediaPermissionsOptions,
   ) => Promise<MediaStream | null>;
   requestAudioProducerRecovery: () => void;
+  applyMicrophoneChoice: (producer: Producer, publishedPaused: boolean) => void;
   requestCameraProducerRecovery: () => void;
   runCameraTrackOperation?: <T>(operation: () => Promise<T>) => Promise<T>;
   prepareAudioPublishTrack?: (
@@ -1123,6 +1124,7 @@ interface UseMeetSocketOptions {
   clearReactions: () => void;
   chat: {
     setChatMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>>;
+    applyChatHistory: (history: ChatMessage[]) => void;
     setChatOverlayMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>>;
     setUnreadCount: React.Dispatch<React.SetStateAction<number>>;
     isChatOpenRef: React.MutableRefObject<boolean>;
@@ -1218,6 +1220,7 @@ export function useMeetSocket({
   updateVideoQualityRef,
   requestMediaPermissions,
   requestAudioProducerRecovery,
+  applyMicrophoneChoice,
   requestCameraProducerRecovery,
   runCameraTrackOperation = runDirectly,
   prepareAudioPublishTrack,
@@ -4671,22 +4674,10 @@ export function useMeetSocket({
               },
             });
 
-            const pausedNow = pauseAudioNow();
-            setNoiseCancellationTrackEnabled(audioTrack, !pausedNow);
-            if (pausedNow) {
-              audioProducer.pause();
-            }
-            if (pausedNow !== startPaused) {
-              socketRef.current?.emit(
-                "toggleMute",
-                { producerId: audioProducer.id, paused: pausedNow },
-                () => {},
-              );
-            }
-
             if (generation !== captureGeneration()) {
               discardJoinProducer(audioProducer);
             } else if (installProducer(audioProducerRef, null, audioProducer, discardJoinProducer)) {
+              applyMicrophoneChoice(audioProducer, startPaused);
               const audioProducerId = audioProducer.id;
               audioProducer.on("transportclose", () => {
                 if (audioProducerRef.current?.id === audioProducerId) {
@@ -4939,6 +4930,7 @@ export function useMeetSocket({
       refs.processedVideoTrackRef,
       resolveMediaPublishIntent,
       requestAudioProducerRecovery,
+      applyMicrophoneChoice,
       requestCameraProducerRecovery,
       reportCurrentWebcamCodecFailure,
       runCameraTrackOperation,
@@ -9188,54 +9180,7 @@ export function useMeetSocket({
               "chatHistorySnapshot",
               ({ messages, roomId: eventRoomId }: ChatHistorySnapshot) => {
                 if (!isRoomEvent(eventRoomId)) return;
-                if (!Array.isArray(messages) || messages.length === 0) return;
-                const visible = messages.filter(
-                  (message) =>
-                    !message.isDirect ||
-                    message.userId === userId ||
-                    message.dmTargetUserId === userId,
-                );
-                if (visible.length === 0) return;
-                chat.setChatMessages((prev) => {
-                  const bySnapshotId = new Map(
-                    visible.map((message) => [message.id, message]),
-                  );
-                  const reconciled = prev.map((message) => {
-                    const snapshot = bySnapshotId.get(message.id);
-                    if (!snapshot) return message;
-                    const nextReactions = snapshot.reactions?.length
-                      ? snapshot.reactions
-                      : undefined;
-                    const { isMissingFromRoom } =
-                      message as AssistantChatMessage;
-                    if (
-                      message.reactions === nextReactions &&
-                      !isMissingFromRoom
-                    ) {
-                      return message;
-                    }
-                    return {
-                      ...message,
-                      reactions: nextReactions,
-                      isMissingFromRoom: false,
-                    };
-                  });
-
-                  const seen = new Set(
-                    reconciled.map((message) => message.id),
-                  );
-                  const seeded = [...reconciled];
-                  for (const message of visible) {
-                    if (seen.has(message.id)) continue;
-                    seen.add(message.id);
-                    seeded.push({
-                      ...normalizeChatMessage(message).message,
-                      isHistory: true,
-                    });
-                  }
-                  seeded.sort((a, b) => a.timestamp - b.timestamp);
-                  return seeded;
-                });
+                chat.applyChatHistory(messages ?? []);
               },
             );
 

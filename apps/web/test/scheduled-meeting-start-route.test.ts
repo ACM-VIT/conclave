@@ -15,6 +15,7 @@ vi.mock("@/lib/sfu-url", () => ({
 }));
 vi.mock("@/lib/sfu-client-id", () => import("../src/lib/sfu-client-id"));
 vi.mock("@/lib/scheduled-meetings", () => import("../src/lib/scheduled-meetings"));
+vi.mock("@/lib/scheduled-meeting-action", () => import("../src/lib/scheduled-meeting-action"));
 vi.mock("@/app/lib/utils", () => ({
   readResponseError: async (response: Response) =>
     ((await response.json()) as { error: string }).error,

@@ -125,6 +125,7 @@ import { useMirrorMyVideo } from "./hooks/useMirrorMyVideo";
 import { useMutedTalkNote } from "./hooks/useMutedTalkNote";
 import { useSilentMicrophone } from "./hooks/useSilentMicrophone";
 import { useScreenWakeLock } from "./hooks/useScreenWakeLock";
+import { useBackLeavesCall } from "./hooks/useBackLeavesCall";
 import { useMeetingAddress } from "./hooks/useMeetingAddress";
 import { joinCardPhase, meetingOwnsMedia, type EntryAction } from "./lib/join-card";
 import { settledConnectionState } from "./lib/knocking";
@@ -1209,6 +1210,7 @@ export default function MeetsClient({
   const {
     chatMessages,
     setChatMessages,
+    applyChatHistory,
     chatOverlayMessages,
     setChatOverlayMessages,
     isChatOpen,
@@ -1317,6 +1319,7 @@ export default function MeetsClient({
     runCameraTrackOperation,
     replaceWebcamProducerTopology,
     requestAudioProducerRecovery,
+    applyMicrophoneChoice,
     requestCameraProducerRecovery,
     prepareAudioPublishTrack,
     toggleMute,
@@ -2555,6 +2558,7 @@ export default function MeetsClient({
     updateVideoQualityRef,
     requestMediaPermissions,
     requestAudioProducerRecovery,
+    applyMicrophoneChoice,
     requestCameraProducerRecovery,
     runCameraTrackOperation,
     prepareAudioPublishTrack,
@@ -2566,6 +2570,7 @@ export default function MeetsClient({
     clearReactions,
     chat: {
       setChatMessages,
+      applyChatHistory,
       setChatOverlayMessages,
       setUnreadCount,
       isChatOpenRef,
@@ -3285,6 +3290,7 @@ export default function MeetsClient({
     connectionState,
     roomId,
   });
+  useBackLeavesCall({ isInCall: isJoined, onLeave: leaveRoom });
 
   if (!mounted) {
     return hideJoinUI || joinMode === "webinar_attendee" ? (

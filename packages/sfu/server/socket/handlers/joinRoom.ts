@@ -100,6 +100,7 @@ import {
   offerLapsedRoom,
   publishLobby,
   removeBlockedGuest,
+  turnOff,
   settleUnclaimedRoom,
   teardownClient,
   toPendingUserSnapshots,
@@ -1374,6 +1375,8 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
           withdrawWaitingRequest(room, userKey);
         }
 
+        const replacedSeats = [...staleSameIdentitySeats.map((stale) => stale.userId), userId]
+          .flatMap((seatId) => room.getClient(seatId) ?? []);
         for (const stale of staleSameIdentitySeats) {
           Logger.warn(
             `Reclaiming stale session ${stale.userId} for identity ${userId} in room ${roomId}`,
@@ -1460,6 +1463,9 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
         });
         const joiningChannel = socket.join(roomChannelId);
         context.currentRoom.addClient(context.currentClient);
+        for (const kind of new Set(replacedSeats.flatMap((seat) => seat.turnedOffByHost.kinds))) {
+          turnOff(room, context.currentClient, kind);
+        }
         const transportsRequest = joinTransportsRequestSchema.safeParse(data?.transports);
         const openingTransports = transportsRequest.success
           ? openJoinTransports(
@@ -1588,9 +1594,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
           roomId: context.currentRoom.id,
         } satisfies HandRaisedSnapshot & { roomId: string });
 
-        if (context.currentClient instanceof Admin && !context.currentClient.isObserver) {
-          emitChatHistorySnapshot(socket, context.currentRoom);
-        }
+        emitChatHistorySnapshot(context.currentClient, context.currentRoom);
 
         // A room that runs the Q&A app has one book. There the old Q&A
         // events are fed from that book for the life of this seat. Elsewhere

@@ -43,7 +43,8 @@ export function WhiteboardWebApp() {
   const { doc, awareness, locked } = useAppDoc("whiteboard");
   const { states } = useAppPresence("whiteboard");
   const { tool, setTool, settings, setSettings } = useToolState();
-  const { viewport, panBy, zoomAt, resetViewport, fitBounds } = useViewport();
+  const boardRef = useRef<HTMLDivElement>(null);
+  const { viewport, panBy, zoomAt, resetViewport, fitBounds } = useViewport(boardRef);
   const lastPanPosRef = useRef<{ x: number; y: number } | null>(null);
   const isReadOnly = Boolean(appReadOnly) || (locked && !isAdmin) || isRebuilding;
   const {
@@ -351,6 +352,7 @@ export function WhiteboardWebApp() {
 
   return (
     <div
+      ref={boardRef}
       className="relative h-full w-full overflow-hidden"
       style={{ backgroundColor: "#121212" }}
     >
