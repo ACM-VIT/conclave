@@ -521,6 +521,10 @@ internal class SocketIOManager {
                 if (redirectUrl != null) {
                     throw JoinRoomRedirectException(errorMessage, redirectUrl)
                 }
+                val ending = errorObject?.optJSONObject("roomEnded")
+                if (ending != null) {
+                    throw RoomEndedRefusal(message = errorMessage, notice = stringField(ending, "message") ?: "")
+                }
                 throw ErrorException(errorMessage)
             }
 

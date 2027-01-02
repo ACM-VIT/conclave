@@ -299,6 +299,7 @@ enum SocketError: LocalizedError {
 private struct JoinRoomErrorAck: Decodable {
     let error: String?
     let redirectUrl: String?
+    let roomEnded: RoomEndedNotification?
 }
 
 private struct JoinRoomRedirectAck: LocalizedError {
@@ -591,6 +592,9 @@ final class SocketIOManager {
                 pendingResolvedRoomAlias = nil
                 if let redirectUrl = normalizedJoinRedirectURL(errorAck.redirectUrl) {
                     throw JoinRoomRedirectAck(message: errorMessage, redirectUrl: redirectUrl)
+                }
+                if let ending = errorAck.roomEnded {
+                    throw RoomEndedRefusal(message: errorMessage, notice: ending.message ?? "")
                 }
                 throw SocketError.serverError(errorMessage)
             }

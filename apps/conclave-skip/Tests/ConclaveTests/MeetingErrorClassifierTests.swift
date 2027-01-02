@@ -118,6 +118,17 @@ struct MeetingErrorClassifierTests {
         #expect(MeetingErrorClassifier.retryAfterSeconds(header: nil) == 0)
     }
 
+    @Test func comingBackToAWebinarThatWasTurnedOffEndsTheCall() {
+        let refusal = RoomEndedRefusal(message: "Webinar is not live.", notice: "This meeting has been ended by the host.")
+
+        let comingBack = MeetingErrorClassifier.classify(refusal, context: .rejoin)
+        #expect(comingBack.category == .roomEnded)
+        #expect(comingBack.serverText == "This meeting has been ended by the host.")
+
+        let firstVisit = MeetingErrorClassifier.classify(refusal, context: .join)
+        #expect(WebinarLandingPolicy.joinFailureStatus(category: firstVisit.category.rawValue, diagnosticCode: firstVisit.diagnosticCode, serverText: firstVisit.serverText) == .waitingForHost)
+    }
+
     @Test func oneAutomaticJoinRetryAfterRetryAfter() {
 
         func error(_ category: MeetingErrorCategory, _ retry: Int) -> ClassifiedError {

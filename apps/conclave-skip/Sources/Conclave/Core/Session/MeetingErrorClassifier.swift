@@ -39,6 +39,13 @@ struct MeetingHTTPStatusError: LocalizedError, Equatable {
     var errorDescription: String? { message }
 }
 
+struct RoomEndedRefusal: LocalizedError, Equatable {
+    let message: String
+    let notice: String
+
+    var errorDescription: String? { message }
+}
+
 enum MeetingMediaDevice: String, CaseIterable, Equatable {
     case none, microphone, camera, screen
 }
@@ -52,6 +59,9 @@ enum MeetingErrorClassifier {
         if let shareError = error as? ScreenShareStartError {
             return typed(ScreenShareFailurePolicy.category(shareError.failure), context: context,
                          code: ScreenShareFailurePolicy.diagnosticCode(shareError.failure))
+        }
+        if let refusal = error as? RoomEndedRefusal, context == .rejoin {
+            return ClassifiedError(category: .roomEnded, context: context, serverText: cleanServerText(refusal.notice), diagnosticCode: "join.roomEnded", retryAfterSeconds: 0)
         }
         if let http = error as? MeetingHTTPStatusError {
             return classify(
