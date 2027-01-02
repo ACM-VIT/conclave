@@ -142,6 +142,35 @@ describe("participantReducer — ADD_PARTICIPANT (join)", () => {
 
 });
 
+describe("participantReducer: somebody who came back in another tab", () => {
+  it("stands where their old seat stood, once, even if the new seat was already known", () => {
+    const three = ["a#1", "b#1", "c#1"].reduce(
+      (state, userId) => participantReducer(state, { type: "ADD_PARTICIPANT", userId }),
+      empty(),
+    );
+    const next = participantReducer(three, { type: "REPLACE_PARTICIPANT", userId: "b#1", replacedBy: "b#2" });
+    expect([...next.keys()]).toEqual(["a#1", "b#2", "c#1"]);
+    expect(next.get("b#2")?.userId).toBe("b#2");
+
+    const late = participantReducer(three, { type: "ADD_PARTICIPANT", userId: "b#2" });
+    expect([...participantReducer(late, { type: "REPLACE_PARTICIPANT", userId: "b#1", replacedBy: "b#2" }).keys()])
+      .toEqual(["a#1", "c#1", "b#2"]);
+    expect(participantReducer(late, { type: "REPLACE_PARTICIPANT", userId: "b#1", replacedBy: "b#2" }).get("b#2")?.replaces)
+      .toEqual(["b#1"]);
+  });
+
+  it("keeps every old seat that one return replaced", () => {
+    const seated = ["a#1", "a#2", "a#3"].reduce(
+      (state, userId) => participantReducer(state, { type: "ADD_PARTICIPANT", userId }),
+      empty(),
+    );
+    const replace = (state: Map<string, Participant>, userId: string, replacedBy: string) =>
+      participantReducer(state, { type: "REPLACE_PARTICIPANT", userId, replacedBy });
+    expect(replace(replace(seated, "a#1", "a#3"), "a#2", "a#3").get("a#3")?.replaces).toEqual(["a#1", "a#2"]);
+    expect(replace(replace(seated, "a#1", "a#2"), "a#2", "a#3").get("a#3")?.replaces).toEqual(["a#1", "a#2"]);
+  });
+});
+
 describe("participantReducer — REMOVE_PARTICIPANT (leave)", () => {
   it("removes a present participant", () => {
     const state = seed("a");

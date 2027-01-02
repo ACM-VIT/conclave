@@ -126,6 +126,8 @@ export class Client {
   private consumerStates: Map<string, ConsumerState> = new Map();
   private consumerHandoffs: Map<string, ConsumerHandoffRecord> = new Map();
 
+  readonly seatedAt = Date.now();
+  heardAt = this.seatedAt;
   public isMuted: boolean = false;
   public isCameraOff: boolean = false;
   public takesLargeAppUpdates: boolean | null = null;
