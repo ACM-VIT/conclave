@@ -224,6 +224,31 @@ class PipContentBridgeTests {
         assertFalse(mayasFaceInTheSmallWindow())
     }
 
+    private fun theSmallWindowWaitsForANewPictureAfter(loss: StageInputs) {
+        mayaSends("camera")
+        openChatOverTheCall()
+        val before = mayasPictureNotice()
+        before()
+        assertFalse(mayasFaceInTheSmallWindow())
+
+        stage.apply(loss)
+        stage.apply(call(mayasCamera = "camera", isMayasCameraOff = false))
+
+        assertTrue("the picture from before is still shown", mayasFaceInTheSmallWindow())
+        before()
+        assertTrue("a late picture from before counted as new", mayasFaceInTheSmallWindow())
+        mayasPictureNotice()()
+        assertFalse(mayasFaceInTheSmallWindow())
+    }
+
+    @Test
+    fun aCameraTurnedOffAndOnWithinOneFrameWaitsForANewPictureInTheSmallWindow() =
+        theSmallWindowWaitsForANewPictureAfter(loss = call())
+
+    @Test
+    fun aTrackLostAndRegainedWithinOneFrameWaitsForANewPictureInTheSmallWindow() =
+        theSmallWindowWaitsForANewPictureAfter(loss = call(isMayasCameraOff = false))
+
     @Test
     fun aTrackThatArrivesWhileTheChatIsOpenReachesTheSmallWindow() {
         stage.apply(call(isMayasCameraOff = false))

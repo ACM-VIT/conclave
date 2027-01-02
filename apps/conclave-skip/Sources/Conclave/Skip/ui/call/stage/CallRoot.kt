@@ -483,7 +483,8 @@ internal fun StageMiniTileVideo(stage: StagePresenter, slot: StageSlot) {
     val userId = slot.userId
     val model = stage.tileChrome.entry(userId).model
     val videoKey = stage.bindings.binding(slot.id).videoKey
-    val picture = remember(userId) { TilePicture().also { own -> stage.inputs.participant(userId)?.let { own.follow(it) } } }
+    val onStage = stage.tileChrome.entry(userId).picture
+    val picture = remember(onStage, onStage.turn) { TilePicture().also { own -> stage.inputs.participant(userId)?.let { own.follow(it) } } }
     LaunchedEffect(picture, model.isCameraOff, videoKey) { stage.inputs.participant(userId)?.let { picture.follow(it) } }
     val track = remember(videoKey, userId, model.isLocal) { stageLiveTrack(userId, model.isLocal, isShare = false, videoKey) }
     Box(Modifier.fillMaxSize()) {
