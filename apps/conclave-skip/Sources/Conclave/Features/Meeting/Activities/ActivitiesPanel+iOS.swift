@@ -20,7 +20,7 @@ struct ActivitiesPanel: View {
                    onClose: { session.shell.panels.dismiss(cancelPending: true) },
                    onPromoteToLarge: { adapter.promoteToLarge() }) {
             ActivitiesRootList(session: session)
-                .navigationDestination(for: ActivitiesPage.self) { page in
+                .panelDestination(for: ActivitiesPage.self) { page in
                     ActivitiesPageView(page: page, session: session)
                         .navigationBarTitleDisplayMode(.inline)
                         .panelPageBackground()

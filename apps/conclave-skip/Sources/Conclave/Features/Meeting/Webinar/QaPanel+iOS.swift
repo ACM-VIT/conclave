@@ -18,7 +18,7 @@ struct QaPanel: View {
             QaList(people: people, request: presentation.request, onAnswerInWriting: { id in
                 path.append(QaRoute(answerQuestionId: id))
             })
-            .navigationDestination(for: QaRoute.self) { route in
+            .panelDestination(for: QaRoute.self) { route in
                 QaAnswerPage(people: people, questionId: route.answerQuestionId)
                     .panelPageBackground()
             }

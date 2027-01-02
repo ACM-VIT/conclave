@@ -38,7 +38,7 @@ struct SettingsPanel: View {
                    onClose: { shell.panels.dismiss(cancelPending: true) },
                    onPromoteToLarge: { adapter.promoteToLarge() }) {
             SettingsRowList(route: SettingsRoute.root, context: context)
-                .navigationDestination(for: SettingsRoute.self) { route in
+                .panelDestination(for: SettingsRoute.self) { route in
                     SettingsPage(route: route, context: context)
                         .panelPageBackground()
                 }
