@@ -1088,6 +1088,7 @@ export class CallRig {
         }
         if (!issued || issued === this.seatedAs) return false;
         this.identityChanges.push(issued);
+        this.seatedAs = issued;
         return true;
       },
       chat: {

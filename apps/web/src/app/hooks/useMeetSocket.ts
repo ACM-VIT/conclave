@@ -10945,7 +10945,7 @@ export function useMeetSocket({
           carried?.displayName,
         isRecorder: bypassMediaPermissions,
         joinMode,
-        ownSeats: carried?.ownSeats ?? ownSeats,
+        ownSeats: carried ? carried.ownSeats : ownSeats,
         ...(carried?.webinarInviteCode
           ? { webinarInviteCode: carried.webinarInviteCode }
           : {}),

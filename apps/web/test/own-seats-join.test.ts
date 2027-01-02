@@ -28,6 +28,19 @@ describe("what a join says about the person's other seats", () => {
     expect(asked()).toEqual(["switch", undefined]);
   });
 
+  it("does not ask when a reconnect starts over under another identity", async () => {
+    await stopRig(rig);
+    rig = await startRig({ identity: "guest-a", ttlSeconds: 30 });
+    await rig.join("switch");
+    await rig.advance(31_000);
+    rig.identity = "account-a";
+    await rig.dropSocket();
+    await rig.advance(10_000);
+    expect(rig.identityChanges).toEqual(["account-a"]);
+    await rig.join();
+    expect(asked()).toEqual(["switch", undefined]);
+  });
+
   it("joins as another device after a refusal, on a connection of its own", async () => {
     rig.joinRefusal = { error: ALREADY_IN_CALL_ERROR };
     await rig.join();
