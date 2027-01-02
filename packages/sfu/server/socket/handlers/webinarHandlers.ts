@@ -149,11 +149,15 @@ export const registerWebinarHandlers = (context: ConnectionContext): void => {
         return null;
       }
       let endClosing: (() => void) | undefined;
+      const closeUnlessHost = () => {
+        if (isOn && !wasOn && !isHostOf(room)) endClosing = closeWebinar(config);
+      };
       const saved = await saveLiveWebinarChange(state, scheduledWebinarId, { isOn, inviteCodeHash }, () => {
         if (isHostOf(room)) alongside();
-        else if (isOn && !wasOn) endClosing = closeWebinar(config);
+        else closeUnlessHost();
       }, notify).catch((error: unknown) => {
         Logger.error(`[Webinar] Could not save the settings of ${scheduledWebinarId}`, error);
+        closeUnlessHost();
         return null;
       });
       if (endClosing) return commitChange(room, config, ONLY_OFF, notify).finally(endClosing);

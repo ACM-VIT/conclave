@@ -208,10 +208,19 @@ describe("two hosts who change the webinar at once", () => {
     expect(JSON.stringify(settings)).not.toContain("open-doors");
   });
 
-  it("keep a scheduled webinar closed when the one who pressed On stops being a host before it is saved", async () => {
+  it.each([
+    ["it is saved", false],
+    ["the store loses the answer to a save it made", true],
+  ])("keep a scheduled webinar closed when the one who pressed On stops being a host before %s", async (_, isAnswerLost) => {
     const stores = durable();
     const { through, hold } = holdable();
-    const sfu = await startSfu(withSchedule(stores, (command) => through(() => stores.schedule.commit(command))));
+    let losesAnswer = false;
+    const sfu = await startSfu(withSchedule(stores, (command) => through(async () => {
+      const saved = await stores.schedule.commit(command);
+      if (!losesAnswer) return saved;
+      losesAnswer = false;
+      throw new Error("the answer was lost");
+    })));
     const { id, roomId, linkSlug } = await scheduled(stores, { coHosts: [{ email: "max@example.test" }] });
     const ada = await hostOf(sfu, roomId);
     await turn(ada, false);
@@ -224,6 +233,7 @@ describe("two hosts who change the webinar at once", () => {
     await save.waiting;
     const demoting = ada.ask("demoteHost", { userId });
     await vi.waitFor(() => expect(max.ask("webinar:getConfig")).rejects.toThrow("Only admins"));
+    losesAnswer = isAnswerLost;
     save.open();
     await demoting;
 
