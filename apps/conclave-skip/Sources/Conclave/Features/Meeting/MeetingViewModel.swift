@@ -10028,8 +10028,8 @@ final class MeetingViewModel {
             shell.reportFailure(kind, result)
 
             if result.kind == .failed && !classified.isSilent {
-                stage.post(StageEvent.make(kind: StageEventKind.actionFailed, serverText: result.serverText ?? "",
-                                           detail: kind.rawValue))
+                stage.post(MeetingNoticePolicy.event(forFailedMedia: kind, category: classified.category, serverText: result.serverText ?? "",
+                                                     canAskAgain: { MediaPermissionStatusProvider.canAskAgain($0) }))
             }
         }
         guard let message = MeetingErrorLegacyCopy.message(classified, device: device) else { return }

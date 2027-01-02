@@ -1054,7 +1054,7 @@ final class StagePresenter {
     }
 
     private func retry(_ notice: MeetingNotice) {
-        if notice.kind == NoticeKind.actionFailed {
+        if notice.kind == NoticeKind.actionFailed || notice.kind == NoticeKind.permission {
             switch notice.detail {
             case "hand":
                 shell.toggleHand()

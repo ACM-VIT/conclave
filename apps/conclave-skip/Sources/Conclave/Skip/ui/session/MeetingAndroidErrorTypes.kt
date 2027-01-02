@@ -2,6 +2,8 @@ package conclave.module
 
 import android.os.Build
 
+internal class MediaPermissionRefusal(val category: MeetingErrorCategory) : Exception("${category.rawValue} not granted"), skip.lib.Error
+
 internal object MeetingAndroidErrorTypes {
     const val FOREGROUND_SERVICE_NOT_ALLOWED = "android.app.ForegroundServiceStartNotAllowedException"
 
@@ -11,6 +13,7 @@ internal object MeetingAndroidErrorTypes {
     fun categoryName(error: Any?, isNetworkOffline: Boolean, sdkInt: Int): String {
         val throwable = unwrap(error) ?: return ""
         return when {
+            throwable is MediaPermissionRefusal -> throwable.category.rawValue
             throwable is java.util.concurrent.CancellationException -> "cancelled"
             throwable is java.net.UnknownHostException -> if (isNetworkOffline) "offline" else "serverUnreachable"
             throwable is java.net.ConnectException -> "serverUnreachable"

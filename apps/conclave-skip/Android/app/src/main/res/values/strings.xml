@@ -650,8 +650,6 @@
     </plurals>
     <string name="stg_banner_audio_only">Audio-only mode is on. Video is paused for you.</string>
     <string name="stg_banner_poor_connection">Your connection is very poor. Audio may cut out.</string>
-    <string name="stg_banner_camera_permission">Camera access is off. Turn it on in Settings.</string>
-    <string name="stg_banner_mic_permission">Microphone access is off. Turn it on in Settings.</string>
     <string name="stg_admit_all">Admit all</string>
     <string name="stg_stop_sharing">Stop sharing</string>
     <string name="stg_turn_off">Turn off</string>
