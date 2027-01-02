@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createInCallRig, installMediaWorld, World, type FakeTrack, type InCallRig, type InCallRigOptions } from "./in-call-rig";
+import { createInCallRig, FakeStream, installMediaWorld, World, type FakeTrack, type InCallRig, type InCallRigOptions } from "./in-call-rig";
 
 const HEADSET = [
   { kind: "audioinput", deviceId: "headset-mic", label: "Jabra (0b0e:0305)", groupId: "headset" },
@@ -16,11 +16,18 @@ const DOCK = [
 let world: World;
 let rig: InCallRig;
 
-type JoinOptions = InCallRigOptions & { isMuted?: boolean };
+type JoinOptions = InCallRigOptions & { isMuted?: boolean; fromCard?: FakeTrack | null };
 
-const pressJoin = async ({ isMuted = false, ...options }: JoinOptions = {}) => {
+const pressJoin = async ({ isMuted = false, fromCard, ...options }: JoinOptions = {}) => {
   rig = await createInCallRig(world, options);
-  await act(async () => rig.rig().refs.deviceIntents.dispatch({ type: "set", audio: !isMuted, video: false }));
+  await act(async () => {
+    const { refs, media } = rig.rig();
+    if (fromCard !== undefined) {
+      media.adoptLocalStream(new FakeStream(fromCard ? [fromCard] : []) as unknown as MediaStream);
+      refs.skipMutedMicWarmupRef.current = true;
+    }
+    refs.deviceIntents.dispatch({ type: "set", audio: !isMuted, video: false });
+  });
   await act(async () => { await rig.rig().socket.joinRoom(); });
   await rig.settle();
 };
@@ -245,6 +252,36 @@ describe("ADR 0109: a person who picked their microphone", () => {
     expect(rig.rig().selected.audio).toBeUndefined();
     await devicesChange(() => { world.systemMicrophoneId = "earbuds-mic"; });
     expect(sentMicrophone()).toMatchObject({ deviceId: "earbuds-mic", readyState: "live" });
+  });
+});
+
+describe("ADR 0109: a muted person whose microphone is unplugged", () => {
+  it.each([
+    ["came from the join card", async () => join({ fromCard: world.track("audio", "device", "headset-mic") })],
+    ["was opened by their first unmute", async () => {
+      await join({ isMuted: true, fromCard: null, picks: { audio: "headset-mic" } });
+      await toggleMute();
+    }],
+  ])("still has an open microphone to be warned about when it %s", async (_, enter) => {
+    world.extraDevices = HEADSET;
+    await enter();
+    expect(microphone().deviceId).toBe("headset-mic");
+    await toggleMute();
+    await unplugHeadset();
+    expect(microphone()).toMatchObject({ deviceId: "default", readyState: "live", enabled: false });
+  });
+
+  it("gets none opened when they turned it off on the join card, also after a call that had one", async () => {
+    await join({ fromCard: world.track("audio", "device") });
+    await act(async () => rig.rig().socket.cleanup());
+    await act(async () => rig.rig().media.adoptLocalStream(null));
+    rig.rig().refs.skipMutedMicWarmupRef.current = true;
+    await act(async () => rig.rig().refs.deviceIntents.dispatch({ type: "set", audio: false, video: false }));
+    await act(async () => { await rig.rig().socket.joinRoom(); });
+    await rig.settle();
+    await rig.tick(1500);
+    expect(rig.rig().state.connectionState).toBe("joined");
+    expect(microphonesOpened()).toBe(0);
   });
 });
 

@@ -1306,6 +1306,7 @@ export default function MeetsClient({
     showPermissionHint,
     screenShareControlState,
     requestMediaPermissions,
+    adoptLocalStream,
     handleAudioInputDeviceChange,
     handleVideoInputDeviceChange,
     handleAudioOutputDeviceChange,
@@ -1548,14 +1549,13 @@ export default function MeetsClient({
         stopLocalTrack(track);
       });
 
-      refs.localStreamRef.current = nextStream;
+      adoptLocalStream(nextStream);
       refs.deviceIntents.dispatch({
         type: "set",
         audio: handoff.isMicOn,
         video: handoff.isCameraOn,
       });
       refs.skipMutedMicWarmupRef.current = handoff.skipMutedMicWarmup;
-      setLocalStream(nextStream);
       const joinAudioOnly = handoff.isAudioOnly === true;
       setViewSettings((settings) =>
         settings.audioOnlyMode === joinAudioOnly
@@ -1580,11 +1580,11 @@ export default function MeetsClient({
       });
     },
     [
+      adoptLocalStream,
       localStream,
       refs.deviceIntents,
       refs.localStreamRef,
       refs.skipMutedMicWarmupRef,
-      setLocalStream,
       setMeetError,
       stopLocalTrack,
     ],

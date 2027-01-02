@@ -1535,6 +1535,18 @@ export function useMeetMedia({
     [localStreamRef, setLocalStream],
   );
 
+  const adoptLocalStream = useCallback(
+    (stream: MediaStream | null) => {
+      const isGranted = (tracks: MediaStreamTrack[] = []) => tracks.some(({ readyState }) => readyState === "live");
+      commitLocalStream(stream);
+      setMediaState({
+        hasAudioPermission: isGranted(stream?.getAudioTracks()),
+        hasVideoPermission: isGranted(stream?.getVideoTracks()),
+      });
+    },
+    [commitLocalStream],
+  );
+
   const commitAudioTrackToLocalStream = useCallback(
     (
       audioTrack: MediaStreamTrack,
@@ -1552,6 +1564,7 @@ export function useMeetMedia({
         [];
       const nextStream = new MediaStream([...remainingTracks, audioTrack]);
       commitLocalStream(nextStream);
+      setMediaState((current) => (current.hasAudioPermission ? current : { ...current, hasAudioPermission: true }));
 
       if (options.stopReplacedTracks !== false) {
         previousStream?.getAudioTracks().forEach((track) => {
@@ -6685,6 +6698,7 @@ export function useMeetMedia({
     showPermissionHint,
     screenShareControlState,
     requestMediaPermissions,
+    adoptLocalStream,
     handleAudioInputDeviceChange,
     handleVideoInputDeviceChange,
     handleAudioOutputDeviceChange,
