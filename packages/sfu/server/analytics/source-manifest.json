@@ -2,6 +2,7 @@
   "config/classes/Admin.ts",
   "config/classes/AdmissionLedger.ts",
   "config/classes/Client.ts",
+  "config/classes/HostTurnOffs.ts",
   "config/classes/ReportEvidence.ts",
   "config/classes/Room.ts",
   "config/config.ts",
