@@ -3,7 +3,8 @@ import type { Client } from "../../config/classes/Client.js";
 
 export const isOnStage = (client: Client): boolean => !client.isObserver;
 
-export const stageChannelOf = (channelId: string): string => `${channelId}#stage`;
+export const stageChannelOf = (channelId: string): string =>
+  `stage/${Buffer.from(channelId, "utf16le").toString("base64url")}`;
 
 export const joinRoomChannels = async (socket: Socket, client: Client, channelId: string): Promise<void> => {
   const stage = stageChannelOf(channelId);

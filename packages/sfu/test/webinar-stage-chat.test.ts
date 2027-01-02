@@ -43,3 +43,15 @@ it("sends viewers none of the stage's chat but what is read aloud, until they ar
   await host.ask("sendChat", { content: "Hello Ben" });
   expect(await onStage.heard("chatMessage")).toMatchObject({ content: "Hello Ben" });
 });
+
+it("is not heard in a room somebody named after the stage", async () => {
+  const { sfu, host } = await webinar({ publicAccess: true });
+  const { who, sessionId } = account("Eve");
+  const eve = await sit(sfu, who, { roomId: `${ROOM}#stage`, sessionId, opens: true });
+  await eve.join();
+
+  await host.ask("sendChat", { content: "The budget is a secret" });
+  await eve.ask("sendChat", { content: "Anyone here?" });
+
+  expect(bytesOf(eve)).not.toContain("The budget is a secret");
+});
