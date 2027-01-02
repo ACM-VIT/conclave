@@ -12,10 +12,6 @@ export class HostTurnOffs {
     this.toldAfterPing.set(kind, this.pingsSent);
   }
 
-  delete(kind: MediaKind): void {
-    this.toldAfterPing.delete(kind);
-  }
-
   pingSent(): void {
     this.pingsSent += 1;
   }

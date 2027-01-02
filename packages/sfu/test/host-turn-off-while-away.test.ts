@@ -105,19 +105,34 @@ describe("a person the host turned off while they were away", () => {
     });
   });
 
-  it("is told again when the first way back broke before they published, and not once they have", async () => {
+  it("is told again when the first way back broke before they published", async () => {
     const call = await startCall();
     call.member.socket.io.engine.close();
     await call.host.ask("muteAll");
     await call.comeBack();
-    const { seat, toldOff } = await call.comeBack();
-    expect(toldOff).toEqual(["participantMuted"]);
+    expect((await call.comeBack()).toldOff).toEqual(["participantMuted"]);
+  });
 
-    await seat.ask("createProducerTransport");
-    await publish(seat, "audio", true);
-    await seat.ask("toggleMute", { paused: false });
-    seat.socket.io.engine.close();
-    expect((await call.comeBack()).toldOff).toEqual([]);
+  it("is told again when a microphone they sent before the mute opened after it", async () => {
+    const call = await startCall();
+    const seat = call.sfu.state.rooms.get(`conclave:${ROOM}`)!.getClient(call.memberId)!;
+    const transport = seat.producerTransport!;
+    const open = transport.produce.bind(transport);
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const asked = vi.spyOn(transport, "produce").mockImplementation(async (options) => {
+      await held;
+      return open(options);
+    });
+    const before = seat.getProducer("audio", "webcam")?.id;
+    void publish(call.member, "audio");
+    await vi.waitFor(() => expect(asked).toHaveBeenCalled());
+    await call.host.ask("muteAll");
+    release();
+    await vi.waitFor(() => expect([undefined, before]).not.toContain(seat.getProducer("audio", "webcam")?.id));
+
+    call.member.socket.io.engine.close();
+    expect((await call.comeBack()).toldOff).toEqual(["participantMuted"]);
   });
 
   it.each([

@@ -221,7 +221,6 @@ export class Client {
         : null;
 
     if (type === "webcam") {
-      this.turnedOffByHost.delete(producer.kind);
       if (producer.kind === "audio") {
         this.isMuted = producer.paused;
       } else if (producer.kind === "video") {
