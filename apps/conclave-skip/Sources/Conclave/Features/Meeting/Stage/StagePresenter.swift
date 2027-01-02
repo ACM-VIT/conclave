@@ -752,7 +752,7 @@ final class StagePresenter {
     }
 
     private func capsuleModel(_ present: [StageParticipantInput]) -> StageCapsuleModel {
-        let count = max(1, present.count)
+        let count = max(1, present.filter { !$0.isReconnecting }.count)
         if inputs.isWebinarAttendee {
 
             return StageCapsuleModel(title: details.webinarTitle, subtitleKind: AttendeeViewerPolicy.capsuleLiveKind,
@@ -766,7 +766,7 @@ final class StagePresenter {
         } else if !inputs.screenShareUserId.isEmpty && inputs.screenShareUserId != inputs.localUserId {
             kind = StageCapsuleModel.presentingKind
             name = StageOrderPolicy.participant(inputs.screenShareUserId, in: present)?.displayName ?? ""
-        } else if count <= 1 {
+        } else if present.count <= 1 {
             kind = StageCapsuleModel.aloneKind
         }
         return StageCapsuleModel(title: inputs.roomLabel, subtitleKind: kind, subtitleName: name, count: count,

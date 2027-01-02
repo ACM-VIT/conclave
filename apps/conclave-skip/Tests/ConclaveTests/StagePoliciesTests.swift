@@ -415,6 +415,17 @@ struct StagePoliciesTests {
         #expect(stage.layout.slots.first { $0.userId == "r1" }?.fit == .fill)
     }
 
+    @Test func someoneWhoIsAwayIsNotCountedOnTheRoomButton() {
+        func capsule(away: Bool, others: Int) -> StageCapsuleModel {
+            var people = StageFixtureScript.roster(count: others)
+            people.append(StageParticipantInput.make(userId: "away", displayName: "Lena", isReconnecting: away))
+            return presenter(StageInputs.make(callSession: 1, localUserId: "you", participants: people)).capsule
+        }
+        #expect(capsule(away: false, others: 3).count == 4)
+        #expect(capsule(away: true, others: 3).count == 3)
+        #expect(capsule(away: true, others: 1).subtitleKind == StageCapsuleModel.countKind)
+    }
+
     @Test func capsuleSubtitleHandAndChromeSnapshots() {
         let grid = presenter(StageFixtureScript.inputs(for: .grid6LockedCaptions))
         #expect(grid.capsule.subtitleKind == StageCapsuleModel.countKind && grid.capsule.count == 6)

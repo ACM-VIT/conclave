@@ -818,6 +818,10 @@ final class MeetingState {
         return count
     }
 
+    var peopleHereCount: Int {
+        participantCount - uniqueRemoteParticipants.filter { !$0.isLeaving && $0.connectionStatus?.state == .reconnecting }.count
+    }
+
     var visibleTileParticipants: [Participant] {
         visibilityContext().visibleTileParticipants
     }

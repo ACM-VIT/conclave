@@ -186,7 +186,7 @@ enum PeopleRowPolicy {
             if snapshot.blockedReason == MeetingBlockedReason.offline.rawValue { return PeopleFooterKind.offline }
             if snapshot.blockedReason == MeetingBlockedReason.reconnecting.rawValue { return PeopleFooterKind.recovering }
         }
-        if snapshot.isRosterLoaded, let section = snapshot.section(PeopleSectionID.inMeeting), section.count == 1 {
+        if snapshot.isRosterLoaded, let section = snapshot.section(PeopleSectionID.inMeeting), section.rowIds.count == 1 {
             return PeopleFooterKind.alone
         }
         return PeopleFooterKind.none

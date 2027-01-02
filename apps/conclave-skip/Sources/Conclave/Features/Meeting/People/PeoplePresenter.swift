@@ -915,11 +915,13 @@ final class PeoplePresenter {
         var meetingSearch: [String] = []
         var meetingNames: [String] = []
         var namesById: [String: String] = [:]
+        var hereCount = 0
         var hasActiveShare = false
         for raw in ordered.inMeeting {
 
             let person = raw.withMessagesHidden(raw.messagesHidden || shell.chat.isSenderHidden(raw.userId))
             if person.isScreenSharing { hasActiveShare = true }
+            if !person.isReconnecting { hereCount += 1 }
             let role = PeopleOrderPolicy.role(person, inputs: inputs)
             let key = PeopleOrderPolicy.rosterKey(person.userId)
             var pending = PeopleActionPolicy.rowPendingAction(ledger.pendingAction(forRow: key))
@@ -1029,7 +1031,7 @@ final class PeoplePresenter {
                 sections.append(PeopleSection(id: PeopleSectionID.raisedHands.rawValue, count: attendeeHandKeys.count,
                                               rowIds: attendeeHandKeys, searchKeys: attendeeHandSearch, names: attendeeHandNames))
             }
-            sections.append(PeopleSection(id: PeopleSectionID.panelists.rawValue, count: meetingKeys.count, rowIds: meetingKeys,
+            sections.append(PeopleSection(id: PeopleSectionID.panelists.rawValue, count: hereCount, rowIds: meetingKeys,
                                           searchKeys: meetingSearch, names: meetingNames))
             sections.append(PeopleSection(id: PeopleSectionID.attendees.rawValue, count: invitedKeys.count, rowIds: invitedKeys,
                                           searchKeys: invitedSearch, names: invitedNames))
@@ -1038,7 +1040,7 @@ final class PeoplePresenter {
                 sections.append(PeopleSection(id: PeopleSectionID.raisedHands.rawValue, count: handKeys.count, rowIds: handKeys,
                                               searchKeys: handSearch, names: handNames))
             }
-            sections.append(PeopleSection(id: PeopleSectionID.inMeeting.rawValue, count: meetingKeys.count, rowIds: meetingKeys,
+            sections.append(PeopleSection(id: PeopleSectionID.inMeeting.rawValue, count: hereCount, rowIds: meetingKeys,
                                           searchKeys: meetingSearch, names: meetingNames))
         }
 
