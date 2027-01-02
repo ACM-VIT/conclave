@@ -30,21 +30,22 @@ enum LobbyStatusPolicy {
             return LobbyStatusRowModel(kind: .media, mediaKind: .microphone, restricted: restricted,
                                        action: restricted ? LobbyStatusRowAction.none : LobbyStatusRowAction.openSettings)
         }
-        if rowAction(microphone.priming) != LobbyStatusRowAction.none {
-            return LobbyStatusRowModel(kind: .microphone, mediaKind: .microphone, restricted: false,
-                                       action: rowAction(microphone.priming))
+        let devices = media.audioOnlyOn ? [microphone] : [microphone, camera]
+        for device in devices {
+            if device.kind == media.refusedKind && device.priming != PermissionPrimingKind.none { return row(device) }
         }
-        if !media.audioOnlyOn && rowAction(camera.priming) != LobbyStatusRowAction.none {
-            return LobbyStatusRowModel(kind: .camera, mediaKind: .camera, restricted: false,
-                                       action: rowAction(camera.priming))
+        for device in devices {
+            if rowAction(device.priming) != LobbyStatusRowAction.none { return row(device) }
         }
-        if microphone.priming == .restricted {
-            return LobbyStatusRowModel(kind: .microphone, mediaKind: .microphone, restricted: true, action: .none)
-        }
-        if !media.audioOnlyOn && camera.priming == .restricted {
-            return LobbyStatusRowModel(kind: .camera, mediaKind: .camera, restricted: true, action: .none)
+        for device in devices {
+            if device.priming == PermissionPrimingKind.restricted { return row(device) }
         }
         return nil
+    }
+
+    private static func row(_ device: PermissionPrimingModel) -> LobbyStatusRowModel {
+        LobbyStatusRowModel(kind: device.kind == .camera ? LobbyStatusRowKind.camera : LobbyStatusRowKind.microphone,
+                            mediaKind: device.kind, restricted: device.priming == .restricted, action: rowAction(device.priming))
     }
 
     private static func rowAction(_ priming: PermissionPrimingKind) -> LobbyStatusRowAction {
