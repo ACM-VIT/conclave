@@ -9,6 +9,8 @@ enum StageCanvasMetrics {
 
     static let trailingReserve: CGFloat = 64
 
+    static let panelFoot: CGFloat = barReserve + CGFloat(DesignTokens.space12)
+
 }
 
 struct StageSlotIdKey: LayoutValueKey {

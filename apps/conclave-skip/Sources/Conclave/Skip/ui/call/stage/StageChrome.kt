@@ -72,21 +72,62 @@ internal class StageChromeVisibilityState {
     }
 }
 
+private class StageChromeAccess(
+    val system: ConclaveSystemAccessibility, val screenReader: Boolean, val blocker: AutoHideBlocker, val timeoutMillis: Double,
+) {
+    val canAutoHideHeader: Boolean
+        get() = ChromeAutoHidePolicy.canAutoHideHeader(blocker = blocker, voiceOver = screenReader, switchControl = false, focusInChrome = false)
+
+    fun controlsHidden(state: ChromeVisibilityState): Boolean = ChromeAutoHidePolicy.controlsHidden(state, canAutoHide =
+        ChromeAutoHidePolicy.canAutoHide(blocker = blocker, voiceOver = screenReader, switchControl = false, focusInChrome = false))
+
+    val enter: EnterTransition
+        get() = if (system.removeAnimations) EnterTransition.None else fadeIn(animationSpec = ConclaveMotion.chromeFade())
+    val exit: ExitTransition
+        get() = if (system.removeAnimations) ExitTransition.None else fadeOut(animationSpec = ConclaveMotion.chromeFade())
+}
+
+@Composable
+private fun rememberStageChromeAccess(stage: StagePresenter, forceScreenReader: Boolean): StageChromeAccess {
+    val access = rememberSystemAccessibility()
+    val accessState = access.state()
+    val screenReader = forceScreenReader || accessState.isScreenReaderRunning
+    val blocker = ChromeAutoHidePolicy.effectiveBlocker(presenter = stage.autoHideBlocker, screenReader = screenReader, focusInChrome = false)
+    return StageChromeAccess(access, screenReader, blocker, accessState.recommendedTimeoutMillis)
+}
+
+@Composable
+internal fun StageControls(shell: MeetingShellPresenter, stage: StagePresenter, chrome: StageChromeVisibilityState, forceScreenReader: Boolean) {
+    val access = rememberStageChromeAccess(stage, forceScreenReader)
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val windowWidth = maxWidth
+        val windowHeight = maxHeight
+        AnimatedVisibility(
+            visible = !access.controlsHidden(chrome.state), enter = access.enter, exit = access.exit,
+
+            modifier = Modifier.align(Alignment.BottomCenter)
+                .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout)
+                    .only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+                .padding(bottom = 12.dp),
+        ) {
+            StageBarSlot(shell, stage, windowWidth, windowHeight)
+        }
+    }
+}
+
 @Composable
 internal fun StageChrome(
     shell: MeetingShellPresenter, stage: StagePresenter, chrome: StageChromeVisibilityState, forceScreenReader: Boolean,
     onMinimize: () -> Unit, onRoute: () -> Unit, modifier: Modifier = Modifier,
 ) {
-    val access = rememberSystemAccessibility()
-    val accessState = access.state()
-    val screenReader = forceScreenReader || accessState.isScreenReaderRunning
-    val blocker = ChromeAutoHidePolicy.effectiveBlocker(presenter = stage.autoHideBlocker, screenReader = screenReader, focusInChrome = false)
-    val canAutoHide = ChromeAutoHidePolicy.canAutoHideHeader(blocker = blocker, voiceOver = screenReader, switchControl = false, focusInChrome = false)
+    val access = rememberStageChromeAccess(stage, forceScreenReader)
+    val screenReader = access.screenReader
+    val canAutoHide = access.canAutoHideHeader
     SideEffect { chrome.setCanAutoHide(canAutoHide) }
     val state = chrome.state
     val armed = ChromeAutoHidePolicy.shouldArm(state, canAutoHide = canAutoHide)
 
-    val timeout = accessState.recommendedTimeoutMillis
+    val timeout = access.timeoutMillis
     LaunchedEffect(state.armSerial, armed) {
         if (!armed) return@LaunchedEffect
         val delayMillis = ChromeAutoHidePolicy.hideDelayMillis(timeoutMillis = timeout, holdUntilMillis = stage.recentJoinHoldUntilMillis,
@@ -108,10 +149,8 @@ internal fun StageChrome(
         }
     }
     val visible = !state.isHidden
-    val controlsVisible = !ChromeAutoHidePolicy.controlsHidden(state, canAutoHide =
-        ChromeAutoHidePolicy.canAutoHide(blocker = blocker, voiceOver = screenReader, switchControl = false, focusInChrome = false))
-    val enter = if (access.removeAnimations) EnterTransition.None else fadeIn(animationSpec = ConclaveMotion.chromeFade())
-    val exit = if (access.removeAnimations) ExitTransition.None else fadeOut(animationSpec = ConclaveMotion.chromeFade())
+    val enter = access.enter
+    val exit = access.exit
     BoxWithConstraints(modifier.fillMaxSize()) {
         val capsuleMax = if (maxWidth >= 600.dp) 360.dp else maxWidth * ConclaveChromeMetrics.CAPSULE_MAX_WIDTH_FRACTION
         Column(
@@ -131,18 +170,6 @@ internal fun StageChrome(
                     StageWatchTogetherPill(stage)
                 }
             }
-        }
-        val stageWidth = maxWidth
-        val stageHeight = maxHeight
-        AnimatedVisibility(
-            visible = controlsVisible, enter = enter, exit = exit,
-
-            modifier = Modifier.align(Alignment.BottomCenter)
-                .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout)
-                    .only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
-                .padding(bottom = 12.dp),
-        ) {
-            StageBarSlot(shell, stage, stageWidth, stageHeight)
         }
     }
     if (routeSheetOpen && controls != null) {
@@ -260,13 +287,11 @@ private fun StageActivityButton(stage: StagePresenter, playing: NowPlayingChip) 
 }
 
 @Composable
-private fun StageBarSlot(shell: MeetingShellPresenter, stage: StagePresenter, stageWidth: Dp, stageHeight: Dp) {
+private fun StageBarSlot(shell: MeetingShellPresenter, stage: StagePresenter, windowWidth: Dp, windowHeight: Dp) {
     val controls = LocalCallControls.current
     if (controls == null) {
         Box(Modifier) {}
         return
     }
-    val window = LocalCallWindow.current
-        ?: PanelPresentationPolicy.androidWindow(width = stageWidth.value.toDouble(), height = stageHeight.value.toDouble())
-    CallControlBar(controls, window = window, stageWidth = stageWidth)
+    CallControlBar(controls, windowWidth = windowWidth, windowHeight = windowHeight)
 }

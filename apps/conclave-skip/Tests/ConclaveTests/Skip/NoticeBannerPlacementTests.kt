@@ -7,6 +7,7 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.geometry.Rect
@@ -108,6 +109,31 @@ class NoticeBannerPlacementTests {
         assertTrue("narrow banner ${bounds(banner)}", bounds(banner).width >= 320f)
         assertApart(card, bounds(banner))
         for (control in listOf("stage.minimize", "stage.route")) assertApart(bounds(control), bounds(banner))
+    }
+
+    @Test
+    @Config(qualifiers = "w840dp-h1280dp")
+    fun aPanelBesideTheStageEndsAboveTheControlsAndMovesNoneOfThem() {
+        val call = ControlsFixtureSession(state = ControlsFixtureState.guest)
+        activity.setContent(runtime()) {
+            CompositionLocalProvider(LocalCallControls provides call.controls) {
+                CallRoot(shell = call.shell, stage = call.stage, renderers = StageRenderers.probes(call.renderers, RendererProbePattern.staticPattern),
+                    onMinimize = {})
+            }
+        }
+        settle()
+        val row = bounds("control.bar")
+        val leave = bounds("control.leave")
+        val density = activity.resources.displayMetrics.density
+        assertEquals(840f * density / 2f, row.center.x, 1f)
+
+        call.shell.panels.present(MeetingPanel.chat, from = PanelInvoker.call)
+        settle()
+
+        assertEquals(row, bounds("control.bar"))
+        assertEquals(leave, bounds("control.leave"))
+        assertApart(row, bounds("panel.sidePane"))
+        assertTrue("${bounds("panel.sidePane")} beside ${row}", bounds("panel.sidePane").left < row.right)
     }
 
     private fun openCall(

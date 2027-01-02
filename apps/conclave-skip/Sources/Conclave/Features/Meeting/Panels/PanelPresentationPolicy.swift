@@ -47,7 +47,6 @@ enum PanelPresentationPolicy {
 
     static let regularMinHeight = 480.0
     static let paneWidth = 360.0
-    static let paneDividerWidth = 1.0
 
     static let sideStylesEnabled = true
 
@@ -67,18 +66,9 @@ enum PanelPresentationPolicy {
         fontScale >= PanelPresentationPolicy.androidAccessibilityFontScale
     }
 
-    static func opensPanelsBesideStage(_ window: PanelWindow) -> Bool {
-        window.horizontalRegular && window.verticalRegular
-    }
-
-    static func stageWidthBesidePanel(_ window: PanelWindow) -> Double {
-        if !sideStylesEnabled || !opensPanelsBesideStage(window) { return window.width }
-        return max(0.0, window.width - paneWidth - paneDividerWidth)
-    }
-
     static func style(window: PanelWindow, platform: PanelPlatform, panel: MeetingPanel,
                       sideStylesEnabled: Bool = PanelPresentationPolicy.sideStylesEnabled) -> PanelHostStyle {
-        if sideStylesEnabled && opensPanelsBesideStage(window) {
+        if sideStylesEnabled && window.horizontalRegular && window.verticalRegular {
             return platform == PanelPlatform.iOS ? PanelHostStyle.inspector : PanelHostStyle.sidePane
         }
         if platform == PanelPlatform.iOS {

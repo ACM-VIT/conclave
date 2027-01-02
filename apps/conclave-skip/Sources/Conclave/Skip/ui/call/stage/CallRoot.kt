@@ -73,6 +73,9 @@ internal fun CallRoot(
                 lifetime = lifetime,
                 focus = focus,
                 readout = readout,
+                controls = {
+                    if (!PipController.chromeHiddenForPip) StageControls(shell, stage, chrome, forceScreenReader)
+                },
                 systemBars = { inputs ->
 
                     ConclaveSystemBars(SystemBarPolicy.resolve(rootDark = true, overlayVisible = inputs.overlayVisible,

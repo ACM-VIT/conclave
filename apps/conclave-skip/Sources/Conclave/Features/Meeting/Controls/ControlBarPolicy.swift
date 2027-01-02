@@ -224,14 +224,6 @@ enum ControlBarPolicy {
 
     static let androidMaxToolbarWidth = 560.0
 
-    static func steadyWidth(stageWidth: Double, window: PanelWindow) -> Double {
-        min(stageWidth, PanelPresentationPolicy.stageWidthBesidePanel(window))
-    }
-
-    static func steadyLeading(barWidth: Double, steadyWidth: Double, windowWidth: Double) -> Double {
-        max(0.0, min((windowWidth - barWidth) / 2.0, steadyWidth - barWidth))
-    }
-
     static func moveOrder(_ composition: ControlBarComposition) -> [String] {
         switch composition {
         case .compact:
