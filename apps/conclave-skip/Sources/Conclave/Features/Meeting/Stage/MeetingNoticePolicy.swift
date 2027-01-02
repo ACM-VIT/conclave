@@ -34,6 +34,7 @@ struct NoticeAction: Equatable {
     static let notNow = "notNow"
 
     static let expand = "expand"
+    static let shareInvite = "shareInvite"
 
     static func make(_ id: String, isEnabled: Bool = true) -> NoticeAction {
         NoticeAction(id: id, isEnabled: isEnabled)
@@ -93,6 +94,7 @@ enum NoticeKind {
     static let resumedMuted = "resumedMuted"
     static let qualityLowered = "qualityLowered"
     static let chatPreview = "chatPreview"
+    static let invite = "invite"
 
     static let blockedExplanation = "blockedExplanation"
     static let endingForEveryone = "endingForEveryone"
@@ -104,7 +106,7 @@ enum NoticeKind {
 
     static let bannerKinds: [String] = [offline, captivePortal, reconnecting, serverRestart, recapPosting, recapFailed, onHold,
                                         audioPaused, knock, sharing, shareRestoreFailed, shareNotSending, hostNotice, catchUp, audioOnly,
-                                        veryPoorConnection, permission, notificationsOff]
+                                        veryPoorConnection, permission, invite, notificationsOff]
 
     static let eventToastKinds: [String] = [joined, left, handRaised, hostMutedYou, hostCameraOff, hostLoweredHand,
                                             hostStoppedShare, becameHost, lostHost, routeChanged, actionFailed, rateLimited,
@@ -387,7 +389,8 @@ enum MeetingNoticePolicy {
     static let permissionMicrophone = "microphone"
 
     static func bannerCandidates(_ inputs: StageNoticeInputs, hostNotice: MeetingNotice?,
-                                 currentPanel: String, platform: String, knockPending: Bool = false) -> [MeetingNotice] {
+                                 currentPanel: String, platform: String, knockPending: Bool = false,
+                                 invitePhase: StageAlonePhase = StageAlonePhase.company) -> [MeetingNotice] {
         var result: [MeetingNotice] = []
         let android = platform == NoticePlatform.android
         if android && inputs.isCaptivePortal {
@@ -483,8 +486,14 @@ enum MeetingNoticePolicy {
                                              actions: [NoticeAction.make(NoticeAction.openSettings)], isDismissible: true,
                                              detail: permissionCamera))
         }
+        if invitePhase != StageAlonePhase.company {
+            result.append(MeetingNotice.make(id: NoticeKind.invite + ":" + invitePhase.rawValue, kind: NoticeKind.invite,
+                                             lane: NoticeLane.banner, priority: 16, severity: NoticeSeverity.info,
+                                             actions: [NoticeAction.make(NoticeAction.shareInvite)], isDismissible: true,
+                                             detail: invitePhase.rawValue))
+        }
         if android && inputs.showsNotificationsPrime {
-            result.append(banner(NoticeKind.notificationsOff, 16, NoticeSeverity.info, arm: "session",
+            result.append(banner(NoticeKind.notificationsOff, 17, NoticeSeverity.info, arm: "session",
                                  actions: [NoticeAction.make(NoticeAction.allow), NoticeAction.make(NoticeAction.notNow)],
                                  dismissible: true))
         }
@@ -614,6 +623,18 @@ enum MeetingNoticePolicy {
         }
     }
 
+    static let passingNewsMillis = 5_000.0
+
+    static func isPassingNews(_ kind: String) -> Bool {
+        switch kind {
+        case NoticeKind.joined, NoticeKind.left, NoticeKind.handRaised, NoticeKind.routeChanged, NoticeKind.rateLimited,
+             NoticeKind.linkCopied, NoticeKind.blockedExplanation:
+            return true
+        default:
+            return false
+        }
+    }
+
     static func suspendsToastLane(style: PanelHostStyle) -> Bool {
         style == PanelHostStyle.sheet || style == PanelHostStyle.overlay || style == PanelHostStyle.bottomSheet
     }
@@ -642,6 +663,7 @@ final class MeetingNoticeCenter {
     private var knockBaselineReady = false
 
     private(set) var knockActionsPending = false
+    private(set) var invitePhase = StageAlonePhase.company
     private var hasHostNotice = false
     private var hostNoticeSerial = 0
     private var hostNoticeText = ""
@@ -703,13 +725,19 @@ final class MeetingNoticeCenter {
         recomputeBanner(nowMillis: nowMillis)
     }
 
+    func setInvitePhase(_ phase: StageAlonePhase, nowMillis: Double) {
+        if phase == invitePhase { return }
+        invitePhase = phase
+        recomputeBanner(nowMillis: nowMillis)
+    }
+
     func setKnockActionsPending(_ pending: Bool, nowMillis: Double) {
         if pending == knockActionsPending { return }
         knockActionsPending = pending
         recomputeBanner(nowMillis: nowMillis)
     }
 
-    func setToastLaneSuspended(_ suspended: Bool) {
+    func setToastLaneSuspended(_ suspended: Bool, nowMillis: Double) {
         if suspended == isToastLaneSuspended { return }
         isToastLaneSuspended = suspended
         if suspended {
@@ -720,6 +748,10 @@ final class MeetingNoticeCenter {
                 enforceQueueLimit()
             }
         } else {
+            dropToasts { notice in
+                MeetingNoticePolicy.isPassingNews(notice.kind)
+                    && nowMillis - (postedAt[notice.id] ?? nowMillis) > MeetingNoticePolicy.passingNewsMillis
+            }
             promote()
         }
     }
@@ -891,6 +923,7 @@ final class MeetingNoticeCenter {
         knownPendingIds = []
         knockBaselineReady = false
         knockActionsPending = false
+        invitePhase = StageAlonePhase.company
         bannerShownSinceMillis = [:]
         clearHostNotice()
     }
@@ -906,7 +939,8 @@ final class MeetingNoticeCenter {
         }
         let candidates = MeetingNoticePolicy.bannerCandidates(inputs, hostNotice: hostCandidate,
                                                               currentPanel: currentPanel,
-                                                              platform: platform, knockPending: knockActionsPending)
+                                                              platform: platform, knockPending: knockActionsPending,
+                                                              invitePhase: invitePhase)
         var top: MeetingNotice? = nil
         for candidate in candidates {
             if dismissed[candidate.kind] == candidate.id { continue }

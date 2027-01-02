@@ -618,7 +618,8 @@
         <item quantity="other">%1$d participants</item>
     </plurals>
     <string name="stg_just_you">Just you</string>
-    <string name="stg_waiting_for_others">Waiting for others</string>
+    <string name="stg_alone_nobody_yet">No one else is here yet</string>
+    <string name="stg_alone_everyone_left">Everyone else left</string>
     <string name="stg_you_presenting">You’re presenting</string>
     <string name="stg_activity_running">%1$s is running</string>
     <string name="stg_show_activity">Show %1$s</string>
@@ -1145,7 +1146,7 @@
     <string name="act_game_live_reason">End the current game to start another.</string>
     <string name="act_games">Games</string>
     <string name="act_host_only_apps">Only hosts can open apps.</string>
-    <string name="act_host_picking">The host is picking a game.</string>
+    <string name="act_host_starts">Only the host can start a game.</string>
     <string name="act_leading">Leading</string>
     <string name="act_live">Live</string>
     <string name="act_loading_games">Loading games</string>

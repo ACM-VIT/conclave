@@ -2456,6 +2456,9 @@
     "Everyone Can Control" : {
       "extractionState" : "manual"
     },
+    "Everyone else left" : {
+      "extractionState" : "manual"
+    },
     "Everyone except hosts is muted. People can unmute again unless unmuting is turned off." : {
       "extractionState" : "manual"
     },
@@ -3863,6 +3866,9 @@
     "No one else can join" : {
       "extractionState" : "manual"
     },
+    "No one else is here yet" : {
+      "extractionState" : "manual"
+    },
     "No one is here yet" : {
       "extractionState" : "manual"
     },
@@ -4034,6 +4040,9 @@
       "extractionState" : "manual"
     },
     "Only http and https URLs are supported." : {
+      "extractionState" : "manual"
+    },
+    "Only the host can start a game." : {
       "extractionState" : "manual"
     },
     "Only the person sharing can control it." : {
@@ -5620,9 +5629,6 @@
     "The host has paused messaging. You'll be able to chat when it reopens." : {
       "extractionState" : "manual"
     },
-    "The host is picking a game." : {
-      "extractionState" : "manual"
-    },
     "The host limited video quality for this meeting." : {
       "extractionState" : "manual"
     },
@@ -6194,9 +6200,6 @@
       "extractionState" : "manual"
     },
     "Waiting" : {
-      "extractionState" : "manual"
-    },
-    "Waiting for others" : {
       "extractionState" : "manual"
     },
     "Waiting for players" : {

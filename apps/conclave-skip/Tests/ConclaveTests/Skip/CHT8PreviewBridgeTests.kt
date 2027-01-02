@@ -133,7 +133,7 @@ class CHT8PreviewBridgeTests {
     @Test fun suspensionPreferenceChatAndAttendeesDropPreviews() {
         val suspended = center()
         suspended.post(preview("m1", "Hi"), nowMillis = 0.0)
-        suspended.setToastLaneSuspended(true)
+        suspended.setToastLaneSuspended(true, nowMillis = 5.0)
         assertNull(suspended.toast)
         suspended.post(preview("m2", "Again"), nowMillis = 10.0)
         suspended.post(StageEvent.make(kind = StageEventKind.userJoined, userId = "j1", name = "Dev"), nowMillis = 20.0)

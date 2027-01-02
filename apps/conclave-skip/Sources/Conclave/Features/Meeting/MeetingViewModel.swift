@@ -61,6 +61,7 @@ enum PendingPreAckRosterEvent {
     case handRaised(HandRaisedNotification)
     case participantMuted(ParticipantMutedNotification)
     case participantCameraOff(ParticipantCameraOffNotification)
+    case participantConnectionState(ParticipantConnectionStateNotification)
 
     var roomId: String? {
         switch self {
@@ -79,6 +80,8 @@ enum PendingPreAckRosterEvent {
         case .participantMuted(let notification):
             return notification.roomId
         case .participantCameraOff(let notification):
+            return notification.roomId
+        case .participantConnectionState(let notification):
             return notification.roomId
         }
     }
@@ -943,7 +946,7 @@ final class MeetingViewModel {
                 return normalizedParticipantUserId(notification.userId).map(state.isRemoteParticipantUserId) ?? false
             case .participantCameraOff(let notification):
                 return normalizedParticipantUserId(notification.userId).map(state.isRemoteParticipantUserId) ?? false
-            case .userLeft, .activeSpeakerChanged:
+            case .userLeft, .activeSpeakerChanged, .participantConnectionState:
                 return false
             }
         }) {
@@ -2219,6 +2222,10 @@ final class MeetingViewModel {
             let eventContext = self.currentSocketEventContext()
             Task { @MainActor in
                 guard self.isCurrentSocketEvent(eventContext, roomId: notification.roomId) else { return }
+                if self.shouldBufferRoomSnapshotDuringJoin {
+                    self.appendPendingPreAckRosterEvent(.participantConnectionState(notification))
+                    return
+                }
                 self.applyParticipantConnectionState(notification)
             }
         }
@@ -3345,7 +3352,7 @@ final class MeetingViewModel {
             }
         } else {
             state.participants.removeAll()
-            state.displayNames.removeAll()
+            state.forgetNames()
             state.voiceAssistantSeats = []
             state.pendingUsers.removeAll()
         }
@@ -3789,6 +3796,8 @@ final class MeetingViewModel {
                 endShellRefreshBatch()
                 await applyParticipantCameraOffNotification(notification, context: replayContext)
                 beginShellRefreshBatch()
+            case .participantConnectionState(let notification):
+                applyParticipantConnectionState(notification)
             }
         }
         endShellRefreshBatch()
@@ -4699,6 +4708,7 @@ final class MeetingViewModel {
                 where state.isRemoteParticipantUserId(userId) &&
                     !participantId(userId, isRepresentedIn: snapshotRemoteUserIds, stableKeys: snapshotRemoteUserKeys) &&
                     !hasActiveProducerPresenceEvidence(for: userId) {
+                state.keepNames(ofDeparting: [userId])
                 nextNames.removeValue(forKey: userId)
             }
         }
@@ -4728,15 +4738,16 @@ final class MeetingViewModel {
         }
         closeRemoteParticipantMedia(userId, aliasIds: explicitAliasIds)
         markRemoteParticipantDeparted(userId)
-        for aliasId in scopedAliasIds {
-            state.participants.removeValue(forKey: aliasId)
-        }
         let displaySourceIds = explicitAliasIds == nil
             ? scopedAliasIds.union([userId, stateId])
             : scopedAliasIds
         let displayAliasIds = Set(
             displaySourceIds.flatMap { displayNameAliasIds(for: $0) }
         )
+        state.keepNames(ofDeparting: displayAliasIds.union(scopedAliasIds))
+        for aliasId in scopedAliasIds {
+            state.participants.removeValue(forKey: aliasId)
+        }
         for aliasId in displayAliasIds {
             state.displayNames.removeValue(forKey: aliasId)
         }
@@ -8332,6 +8343,9 @@ final class MeetingViewModel {
             localUserId: localId,
             roomLabel: shell.session.roomLabel,
             meetingLink: state.roomId.isEmpty ? "" : MeetingState.meetingLink(for: state.roomId, clientId: state.meetingClientId),
+            isWebinarEnabled: state.isWebinarEnabled,
+            viewerLink: state.webinarLinkURL ?? "",
+            viewerCount: state.webinarAttendeeCount,
             participants: rows,
             viewMode: state.viewMode.rawValue,
             viewMaxTiles: state.viewMaxTiles,
@@ -10616,7 +10630,7 @@ final class MeetingViewModel {
 
         people.resetParticipantAudio()
         state.participants.removeAll()
-        state.displayNames.removeAll()
+        state.forgetNames()
         state.voiceAssistantSeats = []
         state.pendingUsers.removeAll()
         state.hasInitialPresenceSnapshot = false
@@ -13243,6 +13257,10 @@ final class MeetingViewModel {
             values.append(entry.key)
             values.append(entry.value)
         }
+        for entry in state.departedNames {
+            values.append(entry.key)
+            values.append(entry.value)
+        }
         for id in state.participants.keys {
             values.append(id)
         }
@@ -13677,7 +13695,7 @@ final class MeetingViewModel {
         }
         entries.append(contentsOf: present)
         var absent: [String] = []
-        for userId in state.displayNames.keys {
+        for userId in Set(state.displayNames.keys).union(state.departedNames.keys) {
             if seen.contains(userId) || state.isLocalIdentityUserId(userId) { continue }
             absent.append(userId)
         }

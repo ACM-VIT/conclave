@@ -28,6 +28,8 @@ internal object StageCanvasMetrics {
 
     const val BAR_RESERVE_DP = 76.0
 
+    const val PANEL_FOOT_DP = BAR_RESERVE_DP + 12.0
+
     const val MEDIUM_WIDTH_DP = 600.0
     const val EXPANDED_WIDTH_DP = 840.0
     const val MEDIUM_HEIGHT_DP = 480.0

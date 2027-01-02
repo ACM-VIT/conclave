@@ -15,7 +15,7 @@ struct STG7OrientationPipTests {
         StageLayoutSnapshot(revision: 1, kind: StageKind.grid, slots: [], overflowCount: 0, overflowSeeds: [], capacity: StageCapacity.zero,
                             pinnedUserId: pinned, featuredUserId: featured, presenterUserId: "", isLocalPresenting: false,
                             selfMode: "auto", selfCorner: "bottom-right", activityKind: "", hiddenActivityKind: "",
-                            showsVideoOverActivity: false, isAloneConfirmed: false, meetingLink: "")
+                            showsVideoOverActivity: false, isAloneConfirmed: false, meetingLink: "", inviteLink: "")
     }
 
     static func inputs(_ people: [StageParticipantInput], share: String = "", localSharing: Bool = false, pinned: String = "",

@@ -318,6 +318,7 @@ const makePeer = (sfu: Sfu, id: string, user: SfuAuthPayload): Peer => {
     },
     handshake: { address: "127.0.0.1", headers: {} },
     disconnect: () => closePeer(sfu, peer, "server namespace disconnect"),
+    conn: { close: () => closePeer(sfu, peer, "forced close") },
     join: (channel: string) => {
       const members = sfu.channels.get(channel) ?? new Set<Peer>();
       members.add(peer);

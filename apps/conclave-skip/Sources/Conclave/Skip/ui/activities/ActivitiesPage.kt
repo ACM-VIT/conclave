@@ -228,7 +228,7 @@ private fun ActivitiesRoot(session: ActivitySession, reservation: PaddingValues,
                         }
                     }
                 } else {
-                    row("games.participant", "note") { GamesNoteRow(conclaveString("act_host_picking")) }
+                    row("games.participant", "note") { GamesNoteRow(conclaveString("act_host_starts")) }
                 }
             }
             item(key = "f:games") {
