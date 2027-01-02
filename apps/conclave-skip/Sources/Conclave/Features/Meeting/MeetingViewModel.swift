@@ -10491,6 +10491,9 @@ final class MeetingViewModel {
 
     func handleAppBecameActive() {
         refreshVersionGate()
+        #if SKIP
+        networkMonitor.refresh()
+        #endif
         let refresh = lifecycleRefreshTracker.record(.active)
         lifecycleRefreshCounters.record(refresh)
         #if canImport(UIKit) && !SKIP
