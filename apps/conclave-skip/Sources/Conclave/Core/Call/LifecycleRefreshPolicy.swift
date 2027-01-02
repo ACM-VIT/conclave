@@ -126,16 +126,6 @@ struct LifecycleRefreshCounters: Equatable {
     }
 }
 
-enum RecoveryRetryPolicy {
-    static func acceptsRetryNow(isRecovering: Bool, isRejoinInFlight: Bool, isRetryPending: Bool) -> Bool {
-        isRecovering && !isRejoinInFlight && !isRetryPending
-    }
-
-    static func isAttemptInFlight(isRejoinInFlight: Bool, isRetryPending: Bool) -> Bool {
-        isRejoinInFlight || isRetryPending
-    }
-}
-
 enum NetworkUsablePolicy {
     static func isUsable(hasInternet: Bool, isValidated: Bool, hasCaptivePortalCapability: Bool) -> Bool {
         guard hasInternet else { return false }

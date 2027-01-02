@@ -2,21 +2,14 @@
 import Foundation
 import SocketIO
 
-final class SfuSocketManager: SocketManager {
-    var isEarly = false
-
-    override func connectSocket(_ socket: SocketIOClient, withPayload payload: [String: Any]? = nil) {
-        super.connectSocket(socket, withPayload: isEarly ? payload : payload?.filter { $0.key != "early" })
-    }
-}
-
 @MainActor
 final class SfuLink {
     private static let timeoutNanoseconds: UInt64 = 15_000_000_000
 
     let route: SfuRoute
     let token: String
-    let manager: SfuSocketManager
+    let manager: SocketManager
+    private let isEarly: Bool
     let socket: SocketIOClient
     private(set) var isOpen = false
     var onEnded: (() -> Void)?
@@ -27,20 +20,17 @@ final class SfuLink {
         guard let url = URL(string: route.url) else { throw SocketError.invalidURL }
         self.route = route
         self.token = token
-        manager = SfuSocketManager(
+        self.isEarly = isEarly
+        manager = SocketManager(
             socketURL: url,
             config: [
                 .log(false),
                 .compress,
                 .forceNew(true),
                 .forceWebsockets(route.isWebSocketOnly),
-                .reconnects(false),
-                .reconnectAttempts(8),
-                .reconnectWait(1),
-                .reconnectWaitMax(5)
+                .reconnects(false)
             ]
         )
-        manager.isEarly = isEarly
         socket = manager.defaultSocket
     }
 
@@ -61,7 +51,7 @@ final class SfuLink {
                 guard !Task.isCancelled else { return }
                 self?.end(SfuConnectionError.timedOut)
             }
-            socket.connect(withPayload: ["token": token, "early": true])
+            socket.connect(withPayload: isEarly ? ["token": token, "early": true] : ["token": token])
         }
     }
 
@@ -73,8 +63,6 @@ final class SfuLink {
         timeout?.cancel()
         onEnded = nil
         socket.removeAllHandlers()
-        manager.isEarly = false
-        manager.reconnects = true
     }
 
     private func didOpen() {
