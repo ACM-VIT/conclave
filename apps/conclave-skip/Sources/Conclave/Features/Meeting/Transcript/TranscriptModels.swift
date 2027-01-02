@@ -65,13 +65,13 @@ enum NotesOnPhone: Equatable {
 
 enum LiveNotesPolicy {
 
-    static func stageState(phase: LiveNotesPhase, link: TranscriptLink, issue: TranscriptIssue) -> LiveNotesState {
-        if phase == LiveNotesPhase.takeoverNeeded || phase == LiveNotesPhase.unavailable || link == TranscriptLink.failed
-            || issue != TranscriptIssue.none {
+    static func stageState(phase: LiveNotesPhase, link: TranscriptLink, issue: TranscriptIssue, isInUse: Bool) -> LiveNotesState {
+        let isCutOff = phase == LiveNotesPhase.unavailable || link == TranscriptLink.failed
+        if phase == LiveNotesPhase.takeoverNeeded || issue != TranscriptIssue.none || (isCutOff && isInUse) {
             return LiveNotesState.needsAttention
         }
         switch phase {
-        case .loading, .idle, .ended:
+        case .loading, .idle, .ended, .unavailable:
             return LiveNotesState.off
         case .starting:
             return LiveNotesState.starting
@@ -79,7 +79,7 @@ enum LiveNotesPolicy {
             return LiveNotesState.live
         case .paused:
             return LiveNotesState.paused
-        case .takeoverNeeded, .unavailable:
+        case .takeoverNeeded:
             return LiveNotesState.needsAttention
         }
     }
