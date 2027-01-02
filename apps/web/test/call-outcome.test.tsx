@@ -106,6 +106,14 @@ describe("the card after a call", () => {
     expect(buttons()).toEqual(["Rejoin", "Home"]);
   });
 
+  it("says where a moved call went on, and offers the way back", async () => {
+    await render(outcome("moved", { rejoinMedia: null }));
+
+    expect(title()).toBe("Your call moved");
+    expect(container.textContent).toContain("You're in it in another tab or on another device.");
+    expect(buttons()).toEqual(["Rejoin", "Home"]);
+  });
+
   it("gives the server's own reason when it refused to take the person back", async () => {
     await render(outcome("connectionLost", { detail: "Guests are not allowed in this meeting." }));
 

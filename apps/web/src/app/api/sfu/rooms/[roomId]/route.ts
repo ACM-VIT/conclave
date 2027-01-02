@@ -18,6 +18,7 @@ type RoomOccupancyResponse = {
   room?: {
     id?: unknown;
     userCount?: unknown;
+    viewerIsHere?: unknown;
   } | null;
   viewerIsMember?: unknown;
 };
@@ -98,6 +99,7 @@ export async function GET(request: Request, context: RouteContext) {
         ? {
             id: typeof room.id === "string" && room.id.trim() ? room.id.trim() : normalizedRoomId,
             userCount: toNonNegativeInteger(room.userCount),
+            viewerIsHere: room.viewerIsHere === true,
           }
         : null,
     };
@@ -116,7 +118,10 @@ export async function GET(request: Request, context: RouteContext) {
   }
   const room = vouched
     .flatMap((entry) => (entry.room ? [entry.room] : []))
-    .sort((left, right) => right.userCount - left.userCount)[0] ?? null;
+    .sort(
+      (left, right) =>
+        Number(right.viewerIsHere) - Number(left.viewerIsHere) || right.userCount - left.userCount,
+    )[0] ?? null;
   if (!room && results.some((result) => result.status === "rejected")) {
     return NextResponse.json({ error: "Room status is temporarily unavailable" }, {
       status: 503,

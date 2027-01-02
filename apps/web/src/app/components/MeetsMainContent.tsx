@@ -17,6 +17,7 @@ import {
   VolumeX,
 } from "lucide-react";
 import type { Socket } from "socket.io-client";
+import type { OwnSeats } from "@conclave/meeting-core/own-seats";
 import type { RoomInfo } from "@/lib/sfu-types";
 import ChatOverlay from "./ChatOverlay";
 import MeetingPanelBoundary, { meetingPanelKey } from "./MeetingPanelBoundary";
@@ -35,6 +36,7 @@ import AdminNoticePill from "./AdminNoticePill";
 import CatchUpPill from "./CatchUpPill";
 import InCallNotice from "./InCallNotice";
 import InCallNoticeCard from "./InCallNoticeCard";
+import SecondDeviceSoundNotice from "./SecondDeviceSoundNotice";
 import InCallNoticeSlot from "./InCallNoticeSlot";
 import ParticipantsPanel from "./ParticipantsPanel";
 import MeetSettingsPanel from "./MeetSettingsPanel";
@@ -160,6 +162,8 @@ export interface MeetingEntry {
   media: MeetingMedia;
   hasLeft: boolean;
   onStart: (action: EntryAction) => void;
+  isSecondDevice: boolean;
+  onSecondDeviceNoticeDismiss: () => void;
   onCancel: () => void;
   onDismiss: () => void;
   onInviteCode: (inviteCode: string) => void;
@@ -179,7 +183,7 @@ interface MeetsMainContentProps {
   connectionState: ConnectionState;
   roomId: string;
   setRoomId: Dispatch<SetStateAction<string>>;
-  joinRoomById: (roomId: string) => void;
+  joinRoomById: (roomId: string, ownSeats?: OwnSeats) => void;
   hideJoinUI?: boolean;
   isWebinarAttendee?: boolean;
   enableRoomRouting: boolean;
@@ -2187,6 +2191,10 @@ export default function MeetsMainContent({
             state={connectionState}
             isOffline={isNetworkOffline}
             serverRestartNotice={serverRestartNotice}
+          />
+          <SecondDeviceSoundNotice
+            isSecondDevice={entry.isSecondDevice}
+            onDismiss={entry.onSecondDeviceNoticeDismiss}
           />
           <InCallNotice show={!isWebinarAttendee && participantAudioBlocked}>
             <InCallNoticeCard

@@ -1,5 +1,5 @@
 import type { RejoinMedia } from "./rejoin-intent";
-import { REMOVED_MESSAGE } from "./setup-notice";
+import { MOVED_MESSAGE, REMOVED_MESSAGE } from "./setup-notice";
 import type { ReconnectRecoveryPhase } from "./types";
 
 export type CallOutcomeKind =
@@ -7,7 +7,8 @@ export type CallOutcomeKind =
   | "connectionLost"
   | "endedByYou"
   | "endedByHost"
-  | "removed";
+  | "removed"
+  | "moved";
 
 export const reconnectEndedCall = (reconnect: {
   phase: ReconnectRecoveryPhase | null;
@@ -85,11 +86,13 @@ const TITLES: Record<Exclude<CallOutcomeKind, "endedByHost">, string> = {
   connectionLost: "You lost your connection",
   endedByYou: "You ended the meeting",
   removed: "You were removed",
+  moved: "Your call moved",
 };
 
 const DETAILS: Partial<Record<CallOutcomeKind, string>> = {
   connectionLost: "Check your connection, then rejoin.",
   removed: REMOVED_MESSAGE,
+  moved: MOVED_MESSAGE,
 };
 
 export interface CallOutcomeView {
@@ -111,8 +114,8 @@ export const describeCallOutcome = ({
     title: kind === "endedByHost" ? `${hostName ?? "The host"} ended the meeting` : TITLES[kind],
     detail: detail ?? DETAILS[kind] ?? (wasInCall ? callLength(durationMs) : null),
     showsPeople: wasInCall && kind !== "removed",
-    canRejoin: kind === "left" || kind === "connectionLost",
-    asksForRating: wasInCall && kind !== "removed" && kind !== "connectionLost",
+    canRejoin: kind === "left" || kind === "connectionLost" || kind === "moved",
+    asksForRating: wasInCall && ["left", "endedByYou", "endedByHost"].includes(kind),
   };
 };
 

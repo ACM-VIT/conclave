@@ -1,15 +1,25 @@
+import { ALREADY_IN_CALL_ERROR, type OwnSeats } from "@conclave/meeting-core/own-seats";
 import { ASKED_TOO_OFTEN_ERROR, type WaitingRoomStatus } from "@conclave/meeting-core/waiting-room";
 import { isInTransit, isKnocking } from "./knocking";
 import type { SetupNotice } from "./setup-notice";
 import type { ConnectionState, MeetError } from "./types";
 import { mediaErrorAdvice } from "./utils";
 
-export type EntryAction = "new" | "join";
+export type JoinAction = "join" | "switch" | "beside";
+export type EntryAction = "new" | JoinAction;
+
+export const OWN_SEATS: Record<EntryAction, OwnSeats> = {
+  new: "ask",
+  join: "ask",
+  switch: "switch",
+  beside: "beside",
+};
 
 export type WaitingFor = Pick<WaitingRoomStatus, "hostPresent" | "hostName">;
 
 export type JoinCardPhase =
   | { kind: "ready" }
+  | { kind: "alreadyInCall" }
   | { kind: "joining"; action: EntryAction }
   | { kind: "inviteCode"; wasWrong: boolean }
   | { kind: "waiting"; waitingFor: WaitingFor }
@@ -78,6 +88,7 @@ export const joinCardPhase = ({
   }
   if (connectionState === "error" || (action && error && !isInTransit(connectionState))) {
     if (error?.code === "ROOM_NOT_FOUND") return { kind: "notFound" };
+    if (error?.message === ALREADY_IN_CALL_ERROR) return { kind: "alreadyInCall" };
     if (error?.message === ASKED_TOO_OFTEN_ERROR) {
       return { kind: "declined", reason: ASKED_TOO_OFTEN_ERROR };
     }
@@ -87,15 +98,40 @@ export const joinCardPhase = ({
   return READY_TO_JOIN;
 };
 
+export const withViewerInCall = (phase: JoinCardPhase, viewerIsHere: boolean): JoinCardPhase =>
+  phase.kind === "ready" && viewerIsHere ? { kind: "alreadyInCall" } : phase;
+
+export const isInCallElsewhere = (phase: JoinCardPhase): boolean =>
+  phase.kind === "alreadyInCall" ||
+  (phase.kind === "joining" && OWN_SEATS[phase.action] !== "ask");
+
 export const meetingOwnsMedia = (phase: JoinCardPhase): boolean =>
   phase.kind === "joining" || phase.kind === "inviteCode" || phase.kind === "waiting";
 
 export type JoinCardWords = { title: string; detail: string | null };
 
-const slowWords = (action: EntryAction): JoinCardWords => ({
-  title: action === "new" ? "Still starting" : "Still joining",
-  detail: "This is taking longer than usual.",
-});
+const JOIN_WORDS = {
+  busy: "Joining…",
+  slow: "Still joining",
+  failed: "Couldn't join",
+  announced: "Joining the meeting.",
+};
+export const ENTRY_WORDS: Record<EntryAction, typeof JOIN_WORDS> = {
+  new: {
+    busy: "Starting…",
+    slow: "Still starting",
+    failed: "Couldn't start",
+    announced: "Starting the meeting.",
+  },
+  join: JOIN_WORDS,
+  switch: {
+    busy: "Switching…",
+    slow: "Still switching",
+    failed: "Couldn't switch",
+    announced: "Switching to this device.",
+  },
+  beside: JOIN_WORDS,
+};
 
 const waitingWords = (
   { hostPresent, hostName }: WaitingFor,
@@ -123,11 +159,19 @@ export const joinCardWords = (
   const ready: JoinCardWords = isRoutedRoom
     ? { title: "Ready to join?", detail: "Check your camera and mic before you join." }
     : { title: "Start or join a meeting", detail: null };
+  const alreadyInCall: JoinCardWords = isRoutedRoom
+    ? { title: "You're already in this call", detail: "Switching ends it on your other tab or device." }
+    : { title: ready.title, detail: "You're already in this call" };
   switch (phase.kind) {
     case "ready":
       return ready;
+    case "alreadyInCall":
+      return alreadyInCall;
     case "joining":
-      return isSlow && isRoutedRoom ? slowWords(phase.action) : ready;
+      if (isSlow && isRoutedRoom) {
+        return { title: ENTRY_WORDS[phase.action].slow, detail: "This is taking longer than usual." };
+      }
+      return isInCallElsewhere(phase) ? alreadyInCall : ready;
     case "inviteCode":
       return { title: "Enter the invite code", detail: "This meeting asks for one." };
     case "waiting":
@@ -141,7 +185,7 @@ export const joinCardWords = (
     case "failed":
       return isRoutedRoom
         ? {
-            title: phase.action === "new" ? "Couldn't start" : "Couldn't join",
+            title: ENTRY_WORDS[phase.action].failed,
             detail: phase.reason,
           }
         : {
@@ -160,7 +204,7 @@ export const joinCardAnnouncement = (
 ): string => {
   if (phase.kind === "ready") return "";
   if (phase.kind === "joining" && !isSlow) {
-    return phase.action === "new" ? "Starting the meeting." : "Joining the meeting.";
+    return ENTRY_WORDS[phase.action].announced;
   }
   if (phase.kind === "inviteCode" && phase.wasWrong) return "That invite code isn't right.";
   const { title, detail } = joinCardWords(phase, { isRoutedRoom: true, isSlow, showsWhoToWaitFor });

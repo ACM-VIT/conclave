@@ -124,7 +124,9 @@ import type {
   WebinarQaSnapshot,
   ServerRestartNotification,
   WebinarUpdateRequest,
+  JoinOptions,
 } from "../lib/types";
+import { ALREADY_IN_CALL_ERROR, type OwnSeats } from "@conclave/meeting-core/own-seats";
 import type { ParticipantAction } from "../lib/participant-reducer";
 import {
   qaListForConfig,
@@ -341,6 +343,7 @@ import {
 import {
   declinedNotice,
   endedNotice,
+  movedNotice,
   removedNotice,
   type SetupNotice,
 } from "../lib/setup-notice";
@@ -1004,7 +1007,7 @@ const customServerText = (
 };
 
 export interface RemoteCallEnding {
-  kind: "endedByHost" | "removed";
+  kind: "endedByHost" | "removed" | "moved";
   detail: string | null;
   endedBy?: string;
 }
@@ -7869,13 +7872,7 @@ export function useMeetSocket({
     async (
       targetRoomId: string,
       stream: MediaStream | null,
-      joinOptions: {
-        displayName?: string;
-        isRecorder?: boolean;
-        joinMode: JoinMode;
-        webinarInviteCode?: string;
-        meetingInviteCode?: string;
-      },
+      joinOptions: JoinOptions,
       mediaSetup: "before-the-call" | "behind-the-call",
     ): Promise<"joined" | "waiting" | "overtaken"> => {
       const socket = socketRef.current;
@@ -7940,6 +7937,7 @@ export function useMeetSocket({
             meetingInviteCode: joinOptions.meetingInviteCode,
             mediaCapabilities,
             transports: { producer: shouldProduce, consumer: true },
+            ownSeats: joinOptions.ownSeats,
             roomRecoveryPass:
               getJoinedRoom(targetRoomId)?.recoveryPass ?? undefined,
           },
@@ -8048,6 +8046,7 @@ export function useMeetSocket({
               if (joinOptions.joinMode === "meeting") {
                 rememberJoinedRoom(targetRoomId, response.roomRecoveryPass);
               }
+              joinOptionsRef.current = { ...joinOptionsRef.current, ownSeats: undefined };
               currentRoomIdRef.current = targetRoomId;
               serverRoomIdRef.current = response.roomId ?? targetRoomId;
               setIsRoomLocked(response.isLocked ?? false);
@@ -9597,6 +9596,13 @@ export function useMeetSocket({
               if (!shownAsEndScreen) setSetupNotice?.(removedNotice());
             });
 
+            onLive("seatMoved", () => {
+              forgetJoinedRoom();
+              setMeetError(null);
+              cleanup();
+              if (!onCallEnded?.({ kind: "moved", detail: null })) setSetupNotice?.(movedNotice());
+            });
+
             onLive(
               "redirect",
               async ({ newRoomId }: { newRoomId: string }) => {
@@ -10937,7 +10943,7 @@ export function useMeetSocket({
   }, [handleRedirectCallback, handleRedirectRef]);
 
   const startJoin = useCallback(
-    async (targetRoomId: string) => {
+    async (targetRoomId: string, ownSeats: OwnSeats = "ask") => {
       if (refs.abortControllerRef.current?.signal.aborted) return;
       const joinGeneration = reconnectGenerationRef.current;
 
@@ -10975,18 +10981,13 @@ export function useMeetSocket({
       // An attempt that starts over keeps what the meeting was joined with:
       // the codes asked for along the way, and the name.
       const carried = continuesAttempt ? joinOptionsRef.current : null;
-      const joinOptions: {
-        displayName?: string;
-        isRecorder?: boolean;
-        joinMode: JoinMode;
-        webinarInviteCode?: string;
-        meetingInviteCode?: string;
-      } = {
+      const joinOptions: JoinOptions = {
         displayName:
           (isAdmin ? normalizedDisplayName || undefined : undefined) ??
           carried?.displayName,
         isRecorder: bypassMediaPermissions,
         joinMode,
+        ownSeats: carried?.ownSeats ?? ownSeats,
         ...(carried?.webinarInviteCode
           ? { webinarInviteCode: carried.webinarInviteCode }
           : {}),
@@ -11100,6 +11101,7 @@ export function useMeetSocket({
             if (!asksForInviteCode || !requestInviteCode) {
               if (
                 !earlyUseRef.current ||
+                joinMessage === ALREADY_IN_CALL_ERROR ||
                 joinGeneration !== reconnectGenerationRef.current ||
                 intentionalDisconnectRef.current
               ) {
@@ -11192,8 +11194,8 @@ export function useMeetSocket({
   }, [roomId, startJoin]);
 
   const joinRoomById = useCallback(
-    async (targetRoomId: string) => {
-      await startJoin(targetRoomId);
+    async (targetRoomId: string, ownSeats?: OwnSeats) => {
+      await startJoin(targetRoomId, ownSeats);
     },
     [startJoin],
   );

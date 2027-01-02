@@ -1,3 +1,4 @@
+import { ALREADY_IN_CALL_ERROR } from "@conclave/meeting-core/own-seats";
 import { ASKED_TOO_OFTEN_ERROR } from "@conclave/meeting-core/waiting-room";
 import { describe, expect, it } from "vitest";
 import {
@@ -91,6 +92,11 @@ describe("what the join card is doing", () => {
       kind: "declined",
       reason: ASKED_TOO_OFTEN_ERROR,
     });
+  });
+
+  it("tells somebody who is in the call already, by the server's refusal", () => {
+    const error = createMeetError(new Error(ALREADY_IN_CALL_ERROR));
+    expect(at({ action: "join", connectionState: "error", error })).toEqual({ kind: "alreadyInCall" });
   });
 
   it("tells a code no meeting has from a failed join", () => {

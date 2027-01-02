@@ -9,7 +9,7 @@ import {
   sanitizeInstitutionDisplayName,
 } from "../lib/utils";
 import { SOCKET_TIMEOUT_MS } from "../lib/constants";
-import type { JoinMode } from "../lib/types";
+import type { JoinOptions } from "../lib/types";
 
 interface UseMeetDisplayNameOptions {
   user?: {
@@ -19,13 +19,7 @@ interface UseMeetDisplayNameOptions {
   userId: string;
   isAdmin: boolean;
   socketRef: React.MutableRefObject<Socket | null>;
-  joinOptionsRef: React.MutableRefObject<{
-    displayName?: string;
-    isRecorder?: boolean;
-    joinMode: JoinMode;
-    webinarInviteCode?: string;
-    meetingInviteCode?: string;
-  }>;
+  joinOptionsRef: React.MutableRefObject<JoinOptions>;
 }
 
 const getDisplayNameFallback = (

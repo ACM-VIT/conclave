@@ -1,3 +1,4 @@
+import type { OwnSeats } from "@conclave/meeting-core/own-seats";
 import { act, createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { vi } from "vitest";
@@ -426,7 +427,7 @@ export class CallRig {
   sockets: FakeSocket[] = [];
   generations: Generation[] = [];
   joinRequests: Array<{ at: number; outcome: string }> = [];
-  joinPayloads: Array<{ roomRecoveryPass?: string }> = [];
+  joinPayloads: Array<{ roomRecoveryPass?: string; ownSeats?: string }> = [];
   joinRefusal: JoinRoomErrorResponse | null = null;
   joinWaiting = false;
   endings: Array<RemoteCallEnding | "endedByMe"> = [];
@@ -1135,11 +1136,11 @@ export class CallRig {
     });
   }
 
-  async join() {
+  async join(ownSeats?: OwnSeats) {
     let joined = false;
     this.inCall = true;
     await act(async () => {
-      void this.api.joinRoomById(ROOM).then(() => {
+      void this.api.joinRoomById(ROOM, ownSeats).then(() => {
         joined = true;
       });
     });
