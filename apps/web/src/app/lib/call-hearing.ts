@@ -17,6 +17,8 @@ export const isWake = (gapMs: number, isHidden: boolean): boolean =>
 
 type ConnectivityStat = {
   type?: string;
+  id?: string;
+  selectedCandidatePairId?: string;
   requestsSent?: number;
   responsesReceived?: number;
   bytesReceived?: number;
@@ -25,18 +27,25 @@ type ConnectivityStat = {
 
 export type PathCounters = { asked: number; heard: number; roundTripMs: number };
 
+const sum = (values: number[]): number => values.reduce((total, value) => total + value, 0);
+
 export const readPathCounters = (stats: Iterable<ConnectivityStat>): PathCounters => {
-  const counters: PathCounters = { asked: 0, heard: 0, roundTripMs: 0 };
-  for (const stat of stats) {
-    if (stat.type !== "candidate-pair") continue;
-    counters.asked += stat.requestsSent ?? 0;
-    counters.heard += (stat.responsesReceived ?? 0) + (stat.bytesReceived ?? 0);
-    counters.roundTripMs = Math.max(
-      counters.roundTripMs,
-      (stat.currentRoundTripTime ?? 0) * 1_000,
-    );
-  }
-  return counters;
+  const all = [...stats];
+  const pairs = all.filter(({ type }) => type === "candidate-pair");
+  const chosenId = all.find(({ selectedCandidatePairId }) => selectedCandidatePairId)
+    ?.selectedCandidatePairId;
+  const chosen = pairs.filter(({ id }) => id !== undefined && id === chosenId);
+  const inUse = chosen.length > 0 ? chosen : pairs;
+  return {
+    asked: sum(inUse.map(({ requestsSent = 0 }) => requestsSent)),
+    heard: sum(
+      pairs.map(({ responsesReceived = 0, bytesReceived = 0 }) => responsesReceived + bytesReceived),
+    ),
+    roundTripMs: Math.max(
+      0,
+      ...inUse.map(({ currentRoundTripTime = 0 }) => currentRoundTripTime * 1_000),
+    ),
+  };
 };
 
 export const readTransport = async (transport: {

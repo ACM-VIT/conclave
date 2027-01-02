@@ -59,14 +59,57 @@ const OPEN = listen(healthyCall(10)).path;
 const firstSilentSecond = (silent: boolean[]) => silent.indexOf(true) + 1;
 
 describe("hearing that a media path went silent", () => {
-  it("adds up what every candidate pair asked and heard", () => {
-    expect(
-      readPathCounters([
-        { type: "candidate-pair", requestsSent: 4, responsesReceived: 3, bytesReceived: 100, currentRoundTripTime: 0.2 },
-        { type: "candidate-pair", requestsSent: 2, responsesReceived: 0 },
-        { type: "inbound-rtp", bytesReceived: 9_000 },
-      ]),
-    ).toEqual({ asked: 6, heard: 103, roundTripMs: 200 });
+  const reading = (chosen: string | undefined, inUse: object, spare: object) => [
+    { type: "transport", id: "T", selectedCandidatePairId: chosen },
+    { type: "candidate-pair", id: "in use", ...inUse },
+    { type: "candidate-pair", id: "spare", ...spare },
+    { type: "inbound-rtp", id: "R", bytesReceived: 9_000 },
+  ];
+
+  it("counts the questions of the pair in use, and what any pair heard", () => {
+    const inUse = { requestsSent: 4, responsesReceived: 3, bytesReceived: 100, currentRoundTripTime: 0.2 };
+    const spare = { requestsSent: 20, responsesReceived: 1, currentRoundTripTime: 0.9 };
+    expect(readPathCounters(reading("in use", inUse, spare))).toEqual({ asked: 4, heard: 104, roundTripMs: 200 });
+    expect(readPathCounters(reading(undefined, inUse, spare))).toEqual({ asked: 24, heard: 104, roundTripMs: 900 });
+    expect(readPathCounters(reading("gone", inUse, spare))).toEqual({ asked: 24, heard: 104, roundTripMs: 900 });
+  });
+
+  const listenToPairs = (seconds: Array<{ chosen?: string; inUse: [number, number]; spare: [number, number] }>) => {
+    const sent = ([requestsSent, responsesReceived]: [number, number]) => ({ requestsSent, responsesReceived });
+    let path: PathHearing | null = null;
+    return seconds.map(({ chosen, inUse, spare }, index) => {
+      path = listenToPath(path, {
+        transportId: "t1",
+        at: index * 1_000,
+        counters: readPathCounters(reading(chosen, sent(inUse), sent(spare))),
+        connectionState: "connected",
+      });
+      return path.isSilent;
+    });
+  };
+
+  it("does not take a spare pair nobody can reach for a silence while the pair in use rests", () => {
+    const silent = listenToPairs([
+      { chosen: "in use", inUse: [1, 1], spare: [0, 0] },
+      { chosen: "in use", inUse: [1, 1], spare: [3, 0] },
+      { chosen: "in use", inUse: [1, 1], spare: [6, 0] },
+      { chosen: "in use", inUse: [2, 1], spare: [9, 0] },
+      { chosen: "in use", inUse: [2, 2], spare: [12, 0] },
+    ]);
+    expect(silent).not.toContain(true);
+  });
+
+  it("hears the path while the browser changes to another pair, and its silence after that", () => {
+    const silent = listenToPairs([
+      { chosen: "in use", inUse: [10, 10], spare: [1, 0] },
+      { inUse: [14, 10], spare: [2, 1] },
+      { inUse: [18, 10], spare: [3, 2] },
+      { chosen: "spare", inUse: [20, 10], spare: [4, 3] },
+      { chosen: "spare", inUse: [20, 10], spare: [5, 3] },
+      { chosen: "spare", inUse: [20, 10], spare: [12, 3] },
+      { chosen: "spare", inUse: [20, 10], spare: [28, 3] },
+    ]);
+    expect(silent).toEqual([false, false, false, false, false, false, true]);
   });
 
   it("knows within four seconds, before the browser says anything", () => {
