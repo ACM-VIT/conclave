@@ -32,10 +32,9 @@ class S1GameProjectionBridgeTests {
     }
 
     @Test fun theNoticeRevealPolicyMatchesSwiftOnAndroid() {
-        assertFalse(GameNoticeRevealPolicy.hasNotices(isReconnecting = false, failure = GameFailure.none, endFailed = false))
-        assertTrue(GameNoticeRevealPolicy.hasNotices(isReconnecting = false, failure = GameFailure.server, endFailed = false))
-        assertTrue(GameNoticeRevealPolicy.hasNotices(isReconnecting = true, failure = GameFailure.none, endFailed = false))
-        assertTrue(GameNoticeRevealPolicy.hasNotices(isReconnecting = false, failure = GameFailure.none, endFailed = true))
+        assertFalse(GameNoticeRevealPolicy.hasNotices(failure = GameFailure.none, endFailed = false))
+        assertTrue(GameNoticeRevealPolicy.hasNotices(failure = GameFailure.server, endFailed = false))
+        assertTrue(GameNoticeRevealPolicy.hasNotices(failure = GameFailure.none, endFailed = true))
         assertEquals(200.0, GameNoticeRevealPolicy.pinnedMaxHeight(bodyHeight = 500.0)!!, 0.000001)
         assertNull(GameNoticeRevealPolicy.pinnedMaxHeight(bodyHeight = Double.POSITIVE_INFINITY))
         assertNull(GameNoticeRevealPolicy.pinnedMaxHeight(bodyHeight = 0.0))

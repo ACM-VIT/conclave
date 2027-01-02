@@ -120,8 +120,7 @@ internal fun GameShellScrollColumn(
     val chrome = games.chrome
     val failure = games.interaction.failure
     val failureText = games.interaction.failureServerText
-    val showsNotices = GameNoticeRevealPolicy.hasNotices(isReconnecting = chrome.isReconnecting, failure = failure,
-        endFailed = chrome.endFailed)
+    val showsNotices = GameNoticeRevealPolicy.hasNotices(failure = failure, endFailed = chrome.endFailed)
     val noticeScroll = rememberScrollState()
     val anchors = remember { GameNoticeAnchors() }
     val noticeLead = 16.dp
@@ -258,7 +257,6 @@ internal fun GameShellNotices(games: GameStagePresenter, failureModifier: Modifi
     val interaction = games.interaction
     val chrome = games.chrome
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (chrome.isReconnecting) GameKitNotice(GameKitNoticeKind.reconnecting, "")
         val failure = gameFailure(interaction.failure, interaction.failureServerText)
         if (failure != null) {
             Box(failureModifier) {

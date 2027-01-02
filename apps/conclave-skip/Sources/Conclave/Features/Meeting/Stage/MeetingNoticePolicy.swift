@@ -107,11 +107,11 @@ enum NoticeKind {
 
     static let bannerKinds: [String] = [offline, captivePortal, reconnecting, serverRestart, recapPosting, recapFailed, onHold,
                                         audioPaused, knock, sharing, shareRestoreFailed, shareNotSending, hostNotice, catchUp, audioOnly,
-                                        veryPoorConnection, permission, invite, notificationsOff]
+                                        veryPoorConnection, invite, notificationsOff]
 
     static let eventToastKinds: [String] = [joined, left, handRaised, hostMutedYou, hostCameraOff, hostLoweredHand,
                                             hostStoppedShare, presenterReplaced, becameHost, lostHost, routeChanged, actionFailed,
-                                            rateLimited, voteOpened, resumedMuted, qualityLowered, chatPreview]
+                                            permission, rateLimited, voteOpened, resumedMuted, qualityLowered, chatPreview]
 
     static let localToastKinds: [String] = [blockedExplanation, endingForEveryone, endFailed, routeFailed, linkCopied,
                                             lockFailed, shareFailed]
@@ -134,6 +134,9 @@ enum StageEventKind {
     static let rateLimited = "rateLimited"
 
     static let actionFailed = "actionFailed"
+
+    static let permissionRefused = "permissionRefused"
+    static let permissionOff = "permissionOff"
 
     static let chatPreview = "chatPreview"
 
@@ -267,8 +270,6 @@ struct StageNoticeInputs: Equatable {
     let isAudioOnly: Bool
 
     let connectionQuality: ConnectionQuality
-    let cameraPermissionRevoked: Bool
-    let microphonePermissionRevoked: Bool
 
     let showsNotificationsPrime: Bool
 
@@ -285,7 +286,6 @@ struct StageNoticeInputs: Equatable {
                      shareIssueSerial: Int = 0, liveNotesProviders: String = "", agreedLiveNotesProviders: String = "",
                      untoldAssistants: String = "", catchUpMinutes: Int = 0, isAudioOnly: Bool = false,
                      connectionQuality: ConnectionQuality = ConnectionQuality.unknown,
-                     cameraPermissionRevoked: Bool = false, microphonePermissionRevoked: Bool = false,
                      showsNotificationsPrime: Bool = false, knockSoundOn: Bool = false,
                      handSoundOn: Bool = false) -> StageNoticeInputs {
         StageNoticeInputs(callSession: callSession, isAttendee: isAttendee, isHost: isHost, localUserId: localUserId,
@@ -301,8 +301,6 @@ struct StageNoticeInputs: Equatable {
                           liveNotesProviders: liveNotesProviders, agreedLiveNotesProviders: agreedLiveNotesProviders,
                           untoldAssistants: untoldAssistants, catchUpMinutes: catchUpMinutes, isAudioOnly: isAudioOnly,
                           connectionQuality: connectionQuality,
-                          cameraPermissionRevoked: cameraPermissionRevoked,
-                          microphonePermissionRevoked: microphonePermissionRevoked,
                           showsNotificationsPrime: showsNotificationsPrime, knockSoundOn: knockSoundOn,
                           handSoundOn: handSoundOn)
     }
@@ -353,6 +351,9 @@ enum NoticeLaneGeometryPolicy {
                 }
             }
         }
+        if let edge = SharedStagePolicy.peopleEdge(frames: frames, slots: slots) {
+            trailing = max(trailing, viewport.width - edge + selfViewGap)
+        }
         return NoticeLaneGeometry(bannerPlace: bannerPlace(viewport: viewport, slots: slots), bannerTop: viewport.insetTop,
                                   bannerBottom: viewport.insetBottom + StageLayoutPolicy.padding(viewport),
                                   toastBottom: viewport.insetBottom, toastLeading: leading, toastTrailing: trailing)
@@ -360,14 +361,16 @@ enum NoticeLaneGeometryPolicy {
 
     static func bannerPlace(viewport: StageViewport, slots: [StageSlot]) -> NoticeBannerPlace {
         var hasActivity = false
+        var hasShare = false
         var hasTiles = false
         for slot in slots {
             if slot.role == .activity { hasActivity = true }
+            if slot.role == .share { hasShare = true }
             if slot.role == .rail { hasTiles = true }
         }
-        if !hasActivity { return .stageTop }
+        if !hasActivity && !hasShare { return .stageTop }
         if !SpotlightRailPolicy.isStrip(viewport) { return .topBar }
-        return hasTiles ? .tileStrip : .stageTop
+        return hasActivity && hasTiles ? .tileStrip : .stageTop
     }
 }
 
@@ -387,8 +390,6 @@ enum MeetingNoticePolicy {
     static let maxNoticeCharacters = 2_000
     static let shareIssueRestoreFailed = "restoreFailed"
     static let shareIssueNotSending = "notSending"
-    static let permissionCamera = "camera"
-    static let permissionMicrophone = "microphone"
 
     static func bannerCandidates(_ inputs: StageNoticeInputs, hostNotice: MeetingNotice?,
                                  currentPanel: String, platform: String, knockPending: Bool = false,
@@ -476,26 +477,14 @@ enum MeetingNoticePolicy {
             result.append(banner(NoticeKind.veryPoorConnection, 14, NoticeSeverity.warning, arm: "",
                                  actions: [NoticeAction.make(NoticeAction.useAudioOnly)], dismissible: true))
         }
-        if inputs.microphonePermissionRevoked {
-            result.append(MeetingNotice.make(id: NoticeKind.permission + ":" + permissionMicrophone, kind: NoticeKind.permission,
-                                             lane: NoticeLane.banner, priority: 15, severity: NoticeSeverity.warning,
-                                             actions: [NoticeAction.make(NoticeAction.openSettings)], isDismissible: true,
-                                             detail: permissionMicrophone))
-        }
-        if inputs.cameraPermissionRevoked {
-            result.append(MeetingNotice.make(id: NoticeKind.permission + ":" + permissionCamera, kind: NoticeKind.permission,
-                                             lane: NoticeLane.banner, priority: 15, severity: NoticeSeverity.warning,
-                                             actions: [NoticeAction.make(NoticeAction.openSettings)], isDismissible: true,
-                                             detail: permissionCamera))
-        }
         if invitePhase != StageAlonePhase.company {
             result.append(MeetingNotice.make(id: NoticeKind.invite + ":" + invitePhase.rawValue, kind: NoticeKind.invite,
-                                             lane: NoticeLane.banner, priority: 16, severity: NoticeSeverity.info,
+                                             lane: NoticeLane.banner, priority: 15, severity: NoticeSeverity.info,
                                              actions: [NoticeAction.make(NoticeAction.shareInvite)], isDismissible: true,
                                              detail: invitePhase.rawValue))
         }
         if android && inputs.showsNotificationsPrime {
-            result.append(banner(NoticeKind.notificationsOff, 17, NoticeSeverity.info, arm: "session",
+            result.append(banner(NoticeKind.notificationsOff, 16, NoticeSeverity.info, arm: "session",
                                  actions: [NoticeAction.make(NoticeAction.allow), NoticeAction.make(NoticeAction.notNow)],
                                  dismissible: true))
         }
@@ -563,6 +552,16 @@ enum MeetingNoticePolicy {
         return nil
     }
 
+    static func event(forFailedMedia kind: MeetingActionKind, category: MeetingErrorCategory, serverText: String,
+                      canAskAgain: (LobbyMediaKind) -> Bool) -> StageEvent {
+        if category != .cameraPermission && category != .microphonePermission {
+            return StageEvent.make(kind: StageEventKind.actionFailed, serverText: serverText, detail: kind.rawValue)
+        }
+        let media = kind == .microphone ? LobbyMediaKind.microphone : LobbyMediaKind.camera
+        return StageEvent.make(kind: canAskAgain(media) ? StageEventKind.permissionRefused : StageEventKind.permissionOff,
+                               detail: kind.rawValue)
+    }
+
     static func toast(fromEvent event: StageEvent) -> MeetingNotice? {
         switch event.kind {
         case StageEventKind.userJoined:
@@ -595,6 +594,10 @@ enum MeetingNoticePolicy {
             return MeetingNotice.make(kind: NoticeKind.actionFailed, priority: 1, severity: NoticeSeverity.error,
                                       serverText: event.serverText, actions: [NoticeAction.make(NoticeAction.retry)],
                                       detail: event.detail)
+        case StageEventKind.permissionRefused, StageEventKind.permissionOff:
+            let action = event.kind == StageEventKind.permissionOff ? NoticeAction.openSettings : NoticeAction.retry
+            return MeetingNotice.make(kind: NoticeKind.permission, priority: 1, severity: NoticeSeverity.error,
+                                      actions: [NoticeAction.make(action)], detail: event.detail)
         case StageEventKind.chatPreview:
 
             return MeetingNotice.make(kind: NoticeKind.chatPreview, priority: 3, userId: event.userId, name: event.name,

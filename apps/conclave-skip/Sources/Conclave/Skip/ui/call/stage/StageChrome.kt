@@ -232,7 +232,7 @@ private fun StageCapsule(stage: StagePresenter, maxWidth: Dp, modifier: Modifier
     val title = if (model.subtitleKind == AttendeeViewerPolicy.capsuleLiveKind) attendeeTitle(model.title) else model.title
     ConclaveMeetingCapsule(title = title, subtitle = stageCapsuleSubtitle(model), identifier = "stage.capsule",
         onClick = { stage.openMeetingInfo() }, modifier = modifier, locked = model.isLocked, captionsOn = model.captionsOn,
-        live = model.subtitleKind == AttendeeViewerPolicy.capsuleLiveKind, maxWidth = maxWidth)
+        maxWidth = maxWidth)
 }
 
 @Composable
@@ -278,12 +278,8 @@ private fun StageActivityButton(stage: StagePresenter, playing: NowPlayingChip) 
         "browser" -> ConclaveIcons.PublicFill0
         else -> ConclaveIcons.SportsEsportsFill0
     }
-    Box {
-        ConclaveChromeButton(description = conclaveString("stg_show_activity", name), icon = icon, identifier = "stage.activity",
-            onClick = { stage.showHiddenActivity() }, stateText = conclaveString("stg_activity_running", name))
-        Box(Modifier.align(Alignment.TopEnd).size(10.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary)
-            .border(2.dp, LocalConclaveExtendedColors.current.stage, CircleShape))
-    }
+    ConclaveChromeButton(description = conclaveString("stg_show_activity", name), icon = icon, identifier = "stage.activity",
+        onClick = { stage.showHiddenActivity() }, stateText = conclaveString("stg_activity_running", name))
 }
 
 @Composable

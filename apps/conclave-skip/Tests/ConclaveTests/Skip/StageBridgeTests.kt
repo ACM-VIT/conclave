@@ -168,7 +168,7 @@ class StageBridgeTests {
         stage.speakerChanged("r2", atMillis = 1000.0)
         assertTrue(personIds(stage).contains("r2"))
         val report = StageVisibilityPolicy.report(frames = stage.currentFrames(), slots = stage.layout.slots, viewport = iphoneSE,
-            kind = stage.layout.kind, coverage = "none", chromeHidden = false, isInPip = false, pipTarget = null)
+            coverage = "none", isInPip = false, pipTarget = null)
         val consumers = skip.lib.Array(listOf(
             StageConsumerInput(consumerId = "a-r2", userId = "r2", kind = StageConsumerKind.audio, isPaused = false),
             StageConsumerInput(consumerId = "a-r3", userId = "r3", kind = StageConsumerKind.audio, isPaused = false),

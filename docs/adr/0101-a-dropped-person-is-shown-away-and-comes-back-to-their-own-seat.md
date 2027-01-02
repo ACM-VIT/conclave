@@ -44,7 +44,7 @@ A line the server closes is closed on the transport level. The client then joins
 - STUN checks are not in the byte counts of mediasoup, so an open path with no media on it counts as silence.
 - What a game or a pin keeps under a seat id does not move to the new tab of a returning person. Each game holds the ids of its players in its own state.
 - The room is held by one server (ADR 0027), so these records are not shared. A person who returns through another server is sent to the one that holds the room before any seat is compared.
-- The phone apps show `participantConnectionState` on tiles and in the list of people. A notice that arrives while they join waits for the list of people it belongs to. They ignore `replacedBy`, so the old tile goes and the new one comes. Their own people count still includes those shown away.
+- The phone apps show `participantConnectionState` on tiles and in the list of people. A notice that arrives while they join waits for the list of people it belongs to. They ignore `replacedBy`, so the old tile goes and the new one comes. The count over their list of people and the one on the room button leave out those shown away, like the list on the web.
 
 ## Alternatives considered
 

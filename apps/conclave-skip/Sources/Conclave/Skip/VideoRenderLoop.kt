@@ -15,6 +15,8 @@ import android.view.Surface
 import org.webrtc.EglBase
 import org.webrtc.EglBase14
 import org.webrtc.GlRectDrawer
+import org.webrtc.GlTextureFrameBuffer
+import org.webrtc.RendererCommon
 import org.webrtc.VideoFrame
 import org.webrtc.VideoFrameDrawer
 import java.util.concurrent.atomic.AtomicInteger
@@ -31,7 +33,8 @@ internal interface VideoRenderBackend {
     fun surfaceHeight(surface: Any): Int
     fun swap(surface: Any): Boolean
     fun clear(red: Float, green: Float, blue: Float)
-    fun draw(frame: VideoFrame, layout: VideoDrawLayout): Boolean
+    fun take(frame: VideoFrame): Boolean
+    fun draw(layout: VideoDrawLayout): Boolean
     fun cutCorners(width: Int, height: Int, radius: Float): Boolean
 }
 
@@ -52,6 +55,7 @@ internal class VideoRenderLoop : VideoRenderBackend {
 
     private val drawersByFrameKind = arrayOfNulls<GlRectDrawer>(3)
     private var frameDrawer: VideoFrameDrawer? = null
+    private var picture: GlTextureFrameBuffer? = null
     private var cornerCutter: VideoCornerCutter? = null
     private val drawMatrix = Matrix()
 
@@ -191,21 +195,37 @@ internal class VideoRenderLoop : VideoRenderBackend {
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
     }
 
-    override fun draw(frame: VideoFrame, layout: VideoDrawLayout): Boolean {
-        val frames = frameDrawer ?: VideoFrameDrawer().also { frameDrawer = it }
+    override fun take(frame: VideoFrame): Boolean = guarded("taking a video frame") {
         val buffer = frame.buffer
         val kind = when {
-            buffer !is VideoFrame.TextureBuffer -> 0
-            buffer.type == VideoFrame.TextureBuffer.Type.OES -> 1
-            else -> 2
+            buffer !is VideoFrame.TextureBuffer -> YUV
+            buffer.type == VideoFrame.TextureBuffer.Type.OES -> OES
+            else -> RGB
         }
-        val rect = drawersByFrameKind[kind] ?: GlRectDrawer().also { drawersByFrameKind[kind] = it }
+        val frames = frameDrawer ?: VideoFrameDrawer().also { frameDrawer = it }
+        val kept = picture ?: GlTextureFrameBuffer(GLES20.GL_RGBA).also { picture = it }
+        kept.setSize(frame.rotatedWidth, frame.rotatedHeight)
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, kept.frameBufferId)
+        try {
+            frames.drawFrame(frame, rectDrawer(kind), null, 0, 0, kept.width, kept.height)
+        } finally {
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+        }
+    }
+
+    private fun rectDrawer(kind: Int): GlRectDrawer = drawersByFrameKind[kind] ?: GlRectDrawer().also { drawersByFrameKind[kind] = it }
+
+    override fun draw(layout: VideoDrawLayout): Boolean {
+        val kept = picture ?: return false
         drawMatrix.reset()
         drawMatrix.preTranslate(0.5f, 0.5f)
         drawMatrix.preScale(if (layout.mirror) -layout.scaleX else layout.scaleX, layout.scaleY)
         drawMatrix.preTranslate(-0.5f, -0.5f)
-        return guarded("drawing a video frame") {
-            frames.drawFrame(frame, rect, drawMatrix, layout.x, layout.y, layout.width, layout.height)
+        return guarded("drawing a video picture") {
+            rectDrawer(RGB).drawRgb(
+                kept.textureId, RendererCommon.convertMatrixFromAndroidGraphicsMatrix(drawMatrix), kept.width, kept.height,
+                layout.x, layout.y, layout.width, layout.height,
+            )
         }
     }
 
@@ -232,6 +252,9 @@ internal class VideoRenderLoop : VideoRenderBackend {
         val frames = frameDrawer
         frameDrawer = null
         releasing { frames?.release() }
+        val kept = picture
+        picture = null
+        releasing { kept?.release() }
         val cutter = cornerCutter
         cornerCutter = null
         releasing { cutter?.release() }
@@ -288,6 +311,9 @@ internal class VideoRenderLoop : VideoRenderBackend {
 
     companion object {
         const val TAG = "ConclaveVideoRender"
+        private const val YUV = 0
+        private const val OES = 1
+        private const val RGB = 2
         private val liveContexts = AtomicInteger(0)
         private val liveSurfaces = AtomicInteger(0)
 

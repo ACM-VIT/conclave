@@ -19,17 +19,16 @@ internal object VideoDrawLayoutPolicy {
     ): VideoDrawLayout {
         val frameAspect = frameWidth.toFloat() / frameHeight.toFloat()
         val surfaceAspect = surfaceWidth.toFloat() / surfaceHeight.toFloat()
-        val drawnAspect = if (viewAspect > 0f) viewAspect else surfaceAspect
         if (fit && letterboxInBuffer) {
             var x = 0
             var y = 0
             var width = surfaceWidth
             var height = surfaceHeight
-            if (drawnAspect > frameAspect) {
-                width = Math.round(surfaceWidth * frameAspect / drawnAspect).coerceIn(1, surfaceWidth)
+            if (surfaceAspect > frameAspect) {
+                width = Math.round(surfaceWidth * frameAspect / surfaceAspect).coerceIn(1, surfaceWidth)
                 x = (surfaceWidth - width) / 2
             } else {
-                height = Math.round(surfaceHeight * drawnAspect / frameAspect).coerceIn(1, surfaceHeight)
+                height = Math.round(surfaceHeight * surfaceAspect / frameAspect).coerceIn(1, surfaceHeight)
                 y = (surfaceHeight - height) / 2
             }
             return VideoDrawLayout(x, y, width, height, 1f, 1f, mirror, clearsSurface = width != surfaceWidth || height != surfaceHeight)
@@ -37,6 +36,7 @@ internal object VideoDrawLayoutPolicy {
         var scaleX = 1f
         var scaleY = 1f
         if (!fit) {
+            val drawnAspect = if (viewAspect > 0f) viewAspect else surfaceAspect
             if (frameAspect > drawnAspect) scaleX = drawnAspect / frameAspect else scaleY = frameAspect / drawnAspect
         }
         return VideoDrawLayout(0, 0, surfaceWidth, surfaceHeight, scaleX, scaleY, mirror, clearsSurface = false)
@@ -64,7 +64,8 @@ private class LeasedWindowBackend(
     override fun clear(red: Float, green: Float, blue: Float) {
         if (windowIsLive()) backend.clear(red, green, blue)
     }
-    override fun draw(frame: VideoFrame, layout: VideoDrawLayout): Boolean = windowIsLive() && backend.draw(frame, layout)
+    override fun take(frame: VideoFrame): Boolean = windowIsLive() && backend.take(frame)
+    override fun draw(layout: VideoDrawLayout): Boolean = windowIsLive() && backend.draw(layout)
     override fun cutCorners(width: Int, height: Int, radius: Float): Boolean = windowIsLive() && backend.cutCorners(width, height, radius)
 }
 
@@ -74,7 +75,6 @@ internal class VideoTileRenderer(
     backgroundRgb: Long,
     private val onFrameSizeChanged: (width: Int, height: Int) -> Unit,
     private val onFirstFramePresented: (token: Int) -> Unit,
-    private val onBufferSizeShown: (token: Int, width: Int, height: Int) -> Unit = { _, _, _ -> },
     private val nanoTime: () -> Long = System::nanoTime,
 ) : VideoSink {
     private val backend: VideoRenderBackend = LeasedWindowBackend(backend) { lease?.revoked == false }
@@ -93,8 +93,7 @@ internal class VideoTileRenderer(
     @Volatile var mirror = false
     @Volatile var fit = false
     @Volatile var viewAspect = 0f
-    @Volatile var viewWidth = 0
-    @Volatile var cornerRadiusInViewPixels = 0f
+    @Volatile var cornerRadius = 0f
     @Volatile private var sizeRequest: SizeRequest? = null
     @Volatile var frameWidth = 0
         private set
@@ -109,8 +108,8 @@ internal class VideoTileRenderer(
     private var framesUntilRetry = 0
     private var appliedToken = 0
     private var presented = false
-    private var shownSize = NO_SIZE
     private var bufferWait: BufferWait? = null
+    private var picture: Picture? = null
     private val renderPending = Runnable { renderPendingFrame() }
 
     override fun onFrame(frame: VideoFrame) {
@@ -155,12 +154,12 @@ internal class VideoTileRenderer(
         backend.post {
             appliedToken = token
             presented = false
+            picture = null
             if (!granted.revoked) {
                 destroySurface()
                 lease = granted
                 surfaceFailures = 0
                 framesUntilRetry = 0
-                shownSize = NO_SIZE
                 bufferWait = null
                 ensureSurface()
             }
@@ -199,6 +198,14 @@ internal class VideoTileRenderer(
         sizeRequest = SizeRequest(sizeOf(width, height))
     }
 
+    fun redraw(done: Runnable) {
+        val queued = backend.post {
+            if (picture != null) surfaceToDrawInto()?.let { present(it) }
+            done.run()
+        }
+        if (!queued) done.run()
+    }
+
     fun clearImage(token: Int) = forget(token, paint = true)
 
     fun forgetImage(token: Int) = forget(token, paint = false)
@@ -215,6 +222,7 @@ internal class VideoTileRenderer(
         backend.post {
             appliedToken = token
             presented = false
+            picture = null
             if (paint) paintBackground()
             renderPendingFrame()
         }
@@ -291,31 +299,36 @@ internal class VideoTileRenderer(
             stale = pendingToken < appliedToken
             pendingFrame = null
         }
-        try {
-            if (stale) return
-            val target = surfaceToDrawInto() ?: return
-            val width = backend.surfaceWidth(target)
-            val height = backend.surfaceHeight(target)
-            if (width <= 0 || height <= 0) return
-            val layout = VideoDrawLayoutPolicy.layout(frameWidth = frame.rotatedWidth, frameHeight = frame.rotatedHeight,
-                surfaceWidth = width, surfaceHeight = height, viewAspect = viewAspect, fit = fit,
-                letterboxInBuffer = letterboxInBuffer, mirror = mirror)
-            if (layout.clearsSurface) backend.clear(backgroundRed, backgroundGreen, backgroundBlue)
-            if (!backend.draw(frame, layout) || !cutCorners(width, height)) return
-            if (surface.get() !== target || !windowTakesBufferOf(target)) return
-            if (!backend.swap(target)) return surfaceStoppedWorking()
-            surfaceFailures = 0
-            if (sizeOf(width, height) == sizeRequest?.size) bufferWait = null
-            if (shownSize != sizeOf(width, height)) {
-                shownSize = sizeOf(width, height)
-                onBufferSizeShown(appliedToken, width, height)
-            }
-            if (!presented) {
-                presented = true
-                onFirstFramePresented(appliedToken)
-            }
+        val target = try {
+            if (stale) null else surfaceToDrawInto()?.takeIf { take(frame) }
         } finally {
             frame.release()
+        }
+        if (target != null) present(target)
+    }
+
+    private fun take(frame: VideoFrame): Boolean {
+        picture = if (backend.take(frame)) Picture(frame.rotatedWidth, frame.rotatedHeight) else null
+        return picture != null
+    }
+
+    private fun present(target: Any) {
+        val shown = picture ?: return
+        val width = backend.surfaceWidth(target)
+        val height = backend.surfaceHeight(target)
+        if (width <= 0 || height <= 0) return
+        val layout = VideoDrawLayoutPolicy.layout(frameWidth = shown.width, frameHeight = shown.height,
+            surfaceWidth = width, surfaceHeight = height, viewAspect = viewAspect, fit = fit,
+            letterboxInBuffer = letterboxInBuffer, mirror = mirror)
+        if (layout.clearsSurface) backend.clear(backgroundRed, backgroundGreen, backgroundBlue)
+        if (!backend.draw(layout) || !cutCorners(width, height)) return
+        if (surface.get() !== target || !windowTakesBufferOf(target)) return
+        if (!backend.swap(target)) return surfaceStoppedWorking()
+        surfaceFailures = 0
+        if (sizeOf(width, height) == sizeRequest?.size) bufferWait = null
+        if (!presented) {
+            presented = true
+            onFirstFramePresented(appliedToken)
         }
     }
 
@@ -347,6 +360,8 @@ internal class VideoTileRenderer(
         return true
     }
 
+    private class Picture(val width: Int, val height: Int)
+
     private class SizeRequest(val size: Long)
 
     private class BufferWait(val request: SizeRequest, val startedAt: Long) {
@@ -361,15 +376,12 @@ internal class VideoTileRenderer(
     }
 
     private fun cutCorners(width: Int, height: Int): Boolean {
-        val radius = cornerRadiusInViewPixels
-        if (radius <= 0f) return true
-        val scale = if (viewWidth > 0) width.toFloat() / viewWidth.toFloat() else 1f
-        return backend.cutCorners(width, height, radius * scale)
+        val radius = cornerRadius
+        return radius <= 0f || backend.cutCorners(width, height, radius)
     }
 
     private companion object {
         const val MAX_RETRY_SHIFT = 5
-        const val NO_SIZE = 0L
         val MAX_BUFFER_WAIT_NANOS = TimeUnit.SECONDS.toNanos(1)
 
         fun sizeOf(width: Int, height: Int): Long = (width.toLong() shl 32) or height.toLong()

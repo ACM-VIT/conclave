@@ -174,11 +174,8 @@ struct GameShellNotices: View {
         let interaction = games.interaction
         let chrome = games.chrome
         let failure = GameCopy.failure(interaction.failure, serverText: interaction.failureServerText)
-        if chrome.isReconnecting || failure != nil || chrome.endFailed {
+        if failure != nil || chrome.endFailed {
             VStack(alignment: .leading, spacing: 8) {
-                if chrome.isReconnecting {
-                    GameKitNotice(kind: .reconnecting, message: "")
-                }
                 if let text = failure {
                     GameKitNotice(kind: .failure, message: text, buttonTitle: ConclaveStrings.text("Dismiss"),
                                   onButton: { games.dismissFailure() })

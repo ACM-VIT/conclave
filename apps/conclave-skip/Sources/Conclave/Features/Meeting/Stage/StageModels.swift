@@ -55,6 +55,22 @@ struct StageViewport: Equatable {
     let widthClass: String
     let heightClass: String
     let placement: StageChromePlacement
+    let passingControls: StageChromeInsets
+
+    init(width: Double, height: Double, insetTop: Double, insetBottom: Double, insetLeading: Double, insetTrailing: Double,
+         widthClass: String, heightClass: String, placement: StageChromePlacement,
+         passingControls: StageChromeInsets = StageChromeInsets.zero) {
+        self.width = width
+        self.height = height
+        self.insetTop = insetTop
+        self.insetBottom = insetBottom
+        self.insetLeading = insetLeading
+        self.insetTrailing = insetTrailing
+        self.widthClass = widthClass
+        self.heightClass = heightClass
+        self.placement = placement
+        self.passingControls = passingControls
+    }
 
     static let zero = StageViewport(width: 0, height: 0, insetTop: 0, insetBottom: 0, insetLeading: 0, insetTrailing: 0,
                                     widthClass: StageSizeClass.compact, heightClass: StageSizeClass.regular,

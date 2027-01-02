@@ -10,6 +10,7 @@ struct IntendedJoin {
     let allowRoomCreation: Bool
     let meetingInviteCode: String?
     let webinarInviteCode: String?
+    var isRejoin = false
 
     var key: [String] {
         [
@@ -36,7 +37,8 @@ struct IntendedJoin {
             joinMode: joinMode,
             meetingInviteCode: meetingInviteCode,
             webinarInviteCode: webinarInviteCode,
-            prepare: prepare
+            prepare: prepare,
+            onNewLine: isRejoin
         )
     }
 }
@@ -112,7 +114,7 @@ final class EarlyOpening {
         do {
             return try await opening.open()
         } catch {
-            guard error.localizedDescription == EarlyConnections.refusal else { throw error }
+            guard error.sentence == EarlyConnections.refusal else { throw error }
             return nil
         }
     }

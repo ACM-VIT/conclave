@@ -232,7 +232,7 @@ struct StageCapsuleButton: View {
         let isAttendee = model.subtitleKind == AttendeeViewerPolicy.capsuleLiveKind
         ConclaveMeetingCapsule(title: isAttendee ? AttendeeViewerCopy.title(model.title) : model.title,
                                subtitle: StageCapsuleText.subtitle(model), isLocked: model.isLocked,
-                               captionsOn: model.captionsOn, isLive: isAttendee, maxWidth: maxWidth, identifier: "stage.capsule") {
+                               captionsOn: model.captionsOn, maxWidth: maxWidth, identifier: "stage.capsule") {
             stage.openMeetingInfo()
         }
         .accessibilityHint(ConclaveStrings.text("Shows meeting details."))
@@ -304,13 +304,6 @@ struct StageActivityButton: View {
             ConclaveChromeButton(title: ConclaveStrings.format("Show %@", name), value: ConclaveStrings.format("%@ Is Running", name),
                                  systemImage: StageActivityButton.symbol(chip.kind), identifier: "stage.activity") {
                 stage.showHiddenActivity()
-            }
-            .overlay(alignment: .topTrailing) {
-                Circle()
-                    .fill(HostingTheme.inCallCoralText)
-                    .frame(width: 10, height: 10)
-                    .overlay(Circle().strokeBorder(HostingTheme.token(DesignTokens.iosInCallStage), lineWidth: 2))
-                    .accessibilityHidden(true)
             }
             .transition(.opacity)
         }

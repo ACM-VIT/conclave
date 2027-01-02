@@ -20,10 +20,10 @@ internal class KeptVideoBacking {
 }
 
 internal object StageVideoBackingPolicy {
-    fun backing(role: StageSlotRole, hasRail: Boolean, fadesWithChrome: Boolean): StageVideoBacking = when (role) {
+    fun backing(role: StageSlotRole, hasRail: Boolean): StageVideoBacking = when (role) {
         StageSlotRole.grid, StageSlotRole.gridWide, StageSlotRole.spotlightMain, StageSlotRole.programFeed ->
             StageVideoBacking.Surface
-        StageSlotRole.rail -> if (fadesWithChrome) StageVideoBacking.Texture else StageVideoBacking.OverlaySurface
+        StageSlotRole.rail -> StageVideoBacking.OverlaySurface
         StageSlotRole.selfFloating, StageSlotRole.speakerInset ->
             if (hasRail) StageVideoBacking.Texture else StageVideoBacking.OverlaySurface
         else -> StageVideoBacking.Texture

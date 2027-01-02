@@ -318,6 +318,7 @@ struct LocalToggleGuardRecoveryTests {
         #expect(await settle { call.calls.count("setAudioEnabled(false)", inGeneration: recovered) == 1 })
         #expect(await settle { call.endedToggleCount("toggleMute") == 1 })
 
+        CallSessionCoordinator.shared.register(call.viewModel)
         #expect(!CallSessionCoordinator.shared.toggleMute())
         #expect(!call.viewModel.state.isMuted)
         #expect(await settle { call.calls.count("setAudioEnabled(true)", inGeneration: recovered) == 1 })
@@ -1128,6 +1129,7 @@ struct LocalToggleGuardRecoveryTests {
         #expect(await call.reportsHandled())
         #expect(call.calls.count("reassertLocalAudioProducerUnmuted") == 0)
         #expect(call.viewModel.state.isMuted)
+        CallSessionCoordinator.shared.register(call.viewModel)
         #expect(CallSessionCoordinator.shared.isMuted)
         #expect(!call.media.isLocalAudioPublishingHealthy)
         #expect(call.viewModel.state.errorMessage == nil)

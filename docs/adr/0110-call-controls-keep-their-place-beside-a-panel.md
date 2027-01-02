@@ -17,6 +17,10 @@ iPadOS reports an open inspector as a trailing safe area of the stage. The stage
 
 **A panel beside the stage ends above the row.** The space below it has the stage colour and the height of the row. While the keyboard is up the panel uses that space, because the keyboard already covers the row.
 
+**A panel on iPad makes room for a keyboard only while one is up.** The side column of iPadOS keeps the height of a keyboard that was last shown upright, and takes it from the panel after the iPad is turned. The message field then hung in the middle of the panel with 340 empty points below it. An app of 70 lines with nothing of Conclave in it shows the same. Closing the keyboard before the turn does not help. The panel and each page of the navigation view in it keep the height on their own, so both ignore it when no keyboard is up. While one is up, the system moves the field as usual.
+
+**The space for the row is room inside each page, and the stage colour is drawn over it.** A view placed below the navigation view is not enough. While the old keyboard height is kept, the navigation view stretches to the edge of the window and lies under that view, with the message field on it. One value, `panelFoot`, carries the height to the pages. It is empty while a keyboard covers the row, and always in a sheet. A keyboard that was folded away with its own key leaves a low bar of 81 points, which is lower than the row and the home bar, so the space for the row stays.
+
 **The stage reaches the sides of the window only when the height is compact.** `StageViewportPolicy.iOSStageReachesSides` decides this for the pictures and for the notice lanes, so an inspector is never mistaken for a notch.
 
 ## Consequences
@@ -31,11 +35,14 @@ iPadOS reports an open inspector as a trailing safe area of the stage. The stage
 - **Centre the row in the stage and ignore taps while it moves:** the row still moves, and a slow second tap still ends the call.
 - **Put the panel over the stage:** it hides people, and the panel was placed beside the stage to avoid that.
 - **Pin only Leave:** the other buttons still move away from the finger.
+- **End typing when Join is pressed, against the kept keyboard height:** tried with the Return key, and the height is still kept.
+- **Measure the edge of the keyboard ourselves in the panel:** it works in a full window. The system reports the edge as a place on the screen, so it would be off in a small iPad window.
 
 ## Code
 
 - `apps/conclave-skip/Sources/Conclave/Features/Meeting/Stage/StageChrome+iOS.swift`: `StageControlsLayer`
-- `apps/conclave-skip/Sources/Conclave/Features/Meeting/Panels/NativePanelSheet+iOS.swift`: `PanelFoot`
+- `apps/conclave-skip/Sources/Conclave/Features/Meeting/Panels/NativePanelSheet+iOS.swift`: `NativePanelInspectorHost`, `PanelFoot`
+- `apps/conclave-skip/Sources/Conclave/Features/Meeting/Panels/PanelShell+iOS.swift`: `PanelFootRoom`, `panelDestination`
 - `apps/conclave-skip/Sources/Conclave/Features/Meeting/Stage/StageViewportPolicy.swift`: `iOSStageReachesSides`, `iOSSideInsets`
 - `apps/conclave-skip/Sources/Conclave/Skip/ui/call/stage/StageChrome.kt`: `StageControls`
 - `apps/conclave-skip/Sources/Conclave/Skip/ui/call/panels/NativePanelHost.kt`: `PanelSidePane`

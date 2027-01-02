@@ -360,6 +360,23 @@ struct StagePoliciesTests {
         #expect(stage.layout.slots.isEmpty)
     }
 
+    @Test func aShareTakenAwayAndGivenBackAtOnceReachesTheTileOnTheScreen() {
+        func sharing(_ picture: String?) -> StageInputs {
+            let people = [StageParticipantInput.make(userId: "you", displayName: "You", isLocal: true),
+                          StageParticipantInput.make(userId: "amara", displayName: "Amara", isScreenSharing: picture != nil,
+                                                     shareVideoKey: picture ?? "")]
+            return StageInputs.make(callSession: 1, isInCall: true, localUserId: "you", roomLabel: "room",
+                                    participants: people, screenShareUserId: picture == nil ? "" : "amara")
+        }
+        let stage = presenter(sharing("before the line was lost"))
+        let onScreen = stage.bindings.binding(for: "share:amara")
+        #expect(onScreen.videoKey == "before the line was lost")
+        stage.apply(sharing(nil))
+        stage.apply(sharing("after"))
+        #expect(stage.layout.slots.contains { $0.id == "share:amara" })
+        #expect(onScreen.videoKey == "after")
+    }
+
     @Test func rolesSweepKeepsOneSlotIdForYourRenderer() {
         let stage = StagePresenter(shell: MeetingShellPresenter(defaults: IsolatedDefaults.make()))
         stage.setViewport(Self.iphone17e)
@@ -413,6 +430,17 @@ struct StagePoliciesTests {
         stage.reset()
         stage.apply(StageFixtureScript.inputs(for: .grid6))
         #expect(stage.layout.slots.first { $0.userId == "r1" }?.fit == .fill)
+    }
+
+    @Test func someoneWhoIsAwayIsNotCountedOnTheRoomButton() {
+        func capsule(away: Bool, others: Int) -> StageCapsuleModel {
+            var people = StageFixtureScript.roster(count: others)
+            people.append(StageParticipantInput.make(userId: "away", displayName: "Lena", isReconnecting: away))
+            return presenter(StageInputs.make(callSession: 1, localUserId: "you", participants: people)).capsule
+        }
+        #expect(capsule(away: false, others: 3).count == 4)
+        #expect(capsule(away: true, others: 3).count == 3)
+        #expect(capsule(away: true, others: 1).subtitleKind == StageCapsuleModel.countKind)
     }
 
     @Test func capsuleSubtitleHandAndChromeSnapshots() {
@@ -498,21 +526,21 @@ struct StagePoliciesTests {
     @Test func visibilityCountsOnlyVisibleUncoveredRendererSlots() {
         let stage = presenter(StageFixtureScript.inputs(for: .grid12))
         let frames = stage.currentFrames()
-        let report = StageVisibilityPolicy.report(frames: frames, slots: stage.layout.slots, viewport: Self.iphoneSE, kind: .grid,
-                                                  coverage: "none", chromeHidden: false, isInPip: false, pipTarget: nil)
+        let report = StageVisibilityPolicy.report(frames: frames, slots: stage.layout.slots, viewport: Self.iphoneSE,
+                                                  coverage: "none", isInPip: false, pipTarget: nil)
         #expect(report.visibleUserIds.count == 5)
         #expect(!report.visibleUserIds.contains(StageFixtureScript.hiddenSpeaker(for: .grid12)))
-        let covered = StageVisibilityPolicy.report(frames: frames, slots: stage.layout.slots, viewport: Self.iphoneSE, kind: .grid,
-                                                   coverage: "full", chromeHidden: false, isInPip: false, pipTarget: nil)
+        let covered = StageVisibilityPolicy.report(frames: frames, slots: stage.layout.slots, viewport: Self.iphoneSE,
+                                                   coverage: "full", isInPip: false, pipTarget: nil)
         #expect(covered.visibleUserIds.isEmpty && covered.coverage == "full")
         let target = PipTargetFrame(slotId: "p:r1", left: 0, top: 0, right: 100, bottom: 100, videoWidth: 0, videoHeight: 0)
-        let pip = StageVisibilityPolicy.report(frames: frames, slots: stage.layout.slots, viewport: Self.iphoneSE, kind: .grid,
-                                               coverage: "none", chromeHidden: false, isInPip: true, pipTarget: target)
+        let pip = StageVisibilityPolicy.report(frames: frames, slots: stage.layout.slots, viewport: Self.iphoneSE,
+                                               coverage: "none", isInPip: true, pipTarget: target)
         #expect(pip.visibleUserIds == ["r1"])
 
         let minimized = presenter(StageFixtureScript.rolesSweepStep(4), viewport: Self.iphone17e)
         let mini = StageVisibilityPolicy.report(frames: minimized.currentFrames(), slots: minimized.layout.slots, viewport: Self.iphone17e,
-                                                kind: minimized.layout.kind, coverage: "none", chromeHidden: false, isInPip: false, pipTarget: nil)
+                                                coverage: "none", isInPip: false, pipTarget: nil)
         #expect(!mini.visibleUserIds.contains("you"))
 
         var calls = 0
@@ -530,7 +558,7 @@ struct StagePoliciesTests {
         #expect(personSlots(stage).contains { $0.userId == "r2" })
         #expect(!personSlots(stage).contains { $0.userId == "r3" })
         let report = StageVisibilityPolicy.report(frames: stage.currentFrames(), slots: stage.layout.slots, viewport: Self.iphoneSE,
-                                                  kind: stage.layout.kind, coverage: "none", chromeHidden: false, isInPip: false,
+                                                  coverage: "none", isInPip: false,
                                                   pipTarget: nil)
 
         let client = FakeStageConsumerClient(consumers: [

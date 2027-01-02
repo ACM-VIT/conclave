@@ -131,7 +131,7 @@ class PeopleHostBridgeTests {
         assertEquals(2, items.indexOfFirst { it.key == peopleHeaderKey("waiting") })
         assertEquals(PeopleItemKind.Waiting, items[3].kind)
         val meetingHeader = items.indexOfFirst { it.key == peopleHeaderKey("inMeeting") }
-        assertEquals(6, items[meetingHeader].count)
+        assertEquals(5, items[meetingHeader].count)
         assertEquals(PeopleItemKind.Person, items[meetingHeader + 1].kind)
         assertFalse(items.any { it.kind == PeopleItemKind.Footer || it.kind == PeopleItemKind.Loading })
 

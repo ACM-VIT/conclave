@@ -26,10 +26,6 @@ enum ShareZoomPolicy {
         slotId.hasPrefix("share:") && role == StageSlotRole.share && !isLocal
     }
 
-    static func railHidesWithChrome(kind: StageKind, role: StageSlotRole, isCompactHeight: Bool) -> Bool {
-        kind == StageKind.presentation && role == StageSlotRole.rail && isCompactHeight
-    }
-
     static func clampScale(_ scale: Double) -> Double {
         min(maximumScale, max(minimumScale, scale))
     }

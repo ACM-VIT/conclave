@@ -2396,7 +2396,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         ensurePeerConnectionFactory(ProcessInfo.processInfo.androidContext)
 
         if (!ensureRecordAudioPermission()) {
-            throw ErrorException("Microphone permission not granted")
+            throw MediaPermissionRefusal(MeetingErrorCategory.microphonePermission)
         }
         ensureCurrentConfiguration(generation)
         if (localAudioMuteIntentGeneration != muteIntentGeneration) {
@@ -2516,7 +2516,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         ensurePeerConnectionFactory(ProcessInfo.processInfo.androidContext)
 
         if (!ensureCameraPermission()) {
-            throw ErrorException("Camera permission not granted")
+            throw MediaPermissionRefusal(MeetingErrorCategory.cameraPermission)
         }
         ensureCurrentConfiguration(generation)
 
@@ -3336,7 +3336,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
             if (enabled) {
                 audioStartOrEnableOwner = enableToken
                 if (!ensureRecordAudioPermission()) {
-                    throw ErrorException("Microphone permission not granted")
+                    throw MediaPermissionRefusal(MeetingErrorCategory.microphonePermission)
                 }
                 ensureCurrentConfiguration(generation)
                 if (localAudioMuteIntentGeneration != muteIntentGeneration ||
@@ -3453,7 +3453,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         try {
             if (enabled) {
                 if (!ensureCameraPermission()) {
-                    throw ErrorException("Camera permission not granted")
+                    throw MediaPermissionRefusal(MeetingErrorCategory.cameraPermission)
                 }
                 ensureCurrentConfiguration(generation)
                 releasePreJoinCameraPreview()

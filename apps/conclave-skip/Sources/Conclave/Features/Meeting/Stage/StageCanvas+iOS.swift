@@ -25,6 +25,8 @@ struct StageCanvas: View {
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
 
     var body: some View {
         GeometryReader { proxy in
@@ -34,7 +36,8 @@ struct StageCanvas: View {
                 contentWidth: Double(proxy.size.width), contentHeight: Double(proxy.size.height), safeArea: safeArea,
                 regularWidth: horizontalSizeClass == .regular, compactHeight: verticalSizeClass == .compact,
                 topReserve: Double(StageCanvasMetrics.topReserve), barReserve: Double(StageCanvasMetrics.barReserve),
-                trailingReserve: Double(StageCanvasMetrics.trailingReserve)
+                trailingReserve: Double(StageCanvasMetrics.trailingReserve),
+                controlsStay: stage.controlsStay || voiceOver || switchControl
             )
             let sides = StageViewportPolicy.iOSSideInsets(safeArea: safeArea, compactHeight: verticalSizeClass == .compact)
             let layout = stage.layout

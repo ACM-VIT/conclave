@@ -39,7 +39,6 @@ enum GameCopy {
         case .none: return ""
         case .waitingForHost: return ConclaveStrings.text("Waiting for the host")
         case .needsPlayers: return ConclaveStrings.format("Needs %lld players", minPlayers)
-        case .reconnecting: return ConclaveStrings.text("Reconnecting")
         }
     }
 
@@ -66,7 +65,6 @@ enum GameCopy {
         case .failure, .spectator, .info: return nil
         case .privateView: return ConclaveStrings.text("Loading Your Game View")
         case .unsupported: return ConclaveStrings.text("This Game Needs a Newer Version of Conclave")
-        case .reconnecting: return ConclaveStrings.text("Reconnecting")
         }
     }
 

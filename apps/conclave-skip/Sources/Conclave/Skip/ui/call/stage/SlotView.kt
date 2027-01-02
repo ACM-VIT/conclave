@@ -4,13 +4,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.VectorConverter
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -69,7 +64,6 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -125,7 +119,9 @@ private fun ParticipantTile(
     var slotSize by remember(sourceSlot.id) { mutableStateOf(IntSize.Zero) }
     val bare = PipController.chromeHiddenForPip
     val isShare = sourceSlot.id.startsWith("share:")
-    val fit = if (PipController.inPipMode) { if (isShare) StageVideoFit.fit else StageVideoFit.fill }
+    val inPip = PipController.inPipMode
+    val hiddenByPip = inPip && PipStageLayoutPolicy.isHidden(sourceSlot.id, shown = stage.pip.shown, next = stage.pip.next)
+    val fit = if (inPip && !hiddenByPip) { if (isShare) StageVideoFit.fit else StageVideoFit.fill }
         else stage.videoFit(slot = sourceSlot, slotWidth = slotSize.width.toDouble(), slotHeight = slotSize.height.toDouble())
     val slot = StageSlot(id = sourceSlot.id, role = sourceSlot.role, userId = sourceSlot.userId, fit = fit)
     val model = stageSlotModel(entry.model, isShare)
@@ -166,21 +162,15 @@ private fun ParticipantTile(
 
     val paused = model.isLocal && !isShare && !model.isCameraOff && stage.chrome.isCameraPaused
 
-    val chromeVisibility = LocalStageChromeVisibility.current
     val viewport = LocalStageViewport.current ?: stage.viewport
     val tileInsets = StageViewportPolicy.tileInsets(kind = kind, role = role, viewport = viewport)
-    val stripHides = !bare && role == StageSlotRole.rail
-        && ShareZoomPolicy.railHidesWithChrome(kind = kind, role = role, isCompactHeight = StageLayoutPolicy.isCompactHeight(viewport))
-    val stripHidden = stripHides && (chromeVisibility?.state?.isHidden ?: false)
     val reduceMotion = rememberReduceMotion()
-    val stripAlpha = animateFloatAsState(if (stripHidden) 0f else 1f,
-        if (reduceMotion || !stripHides) snap<Float>() else ConclaveMotion.chromeFade<Float>(), label = "stage.strip")
+    var backOnline by remember { mutableStateOf(false) }
 
-    val stageBacking = StageVideoBackingPolicy.backing(role = role, hasRail = StageVideoBackingPolicy.hasRail(stage.layout.slots),
-        fadesWithChrome = stripHides || stripAlpha.value < 1f)
+    val stageBacking = StageVideoBackingPolicy.backing(role = role, hasRail = StageVideoBackingPolicy.hasRail(stage.layout.slots))
     val keptBacking = remember { KeptVideoBacking() }
     val backing = keptBacking.backing(stageBacking, isFloating = bare)
-    val backedRadius = if (bare) 0f else with(LocalDensity.current) { stageCornerRadius(role).toPx() }
+    val backedRadius = if (bare && !hiddenByPip) 0f else with(LocalDensity.current) { stageCornerRadius(role).toPx() }
 
     val drag = remember { SelfViewDragState() }
     val scope = rememberCoroutineScope()
@@ -197,7 +187,6 @@ private fun ParticipantTile(
                 val offset = drag.offset.value
                 translationX = offset.x
                 translationY = offset.y
-                alpha = stripAlpha.value
             },
     ) {
         ConclaveTileChrome(
@@ -223,7 +212,8 @@ private fun ParticipantTile(
             showsHandBadge = !model.isLocal,
             overlayInsets = PaddingValues(start = tileInsets.leading.dp, top = tileInsets.top.dp,
                 end = tileInsets.trailing.dp, bottom = tileInsets.bottom.dp),
-            bare = bare,
+            bare = bare || role == StageSlotRole.share,
+            isBackOnline = backOnline,
         ) {
             ShareZoomBox(zoom, zoomable, slot.id, stage, Modifier.fillMaxSize().graphicsLayer { alpha = if (minimized) 0f else 1f }) {
                 StageRendererSlot(slot.id, slot.userId, model.isLocal, isShare, slot.fit, binding, stage, renderers, backing,
@@ -241,7 +231,7 @@ private fun ParticipantTile(
         if (paused && !minimized) {
             CameraPausedCaption(Modifier.align(Alignment.BottomCenter))
         }
-        TileReconnectDetail(entry, isShare, Modifier.fillMaxSize())
+        TileReconnectNews(entry, isShare) { backOnline = it }
         OneOnOneCameraOffCaption(slot, entry, stage, isShare, Modifier.fillMaxSize())
         TileUnpinTarget(slot, entry, stage, isShare, Modifier.align(Alignment.TopEnd))
         if (adornment != null && !minimized) {
@@ -444,10 +434,9 @@ private fun OneOnOneCameraOffCaption(slot: StageSlot, entry: TileChromeEntry, st
 }
 
 @Composable
-private fun TileReconnectDetail(entry: TileChromeEntry, isShare: Boolean, modifier: Modifier) {
+private fun TileReconnectNews(entry: TileChromeEntry, isShare: Boolean, onBackOnline: (Boolean) -> Unit) {
     val model = entry.model
     val reconnecting = model.isReconnecting && !model.isLocal && !isShare
-    var backOnline by remember { mutableStateOf(false) }
     var wasReconnecting by remember { mutableStateOf(false) }
     var hasRun by remember { mutableStateOf(false) }
     var announcement by remember { mutableStateOf("") }
@@ -459,42 +448,22 @@ private fun TileReconnectDetail(entry: TileChromeEntry, isShare: Boolean, modifi
         hasRun = true
         if (reconnecting) {
             wasReconnecting = true
-            backOnline = false
+            onBackOnline(false)
             if (!firstRun) announcement = tileAnnouncementWords(listOf(model.displayName, reconnectingWord, reason))
             return@LaunchedEffect
         }
         if (!wasReconnecting) return@LaunchedEffect
         wasReconnecting = false
-        backOnline = true
+        onBackOnline(true)
         announcement = tileAnnouncementWords(listOf(model.displayName, backOnlineWord))
         delay(TileFeaturePolicy.backOnlineMillis.toLong())
-        backOnline = false
+        onBackOnline(false)
     }
-    val ext = LocalConclaveExtendedColors.current
-    val scheme = MaterialTheme.colorScheme
-    val density = LocalDensity.current
-
-    val gap = with(density) { 8.sp.toDp() } + 8.dp
-    Box(modifier) {
-        if (reconnecting) {
-            ConclaveText(reason, line = "tile.reconnect.reason", style = MaterialTheme.typography.labelSmall, color = scheme.onSurface,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.belowCenter(gap).clip(CircleShape).background(ext.labelScrim)
-                    .padding(horizontal = 8.dp, vertical = 2.dp).semantics { hideFromAccessibility() })
-        }
-        AnimatedVisibility(visible = backOnline, modifier = Modifier.align(Alignment.Center),
-            enter = fadeIn(ConclaveMotion.fast()), exit = fadeOut(ConclaveMotion.fast())) {
-            ConclaveText(backOnlineWord, line = "tile.reconnect.backOnline", style = MaterialTheme.typography.labelMedium,
-                color = scheme.onSurface,
-                modifier = Modifier.clip(CircleShape).background(ext.labelScrim).padding(horizontal = 8.dp, vertical = 4.dp)
-                    .semantics { hideFromAccessibility() })
-        }
-        if (announcement.isNotEmpty()) {
-            Box(Modifier.size(1.dp).semantics {
-                liveRegion = LiveRegionMode.Polite
-                contentDescription = announcement
-            })
-        }
+    if (announcement.isNotEmpty()) {
+        Box(Modifier.size(1.dp).semantics {
+            liveRegion = LiveRegionMode.Polite
+            contentDescription = announcement
+        })
     }
 }
 

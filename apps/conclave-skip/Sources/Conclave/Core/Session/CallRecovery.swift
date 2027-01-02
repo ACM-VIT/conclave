@@ -8,8 +8,14 @@ enum CallRecoveryStep: Equatable {
     case rest
     case pause(seconds: Double)
     case tryNow
+    case askLine
     case dropTry
     case giveUp
+}
+
+struct LineQuestion: Equatable {
+    let movedAt: Double
+    let isFirst: Bool
 }
 
 enum CallRecoveryClock {
@@ -25,6 +31,8 @@ enum CallRecoveryClock {
 struct CallRecovery: Equatable {
     static let limitSeconds = 300.0
     static let stalledTrySeconds = 25.0
+    static let firstQuestionSeconds = 1.0
+    static let nextQuestionSeconds = 2.0
     static let offlineTrySeconds = 20.0
     static let longestDelaySeconds = 8.0
     static let longestRetryAfterSeconds = 60
@@ -38,6 +46,8 @@ struct CallRecovery: Equatable {
     private var lastMoveAt = 0.0
     private var nextTryAt = 0.0
     private var isDueNow = false
+    private var questions = 0
+    private var nextQuestionAt: Double? = nil
 
     var isActive: Bool { phase != .idle }
 
@@ -57,13 +67,30 @@ struct CallRecovery: Equatable {
 
     mutating func tryStarted(now: Double) {
         phase = .trying
-        lastMoveAt = now
         isDueNow = false
+        tryMoved(now: now)
     }
 
     mutating func tryMoved(now: Double) {
         guard phase == .trying else { return }
         lastMoveAt = now
+        questions = 0
+        nextQuestionAt = now + Self.firstQuestionSeconds
+    }
+
+    mutating func lineAsked(now: Double) -> LineQuestion {
+        questions += 1
+        nextQuestionAt = now + Self.nextQuestionSeconds
+        return LineQuestion(movedAt: lastMoveAt, isFirst: questions == 1)
+    }
+
+    mutating func lineAnswered(_ question: LineQuestion) {
+        guard phase == .trying, question.movedAt == lastMoveAt, nextQuestionAt != nil else { return }
+        if question.isFirst {
+            nextQuestionAt = nil
+        } else {
+            tryAtOnce()
+        }
     }
 
     mutating func tryFailed(now: Double, wasRefused: Bool = false, retryAfterSeconds: Int = 0) {
@@ -94,8 +121,10 @@ struct CallRecovery: Equatable {
         case .idle:
             return .rest
         case .trying:
-            let remaining = lastMoveAt + Self.stalledTrySeconds - now
-            return remaining > 0.0 ? .pause(seconds: remaining) : .dropTry
+            let endsAt = lastMoveAt + Self.stalledTrySeconds
+            if now >= endsAt { return .dropTry }
+            let questionAt = nextQuestionAt ?? endsAt
+            return now >= questionAt ? .askLine : .pause(seconds: min(questionAt, endsAt) - now)
         case .waiting:
             if refusals >= Self.refusalLimit { return .giveUp }
             let dueAt = isOffline ? max(lastMoveAt + Self.offlineTrySeconds, nextTryAt) : nextTryAt

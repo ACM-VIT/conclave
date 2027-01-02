@@ -9,10 +9,16 @@ struct CallRecoveryTests {
     @MainActor
     private final class Clock {
         private(set) var now = 1_000.0
-        private var sleepers: [(until: Double, wake: CheckedContinuation<Void, Never>)] = []
+        private var sleepers: [(id: UUID, until: Double, wake: CheckedContinuation<Void, Never>)] = []
 
         func pause(_ seconds: Double) async {
-            await withCheckedContinuation { sleepers.append((now + seconds, $0)) }
+            let id = UUID()
+            await withTaskCancellationHandler {
+                if Task.isCancelled { return }
+                await withCheckedContinuation { sleepers.append((id, now + seconds, $0)) }
+            } onCancel: {
+                MainActor.assumeIsolated { wake { $0.id == id } }
+            }
         }
 
         func isPaused(for seconds: Double) -> Bool {
@@ -21,8 +27,12 @@ struct CallRecoveryTests {
 
         func move(_ seconds: Double) {
             now += seconds
-            let due = sleepers.filter { $0.until <= now }
-            sleepers.removeAll { $0.until <= now }
+            wake { $0.until <= now }
+        }
+
+        private func wake(_ isDue: ((id: UUID, until: Double, wake: CheckedContinuation<Void, Never>)) -> Bool) {
+            let due = sleepers.filter(isDue)
+            sleepers.removeAll(where: isDue)
             for sleeper in due { sleeper.wake.resume() }
         }
     }
@@ -32,6 +42,7 @@ struct CallRecoveryTests {
         case waitingRoom
         case away
         case hanging
+        case slow
         case answers(Error)
     }
 
@@ -44,6 +55,7 @@ struct CallRecoveryTests {
         var line = Line.open
         var tries = 0
         var isOffline = false
+        var questions: [String] = []
         private var hanging: [CheckedContinuation<Void, Never>] = []
         var viewModel: MeetingViewModel { call.viewModel }
 
@@ -72,10 +84,19 @@ struct CallRecoveryTests {
                 self.tries += 1
                 switch self.line {
                 case .away: throw URLError(.cannotConnectToHost)
-                case .hanging: await withCheckedContinuation { self.hanging.append($0) }
+                case .hanging, .slow: await withCheckedContinuation { self.hanging.append($0) }
                 case .open, .waitingRoom, .answers: break
                 }
                 return SfuJoinInfo(token: "token", sfuUrl: "https://usual.test", iceServers: nil)
+            }
+            viewModel.askLine = { [weak self] url in
+                guard let self else { return false }
+                self.questions.append(url.path)
+                switch self.line {
+                case .hanging: await withCheckedContinuation { self.hanging.append($0) }; return false
+                case .away: return false
+                case .open, .slow, .waitingRoom, .answers: return true
+                }
             }
             viewModel.makeOpening = { _ in links.opening() }
             viewModel.socketManager.testJoinRoom = { [weak self] _, _ in
@@ -149,12 +170,15 @@ struct CallRecoveryTests {
 
         @MainActor private var hasNothingDue: Bool {
             if viewModel.recovery.phase == .trying {
-                guard case .hanging = line else { return false }
+                switch line {
+                case .hanging, .slow: break
+                default: return false
+                }
             }
             switch viewModel.recovery.step(now: clock.now, isOffline: isOffline) {
             case .rest: return true
             case .pause(let seconds): return clock.isPaused(for: seconds)
-            case .tryNow, .dropTry, .giveUp: return false
+            case .tryNow, .askLine, .dropTry, .giveUp: return false
             }
         }
 
@@ -240,6 +264,81 @@ struct CallRecoveryTests {
         await rig.finish()
     }
 
+    @Test(arguments: [5, 10, 20])
+    func aTryFromBeforeTheNetworkMakesWayWithinTwoSecondsOfItsReturn(seconds: Int) async {
+        let rig = Rig()
+        #expect(await rig.join())
+        #expect(await rig.lose(.hanging))
+        #expect(await rig.wait(seconds))
+        #expect(rig.tries == 1)
+        rig.line = .open
+        rig.clock.move(2)
+        #expect(await rig.reaches(.joined))
+        #expect(rig.tries == 2)
+        await rig.finish()
+    }
+
+    @Test func aSlowTryOnALivingLineKeepsItsTimeAndIsAskedAboutOnce() async {
+        let rig = Rig()
+        #expect(await rig.join())
+        #expect(await rig.lose(.slow))
+        #expect(await rig.wait(24))
+        #expect(rig.tries == 1)
+        #expect(rig.questions == ["/api/version"])
+        rig.answerHangingTries()
+        #expect(await rig.reaches(.joined))
+        #expect(rig.tries == 1)
+        await rig.finish()
+    }
+
+    @Test func aTryThatIsDoneWithinASecondAsksNothing() async {
+        let rig = Rig()
+        #expect(await rig.join())
+        #expect(await rig.lose(.open))
+        #expect(await rig.reaches(.joined))
+        rig.clock.move(5)
+        #expect(await settle { !rig.viewModel.recovery.isActive })
+        #expect(rig.questions.isEmpty)
+        await rig.finish()
+    }
+
+    @Test func anAnswerAboutAnEarlierStepSaysNothingAboutThisOne() {
+        var recovery = CallRecovery()
+        recovery.lineLost(now: 0)
+        recovery.tryStarted(now: 0)
+        _ = recovery.lineAsked(now: 1)
+        let second = recovery.lineAsked(now: 3)
+        recovery.tryMoved(now: 4)
+        recovery.lineAnswered(second)
+        #expect(recovery.phase == .trying)
+        #expect(recovery.step(now: 4, isOffline: false) == .pause(seconds: 1))
+    }
+
+    @Test func aLateSecondAnswerDoesNotCutATryOnALineThatAnsweredBefore() {
+        var recovery = CallRecovery()
+        recovery.lineLost(now: 0)
+        recovery.tryStarted(now: 0)
+        let first = recovery.lineAsked(now: 1)
+        let second = recovery.lineAsked(now: 3)
+        recovery.lineAnswered(first)
+        recovery.lineAnswered(second)
+        #expect(recovery.phase == .trying)
+        #expect(recovery.step(now: 6, isOffline: false) == .pause(seconds: 19))
+    }
+
+    @Test func anAnswerFromAnEarlierOutageSaysNothingAboutThisOne() {
+        var earlier = CallRecovery()
+        earlier.lineLost(now: 0)
+        earlier.tryStarted(now: 0)
+        _ = earlier.lineAsked(now: 1)
+        let second = earlier.lineAsked(now: 3)
+        var recovery = CallRecovery()
+        recovery.lineLost(now: 4)
+        recovery.tryStarted(now: 4)
+        recovery.lineAnswered(second)
+        #expect(recovery.phase == .trying)
+    }
+
     @Test func comingToTheFrontTriesAtOnceAndPressingTryNowTwiceTriesOnce() async {
         let rig = Rig()
         #expect(await rig.join())
@@ -250,6 +349,7 @@ struct CallRecoveryTests {
         rig.viewModel.handleAppBecameActive()
         #expect(await settle { rig.tries == before + 1 })
         #expect(await rig.wait(0))
+        rig.clock.move(0.25)
         let pressed = rig.tries
         rig.line = .hanging
         rig.viewModel.retryRecoveryNow()

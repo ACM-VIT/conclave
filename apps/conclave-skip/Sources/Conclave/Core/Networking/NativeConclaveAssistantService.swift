@@ -222,7 +222,7 @@ enum ConclaveAssistantFailurePolicy {
         if let native = error as? NativeConclaveAssistantError, native.requiresApiKey {
             return AssistantErrorKind.needsKey
         }
-        return kind(message: error.localizedDescription)
+        return kind(message: error.sentence)
     }
 
     static func kind(message: String) -> AssistantErrorKind {
@@ -416,18 +416,13 @@ enum NativeConclaveAssistantService {
         if let nativeError = error as? NativeConclaveAssistantError, nativeError.requiresApiKey {
             return "Conclave AI needs an OpenAI API key. Use Conclave AI on web to connect one for now."
         }
-        let rawMessage = error.localizedDescription.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines)
+        let rawMessage = error.sentence.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines)
         guard !rawMessage.isEmpty else {
             return genericFailureMessage
         }
         let lowercased = rawMessage.lowercased()
         if lowercased.contains("authorization is invalid or expired") {
             return "Conclave AI authorization expired. Please try again."
-        }
-
-        if lowercased.hasPrefix("conclave.module."),
-           let separator = rawMessage.range(of: ": ") {
-            return String(rawMessage[separator.upperBound...])
         }
         return rawMessage
     }

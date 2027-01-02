@@ -17,19 +17,40 @@ struct TRN1CaptionsTests {
                                text: text, startMs: at, isFinal: final)
     }
 
+    @MainActor @Test func notesThatCannotBeReachedAreOnlyNewsWhenTheyWereInUse() {
+        let nobody = TranscriptState()
+        nobody.recordFailedAttempts(TranscriptPhasePolicy.maxFailedAttempts)
+        #expect(nobody.phase == .unavailable && nobody.liveNotes == .off)
+
+        let ended = TranscriptState()
+        ended.followNotes(roomId: "room", status: "live", startedAtMillis: 1_000)
+        ended.applyServerSession(status: "live")
+        ended.followNotes(roomId: "room", status: "idle", startedAtMillis: nil)
+        ended.applyServerSession(status: "idle")
+        ended.recordFailedAttempts(TranscriptPhasePolicy.maxFailedAttempts)
+        #expect(ended.liveNotes == .off)
+
+        let running = TranscriptState()
+        running.followNotes(roomId: "room", status: "live", startedAtMillis: 1_000)
+        running.applyServerSession(status: "live")
+        running.recordFailedAttempts(TranscriptPhasePolicy.maxFailedAttempts)
+        #expect(running.liveNotes == .needsAttention)
+    }
+
     @Test func liveNotesPolicyTable() {
         let none = TranscriptIssue.none
-        #expect(LiveNotesPolicy.stageState(phase: .loading, link: .connected, issue: none) == .off)
-        #expect(LiveNotesPolicy.stageState(phase: .idle, link: .connected, issue: none) == .off)
-        #expect(LiveNotesPolicy.stageState(phase: .ended, link: .connected, issue: none) == .off)
-        #expect(LiveNotesPolicy.stageState(phase: .starting, link: .connected, issue: none) == .starting)
-        #expect(LiveNotesPolicy.stageState(phase: .live, link: .connected, issue: none) == .live)
-        #expect(LiveNotesPolicy.stageState(phase: .stopping, link: .reconnecting, issue: none) == .live)
-        #expect(LiveNotesPolicy.stageState(phase: .paused, link: .connected, issue: none) == .paused)
-        #expect(LiveNotesPolicy.stageState(phase: .takeoverNeeded, link: .connected, issue: none) == .needsAttention)
-        #expect(LiveNotesPolicy.stageState(phase: .unavailable, link: .failed, issue: none) == .needsAttention)
-        #expect(LiveNotesPolicy.stageState(phase: .live, link: .failed, issue: none) == .needsAttention)
-        #expect(LiveNotesPolicy.stageState(phase: .live, link: .connected, issue: .relayFailed) == .needsAttention)
+        #expect(LiveNotesPolicy.stageState(phase: .loading, link: .connected, issue: none, isInUse: false) == .off)
+        #expect(LiveNotesPolicy.stageState(phase: .idle, link: .connected, issue: none, isInUse: false) == .off)
+        #expect(LiveNotesPolicy.stageState(phase: .ended, link: .connected, issue: none, isInUse: false) == .off)
+        #expect(LiveNotesPolicy.stageState(phase: .starting, link: .connected, issue: none, isInUse: true) == .starting)
+        #expect(LiveNotesPolicy.stageState(phase: .live, link: .connected, issue: none, isInUse: true) == .live)
+        #expect(LiveNotesPolicy.stageState(phase: .stopping, link: .reconnecting, issue: none, isInUse: true) == .live)
+        #expect(LiveNotesPolicy.stageState(phase: .paused, link: .connected, issue: none, isInUse: true) == .paused)
+        #expect(LiveNotesPolicy.stageState(phase: .takeoverNeeded, link: .connected, issue: none, isInUse: true) == .needsAttention)
+        #expect(LiveNotesPolicy.stageState(phase: .unavailable, link: .failed, issue: none, isInUse: true) == .needsAttention)
+        #expect(LiveNotesPolicy.stageState(phase: .live, link: .failed, issue: none, isInUse: true) == .needsAttention)
+        #expect(LiveNotesPolicy.stageState(phase: .unavailable, link: .failed, issue: none, isInUse: false) == .off)
+        #expect(LiveNotesPolicy.stageState(phase: .live, link: .connected, issue: .relayFailed, isInUse: true) == .needsAttention)
         #expect(LiveNotesPhase.allCases.count == 9 && TranscriptIssue.allCases.count == 5 && RelayAvailability.allCases.count == 3)
     }
 

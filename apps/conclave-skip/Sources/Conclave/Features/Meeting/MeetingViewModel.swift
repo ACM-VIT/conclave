@@ -539,6 +539,7 @@ final class MeetingViewModel {
     private var currentRoomAliases: Set<String> = []
     private var earlyJoinAttemptId: UUID? = nil
     @ObservationIgnored var earlyConnections = EarlyConnections()
+    @ObservationIgnored var askLine: (URL) async -> Bool = { await NewLine.isAnswered(at: $0) }
     @ObservationIgnored var askToJoin: (IntendedJoin) async throws -> SfuJoinInfo = { try await $0.fetchInfo() }
     @ObservationIgnored var makeOpening: @MainActor (SfuJoinInfo) -> SfuOpening = { $0.opening() }
     private var activeJoinAttemptId: UUID? = nil {
@@ -2920,6 +2921,9 @@ final class MeetingViewModel {
             }
             startRecoveryTry(context)
             driveRecovery()
+        case .askLine:
+            askWhetherTheLineIsBack()
+            driveRecovery()
         case .dropTry:
             PerformanceDiagnostics.event("recovery_try_stalled")
             abandonJoinAttempt()
@@ -2928,6 +2932,25 @@ final class MeetingViewModel {
             driveRecovery()
         case .giveUp:
             giveUpRecovery()
+        }
+    }
+
+    private func recoveryTryMoved() {
+        guard recovery.phase == .trying else { return }
+        recovery.tryMoved(now: recoveryClock())
+        driveRecovery()
+    }
+
+    private func askWhetherTheLineIsBack() {
+        let question = recovery.lineAsked(now: recoveryClock())
+        let ask = askLine
+        guard let url = currentJoinInfo?.healthURL ?? VersionGateService.versionURL(joinURL: SfuJoinService.resolveJoinURL())
+        else { return }
+        Task { @MainActor [weak self] in
+            guard await ask(url), let self, self.recovery.phase == .trying else { return }
+            self.recovery.lineAnswered(question)
+            if self.recovery.phase == .waiting { PerformanceDiagnostics.event("recovery_try_outlived") }
+            self.driveRecovery()
         }
     }
 
@@ -6657,7 +6680,7 @@ final class MeetingViewModel {
             finishUpdateRequiredJoin()
             return
         }
-        let join = intendedJoin(
+        var join = intendedJoin(
             roomId: roomId,
             user: user,
             isHost: isHost,
@@ -6667,6 +6690,7 @@ final class MeetingViewModel {
             meetingInviteCode: meetingInviteCode,
             webinarInviteCode: webinarInviteCode
         )
+        join.isRejoin = isRecoveryJoin
         let joinClientId = join.clientId
         let earlyOpening = isRecoveryJoin || reuseExistingSocket ? nil : earlyConnections.claim(join)
         cancelMicReplay(restore: false)
@@ -6827,7 +6851,7 @@ final class MeetingViewModel {
                     await self.cleanupAbandonedJoinAttempt()
                     return
                 }
-                recovery.tryMoved(now: recoveryClock())
+                recoveryTryMoved()
 
                 roomRecoveryPass.accept(response, scope: recoveryScope(for: join), attempt: joinAttemptId)
                 if response.status == "waiting" {
@@ -6874,7 +6898,7 @@ final class MeetingViewModel {
                 } else {
                     let classified = MeetingErrorClassifier.classify(error, context: .join, isNetworkOffline: state.isNetworkOffline)
                     CallDiagnostics.shared.recordFailure(classified)
-                    await finishJoinFailure(error.localizedDescription, classified: classified)
+                    await finishJoinFailure(error.sentence, classified: classified)
                 }
             }
         }
@@ -6920,7 +6944,7 @@ final class MeetingViewModel {
             finishUpdateRequiredJoin()
             return false
         }
-        recovery.tryMoved(now: recoveryClock())
+        recoveryTryMoved()
         currentJoinInfo = joinInfo
         if let identity = joinInfo.localIdentity(sessionId: join.sessionId) {
             applyLocalJoinIdentity(identity, isHostHint: join.isHost)
@@ -6940,7 +6964,7 @@ final class MeetingViewModel {
             await cleanupAbandonedJoinAttempt()
             return false
         }
-        recovery.tryMoved(now: recoveryClock())
+        recoveryTryMoved()
         return true
     }
 
@@ -10028,8 +10052,8 @@ final class MeetingViewModel {
             shell.reportFailure(kind, result)
 
             if result.kind == .failed && !classified.isSilent {
-                stage.post(StageEvent.make(kind: StageEventKind.actionFailed, serverText: result.serverText ?? "",
-                                           detail: kind.rawValue))
+                stage.post(MeetingNoticePolicy.event(forFailedMedia: kind, category: classified.category, serverText: result.serverText ?? "",
+                                                     canAskAgain: { MediaPermissionStatusProvider.canAskAgain($0) }))
             }
         }
         guard let message = MeetingErrorLegacyCopy.message(classified, device: device) else { return }
@@ -12133,7 +12157,7 @@ final class MeetingViewModel {
                 }
             } catch {
                 guard isSameCallContext(commandContext) else { return }
-                addSystemMessage(.commandFailed(command: parsedCommand.command, reason: error.localizedDescription))
+                addSystemMessage(.commandFailed(command: parsedCommand.command, reason: error.sentence))
             }
         }
     }
@@ -13855,7 +13879,7 @@ final class MeetingViewModel {
 
             let classified = MeetingErrorClassifier.classify(error, context: .chat, isNetworkOffline: state.isNetworkOffline)
             CallDiagnostics.shared.recordFailure(classified)
-            let failure = ChatFailurePolicy.failure(category: classified.category, serverText: error.localizedDescription)
+            let failure = ChatFailurePolicy.failure(category: classified.category, serverText: error.sentence)
             debugLog("[Meeting] Chat send failed \(classified.diagnosticCode)")
             markChatSendFailed(clientId: clientId, failure: failure, serverText: classified.serverText)
         }
@@ -13984,7 +14008,7 @@ final class MeetingViewModel {
             } catch {
                 guard self.chatPhotoGeneration == generation else { return }
 
-                self.failChatPhoto(ChatPhotoFailurePolicy.failure(serverMessage: error.localizedDescription, code: ""),
+                self.failChatPhoto(ChatPhotoFailurePolicy.failure(serverMessage: error.sentence, code: ""),
                                    fileURL: fileURL)
             }
         }
@@ -15201,7 +15225,7 @@ final class MeetingViewModel {
     }
 
     private func gameActionErrorMessage(_ error: Error) -> String {
-        let rawMessage = error.localizedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawMessage = error.sentence.trimmingCharacters(in: .whitespacesAndNewlines)
         return rawMessage.isEmpty ? "Game action failed." : rawMessage
     }
 

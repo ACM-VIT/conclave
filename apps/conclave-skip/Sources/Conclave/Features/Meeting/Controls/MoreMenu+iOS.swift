@@ -141,7 +141,10 @@ struct MoreControl: View {
     private func actions(inSheet: Bool) -> MoreActions {
         MoreActions(
             inSheet: inSheet,
-            onReaction: { reactionCounter += 1 },
+            onReaction: {
+                reactionCounter += 1
+                showsSheet = false
+            },
             onHand: { raising in
                 handKind = raising ? FeedbackKind.handRaised : FeedbackKind.handLowered
                 handCounter += 1
@@ -439,14 +442,11 @@ struct MoreRowLabel: View {
     let systemImage: String
 
     var body: some View {
-        Label {
-            Text(title)
-            if let subtitle {
-                Text(subtitle)
-            }
-        } icon: {
-            Image(systemName: systemImage)
+        Text(title)
+        if let subtitle {
+            Text(subtitle)
         }
+        Image(systemName: systemImage)
     }
 }
 

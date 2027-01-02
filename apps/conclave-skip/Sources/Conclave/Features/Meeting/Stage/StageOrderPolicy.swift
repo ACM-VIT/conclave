@@ -131,7 +131,7 @@ enum StageOrderPolicy {
     }
 
     static func selfRole(selfViewMode: String, kind: StageKind) -> StageSlotRole? {
-        if kind == StageKind.solo || kind.isActivity || kind == StageKind.attendeeLive || kind == StageKind.attendeeWaiting {
+        if kind == StageKind.solo || SharedStagePolicy.isShared(kind) || kind == StageKind.attendeeLive || kind == StageKind.attendeeWaiting {
             return nil
         }
         switch selfViewMode {

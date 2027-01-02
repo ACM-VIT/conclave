@@ -335,34 +335,12 @@ private struct ShareZoomResetChip: View {
 
     var body: some View {
         if isZoomable && zoom.settled.isZoomed {
-
-            let viewport = stage.viewport
             ConclaveStageChip(title: ConclaveStrings.text("Reset Zoom"), identifier: "stage.share.resetZoom", onTap: {
                 ShareZoomDriver.settle(zoom, to: ShareZoomValue.identity, reduceMotion: reduceMotion,
                                        pixelsPerPoint: Double(displayScale), onResize: renderTargetResize)
             })
-            .padding(.top, CGFloat(viewport.insetTop) + 8)
-            .padding(.trailing, CGFloat(viewport.insetTrailing) + 8)
+            .padding(CGFloat(DesignTokens.space8))
         }
-    }
-}
-
-struct ShareStripFade: ViewModifier {
-    let stage: StagePresenter
-    let role: StageSlotRole
-    @Environment(StageChromeVisibility.self) private var chrome: StageChromeVisibility?
-    @Environment(\.verticalSizeClass) private var verticalSizeClass
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func body(content: Content) -> some View {
-        let hides = role == .rail
-            && ShareZoomPolicy.railHidesWithChrome(kind: stage.kind, role: role, isCompactHeight: verticalSizeClass == .compact)
-        let hidden = hides && (chrome?.state.isHidden ?? false)
-        content
-            .opacity(hidden ? 0 : 1)
-            .allowsHitTesting(!hidden)
-            .accessibilityHidden(hidden)
-            .animation(ConclaveMotion.fade(ConclaveMotion.chromeFade, reduceMotion: reduceMotion, instantWhenReduced: true), value: hidden)
     }
 }
 

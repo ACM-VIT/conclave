@@ -9,7 +9,6 @@ enum GameShellBarPolicy {
     static func content(chrome: GameChromeModel, scene: GameScene, results: GameResultsModel) -> GameShellBarContent {
         switch chrome.phase {
         case GameChromePhase.lobby:
-            if scene.lobby.reason == GameLobbyReason.reconnecting { return GameShellBarContent.none }
             if scene.lobby.showsJoin { return GameShellBarContent.join }
             if !chrome.isHost { return chrome.seat == SeatState.player ? GameShellBarContent.waitingForHost : GameShellBarContent.none }
             if scene.lobby.reason == GameLobbyReason.joinToStart { return GameShellBarContent.none }
@@ -99,7 +98,7 @@ enum GameGlyphPolicy {
 }
 
 enum GameLobbyCaption: String, CaseIterable, Equatable {
-    case none, waitingForHost, needsPlayers, reconnecting
+    case none, waitingForHost, needsPlayers
 }
 
 enum GameLobbyPolicy {
@@ -107,7 +106,6 @@ enum GameLobbyPolicy {
     static func caption(reason: GameLobbyReason, isHost: Bool) -> GameLobbyCaption {
         switch reason {
         case .needsPlayers: return GameLobbyCaption.needsPlayers
-        case .reconnecting: return GameLobbyCaption.reconnecting
         case .hostStarts: return isHost ? GameLobbyCaption.none : GameLobbyCaption.waitingForHost
         case .none: return isHost ? GameLobbyCaption.none : GameLobbyCaption.waitingForHost
         case .joinToStart: return GameLobbyCaption.none
@@ -115,7 +113,7 @@ enum GameLobbyPolicy {
     }
 
     static func showsSpinner(_ caption: GameLobbyCaption) -> Bool {
-        caption == GameLobbyCaption.waitingForHost || caption == GameLobbyCaption.reconnecting
+        caption == GameLobbyCaption.waitingForHost
     }
 
     static func bodyCaption(_ caption: GameLobbyCaption, barContent: GameShellBarContent) -> GameLobbyCaption {

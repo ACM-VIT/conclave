@@ -7,6 +7,7 @@ import UIKit
 @MainActor
 final class KeyboardFrameObserver: ObservableObject {
     @Published var keyboardTopY: CGFloat?
+    @Published private(set) var keyboardHeight: CGFloat = 0
 
     private var tokens: [NSObjectProtocol] = []
 
@@ -20,6 +21,7 @@ final class KeyboardFrameObserver: ObservableObject {
             guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
             Task { @MainActor [weak self] in
                 self?.keyboardTopY = frame.origin.y
+                self?.keyboardHeight = frame.height
             }
         })
         tokens.append(center.addObserver(
@@ -29,6 +31,7 @@ final class KeyboardFrameObserver: ObservableObject {
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.keyboardTopY = nil
+                self?.keyboardHeight = 0
             }
         })
     }

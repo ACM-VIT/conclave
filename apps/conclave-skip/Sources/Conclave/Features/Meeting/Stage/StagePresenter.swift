@@ -9,6 +9,7 @@ final class StagePresenter {
     private(set) var capsule: StageCapsuleModel = StageCapsuleModel.empty
     private(set) var localHand: LocalHandState = LocalHandState.lowered
     private(set) var autoHideBlocker: AutoHideBlocker = AutoHideBlocker.none
+    private(set) var controlsStay = false
     private(set) var chrome: StageChromeSnapshot = StageChromeSnapshot.empty
     private(set) var reactions: StageReactionsSnapshot = StageReactionsSnapshot.empty
     private(set) var announcement: StageAnnouncement? = nil
@@ -510,6 +511,7 @@ final class StagePresenter {
         if alone != nil { alone = nil }
         if localHand != LocalHandState.lowered { localHand = LocalHandState.lowered }
         if autoHideBlocker != AutoHideBlocker.none { autoHideBlocker = AutoHideBlocker.none }
+        if controlsStay { controlsStay = false }
         if chrome.withRevision(0) != StageChromeSnapshot.empty {
             chrome = StageChromeSnapshot.empty.withRevision(chrome.revision + 1)
         }
@@ -726,7 +728,6 @@ final class StagePresenter {
             let row = StageOrderPolicy.participant(choice.userId, in: present)
             bindings.write(slotId: choice.slotId, videoKey: (choice.isShare ? row?.shareVideoKey : row?.videoKey) ?? "")
         }
-        bindings.prune(keeping: slotIds)
         frameSizes.forgetShares(except: slotIds)
     }
 
@@ -750,7 +751,7 @@ final class StagePresenter {
     }
 
     private func capsuleModel(_ present: [StageParticipantInput]) -> StageCapsuleModel {
-        let count = max(1, present.count)
+        let count = max(1, present.filter { !$0.isReconnecting }.count)
         if inputs.isWebinarAttendee {
 
             return StageCapsuleModel(title: details.webinarTitle, subtitleKind: AttendeeViewerPolicy.capsuleLiveKind,
@@ -764,7 +765,7 @@ final class StagePresenter {
         } else if !inputs.screenShareUserId.isEmpty && inputs.screenShareUserId != inputs.localUserId {
             kind = StageCapsuleModel.presentingKind
             name = StageOrderPolicy.participant(inputs.screenShareUserId, in: present)?.displayName ?? ""
-        } else if count <= 1 {
+        } else if present.count <= 1 {
             kind = StageCapsuleModel.aloneKind
         }
         return StageCapsuleModel(title: inputs.roomLabel, subtitleKind: kind, subtitleName: name, count: count,
@@ -830,6 +831,8 @@ final class StagePresenter {
     private func recomputeBlocker() {
         let next = presenterBlocker()
         if next != autoHideBlocker { autoHideBlocker = next }
+        let stays = inputs.alwaysShowControls || inputs.isLocalScreenSharing
+        if stays != controlsStay { controlsStay = stays }
     }
 
     private func presenterBlocker() -> AutoHideBlocker {
@@ -838,13 +841,14 @@ final class StagePresenter {
         if inputs.isRecovering { return AutoHideBlocker.reconnecting }
         if inputs.isMediaPending { return AutoHideBlocker.mediaPending }
         if inputs.isLocalScreenSharing { return AutoHideBlocker.presenting }
-        if !hasRemoteVideoOrShare() { return AutoHideBlocker.noRemoteVideo }
+        if !hasSomethingToWatch() { return AutoHideBlocker.noRemoteVideo }
         return AutoHideBlocker.none
     }
 
-    private func hasRemoteVideoOrShare() -> Bool {
+    private func hasSomethingToWatch() -> Bool {
 
         if inputs.isWebinarAttendee { return !attendeeFeed.userId.isEmpty }
+        if kind.isActivity && StageLayoutPolicy.isCompactHeight(viewport) { return true }
         if !inputs.screenShareUserId.isEmpty { return true }
         for participant in inputs.participants {
             if !participant.isLocal && !participant.isLeaving && !participant.isCameraOff { return true }
@@ -1054,7 +1058,7 @@ final class StagePresenter {
     }
 
     private func retry(_ notice: MeetingNotice) {
-        if notice.kind == NoticeKind.actionFailed {
+        if notice.kind == NoticeKind.actionFailed || notice.kind == NoticeKind.permission {
             switch notice.detail {
             case "hand":
                 shell.toggleHand()

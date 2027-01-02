@@ -195,9 +195,9 @@ extension MoreSheetLayout {
     static func statusNote(_ item: MoreItem) -> MoreSheetStatusNote? {
         guard let text = MoreCopy.subtitle(item) else { return nil }
         switch item.status {
-        case .paused, .notesOff: return MoreSheetStatusNote(text: text, isWarning: false)
+        case .none, .pending: return nil
         case .attention: return MoreSheetStatusNote(text: text, isWarning: true)
-        default: return nil
+        default: return MoreSheetStatusNote(text: text, isWarning: false)
         }
     }
 
@@ -350,11 +350,6 @@ private struct MoreSheetListRow: View {
                 }
                 .foregroundStyle(note.isWarning ? AnyShapeStyle(HostingTheme.coralFill) : AnyShapeStyle(.secondary))
                 .accessibilityHidden(true)
-            } else if item.status != MoreItemStatus.none && value == nil {
-                Circle()
-                    .fill(HostingTheme.coralFill)
-                    .frame(width: 8, height: 8)
-                    .accessibilityHidden(true)
             }
             if let value {
                 Text(value)

@@ -16,6 +16,8 @@ While an activity is open on Android, a banner goes where the activity is not:
 
 It lies on top of the stage in both places, so nothing moves when it comes or goes.
 
+A shared screen follows the same rule on a wide screen ([ADR 0119](0119-nothing-of-ours-covers-what-is-shared.md)). On an upright phone the screen leaves room above itself, and the banner stays there.
+
 ## Consequences
 
 - The banner hides the tiles on an upright phone while it shows.
