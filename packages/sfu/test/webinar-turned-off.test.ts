@@ -157,6 +157,33 @@ describe("two hosts who change the webinar at once", () => {
       expect(await ada.ask("webinar:getConfig")).toMatchObject({ enabled: false, requiresInviteCode: true }));
   });
 
+  it("do not tell the new link to one who pressed Off and is no longer a host", async () => {
+    const stores = durable();
+    const { through, hold } = holdable();
+    const sfu = await startSfu({
+      ...stores,
+      recovery: { ...stores.recovery, write: (...record) => through(() => stores.recovery.write(...record)) },
+    });
+    const ada = await hostOf(sfu, ROOM);
+    const { seat: max, userId } = await speak(sfu, ada, account("Max"));
+    await ada.ask("promoteHost", { userId });
+    const save = hold();
+    const saving = ada.ask("webinar:updateConfig", { enabled: true, inviteCode: CODE });
+    await save.waiting;
+
+    const turnedOff = new Promise((resolve) => {
+      max.socket.emit("webinar:updateConfig", { enabled: false }, resolve);
+    });
+    await max.ask("webinar:getConfig");
+    const demoting = ada.ask("demoteHost", { userId });
+    await vi.waitFor(() => expect(max.ask("webinar:getConfig")).rejects.toThrow("Only admins"));
+    save.open();
+    await Promise.all([saving, demoting]);
+
+    expect(await turnedOff).toEqual({ error: "Only admins can manage webinar settings" });
+    expect(await ada.ask("webinar:getConfig")).toMatchObject({ enabled: false });
+  });
+
   it("leave it on when On was pressed last, here and on the next SFU", async () => {
     const stores = durable();
     const { through, hold } = holdable();

@@ -249,10 +249,15 @@ export const registerWebinarHandlers = (context: ConnectionContext): void => {
         }
         const error = await inWebinarTurn(config, () =>
           takeTurn(room, config, change, notify).finally(() => endClosing?.()));
+        if (error) {
+          respond(callback, { error });
+          return;
+        }
+        const seat = stillAdminOf(context, room);
         respond(
           callback,
-          error
-            ? { error }
+          "error" in seat
+            ? seat
             : { success: true, config: toWebinarConfigSnapshot(config, room.getWebinarAttendeeCount()) },
         );
       } catch (error) {
