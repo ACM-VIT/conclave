@@ -116,10 +116,12 @@ class CallForegroundService : Service() {
             ACTION_STOP -> stopCallService()
             ACTION_SHARE_START -> hostProjection()
             ACTION_SHARE_STOP -> releaseProjection(intent.getBooleanExtra(EXTRA_USER_INITIATED, false))
-            ACTION_UPDATE, ACTION_START -> {
+            ACTION_UPDATE, ACTION_START -> if (CallNotificationBridge.hasCall) {
                 val next = CallNotificationBridge.newest(CallNotificationModel.fromIntent(intent)) ?: model ?: lastModel
                 show(next, intent.getBooleanExtra(EXTRA_FIXTURE, false), forced = intent.action == ACTION_START)
                 if (!isRunning) releaseCallWakeLock()
+            } else {
+                answerWithoutACall()
             }
             else -> if (!isRunning) {
                 stopCallService()
@@ -128,6 +130,11 @@ class CallForegroundService : Service() {
         }
         if (!isRunning) stopSelf(startId)
         return START_NOT_STICKY
+    }
+
+    private fun answerWithoutACall() {
+        show(next = null, fixture = true, forced = true)
+        stopCallService()
     }
 
     private fun show(next: CallNotificationModel?, fixture: Boolean, forced: Boolean) {

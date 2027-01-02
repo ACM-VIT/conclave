@@ -7,6 +7,7 @@ import android.app.NotificationManager
 import android.app.Person
 import android.app.Service
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.os.Looper
 import java.util.concurrent.Executor
 import org.junit.After
@@ -169,7 +170,7 @@ class CallNotificationLaneTests {
     fun startCall() {
         shadowOf(context).grantPermissions(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS)
         previousPresence = CallActionDispatcher.attachedPresence()
-        CallActionDispatcher.attach(CallPresence())
+        beInACall()
         CallNotificationBridge.startGate.setAppActive(true)
         CallForegroundService.notificationLane = lane
         service = Robolectric.buildService(CallForegroundService::class.java).create().get()
@@ -187,7 +188,7 @@ class CallNotificationLaneTests {
         ScreenCaptureManager.stopCapture()
         CallNotificationBridge.startGate.setAppActive(false)
         CallNotificationBridge.startGate.reset()
-        CallActionDispatcher.attach(previousPresence ?: CallPresence())
+        useCallPresence(previousPresence ?: CallPresence())
     }
 
     private fun model(muted: Boolean, title: String = "Test call") = CallNotificationModel(
@@ -322,6 +323,31 @@ class CallNotificationLaneTests {
         assertTrue("the empty service kept running", shadowOf(service).isStoppedBySelf)
         assertNull("the call that is gone is still announced", posted())
         assertEquals(Service.START_NOT_STICKY, restart)
+    }
+
+    @Test
+    fun aStartLeftOverFromAProcessThatDiedIsAnsweredWithoutShowingItsCall() {
+        service.onStartCommand(Intent(CallForegroundService.ACTION_STOP), 0, 1)
+        service.onDestroy()
+        lane.drain()
+        useCallPresence(CallPresence())
+
+        for (action in listOf(CallForegroundService.ACTION_START, CallForegroundService.ACTION_UPDATE)) {
+            service = Robolectric.buildService(CallForegroundService::class.java).create().get()
+            val leftOver = Intent(action).also { model(muted = false).putInto(it) }
+
+            service.onStartCommand(leftOver, Service.START_FLAG_RETRY, 5)
+            shadowOf(Looper.getMainLooper()).idle()
+            lane.drain()
+
+            assertEquals("Android kills an app that leaves $action unanswered",
+                CallForegroundService.NOTIFICATION_ID, shadowOf(service).lastForegroundNotificationId)
+            assertNull("$action announced a call that is gone", posted())
+            assertEquals(ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK, service.foregroundServiceType)
+            assertEquals(false, CallForegroundService.isRunning)
+            assertEquals(false, service.isCallWakeLockHeld)
+            assertEquals(listOf(5), stops())
+        }
     }
 
     @Test

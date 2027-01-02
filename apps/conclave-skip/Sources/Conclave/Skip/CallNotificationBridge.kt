@@ -82,11 +82,14 @@ object CallNotificationBridge {
     }
 
     fun repostCurrent() {
+        if (!hasCall) return
         val snapshot = presence?.snapshot ?: return
-        if (!CallPresencePhasePolicy.isCallInProgress(snapshot.phase)) return
         val action = if (CallForegroundService.isRunning) CallForegroundService.ACTION_UPDATE else CallForegroundService.ACTION_START
         send(action, snapshot)
     }
+
+    internal val hasCall: Boolean
+        get() = presence?.let { CallPresencePhasePolicy.isCallInProgress(it.snapshot.phase) } == true
 
     internal fun newest(asked: CallNotificationModel?): CallNotificationModel? {
         val snapshot = presence?.snapshot ?: return asked
