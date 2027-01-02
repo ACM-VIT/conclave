@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { PropertySymbol, Window } from "happy-dom";
+import type { OwnSeats } from "@conclave/meeting-core/own-seats";
 import { act, lazy, StrictMode, Suspense, useEffect, useState, type ComponentProps } from "react";
 import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -83,7 +84,9 @@ function RoomPage({
   home = false,
   suppliedRoomId,
   onJoin = noop,
+  onOwnSeats = noop,
   onLookup = noop,
+  rooms = [],
   user = { id: "member", name: "Guest" },
   isSessionKnown = true,
 }: {
@@ -92,6 +95,8 @@ function RoomPage({
   home?: boolean;
   suppliedRoomId?: string;
   onJoin?: (id: string) => void;
+  onOwnSeats?: (ownSeats: OwnSeats) => void;
+  rooms?: ComponentProps<typeof JoinScreen>["rooms"];
   onLookup?: (id?: string) => void;
 }) {
   const pageTarget = suppliedRoomId
@@ -111,8 +116,9 @@ function RoomPage({
       <JoinScreen
         roomId={roomId}
         onRoomIdChange={setRoomId}
-        onJoinRoom={(id) => {
+        onJoinRoom={(id, ownSeats) => {
           onJoin(id);
+          onOwnSeats(ownSeats);
           setJoined(true);
         }}
         {...CARD_BEFORE_JOINING}
@@ -125,7 +131,7 @@ function RoomPage({
         joinMode="meeting"
         clientId={pageTarget.clientId}
         showPermissionHint={false}
-        rooms={[]}
+        rooms={rooms}
         roomsStatus="idle"
         onRefreshRooms={onLookup}
         displayNameInput={typedName}
@@ -242,6 +248,12 @@ describe("Rejoin on the end screen", () => {
     const { join } = await rejoin(media);
     expect(join).toHaveBeenCalledExactlyOnceWith("rejoin-room");
     expect(commitMedia).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(media));
+  });
+
+  it("does not take the call from another device by itself", async () => {
+    const onOwnSeats = vi.fn();
+    await rejoin({}, { onOwnSeats, rooms: [{ id: target.roomId, userCount: 1, viewerIsHere: true }] });
+    expect(onOwnSeats).toHaveBeenCalledExactlyOnceWith("ask");
   });
 
   it("happens once: leaving that call shows the join card again", async () => {

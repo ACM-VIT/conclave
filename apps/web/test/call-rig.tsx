@@ -1,3 +1,4 @@
+import type { OwnSeats } from "@conclave/meeting-core/own-seats";
 import { act, createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { vi } from "vitest";
@@ -43,6 +44,9 @@ class Emitter {
     return this.listeners.get(event)?.size ?? 0;
   }
 }
+
+const sessionNamedBy = (token: string | null): string =>
+  (JSON.parse(atob(token?.split(".")[1] ?? "")) as { sessionId: string }).sessionId;
 
 const fakeTrack = (kind: string) => ({
   id: `track-${kind}-${Math.random().toString(36).slice(2)}`,
@@ -426,7 +430,7 @@ export class CallRig {
   sockets: FakeSocket[] = [];
   generations: Generation[] = [];
   joinRequests: Array<{ at: number; outcome: string }> = [];
-  joinPayloads: Array<{ roomRecoveryPass?: string }> = [];
+  joinPayloads: Array<{ roomRecoveryPass?: string; ownSeats?: string }> = [];
   joinRefusal: JoinRoomErrorResponse | null = null;
   joinWaiting = false;
   endRoomAnswer: "ends" | "refuses" | "nothing" = "ends";
@@ -613,23 +617,24 @@ export class CallRig {
     return generation;
   }
 
-  private token() {
+  private token(sessionId: string) {
     const claims = btoa(
       JSON.stringify({
         exp: Math.floor((RIG_START + 24 * 3600_000) / 1000),
+        sessionId,
         ...(this.identity ? { userId: this.identity } : {}),
       }),
     );
     return `header.${claims}.signature`;
   }
 
-  private answer(requestedAt: number) {
+  private answer(requestedAt: number, sessionId: string) {
     if (this.provider === "down") {
-      return { token: this.token(), sfuUrl: "http://sfu.rig.test", iceServers: [STUN] };
+      return { token: this.token(sessionId), sfuUrl: "http://sfu.rig.test", iceServers: [STUN] };
     }
     const generation = this.newGeneration(requestedAt);
     return {
-      token: this.token(),
+      token: this.token(sessionId),
       sfuUrl: "http://sfu.rig.test",
       iceServers: [
         STUN,
@@ -646,11 +651,12 @@ export class CallRig {
   fetch = (_url: string, init?: RequestInit): Promise<unknown> => {
     const signal = init?.signal ?? null;
     const requestedAt = Date.now();
+    const { sessionId } = JSON.parse(String(init?.body)) as { sessionId: string };
     return new Promise((resolve, reject) => {
       signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
       const reply = () => {
         if (signal?.aborted) return;
-        const body = this.answer(requestedAt);
+        const body = this.answer(requestedAt, sessionId);
         this.joinRequests.push({ at: Date.now(), outcome: body.iceServers.length > 1 ? "relay" : "stun-only" });
         this.log.push(`${((Date.now() - RIG_START) / 1000).toFixed(1)}s route answered ${body.iceServers.length > 1 ? this.generations.at(-1)?.username : "stun-only"}`);
         resolve({ ok: true, status: 200, json: async () => body });
@@ -692,6 +698,9 @@ export class CallRig {
     switch (event) {
       case "joinRoom":
         this.joinPayloads.push(payload ?? {});
+        if (sessionNamedBy(socket.authToken) !== payload?.sessionId) {
+          return this.ack(ack, { error: "Session mismatch" });
+        }
         if (this.joinRefusal) return this.ack(ack, this.joinRefusal);
         if (this.joinWaiting) return this.ack(ack, { status: "waiting", roomId: ROOM });
         return this.ack(ack, {
@@ -1091,6 +1100,7 @@ export class CallRig {
         }
         if (!issued || issued === this.seatedAs) return false;
         this.identityChanges.push(issued);
+        this.seatedAs = issued;
         return true;
       },
       chat: {
@@ -1147,11 +1157,11 @@ export class CallRig {
     });
   }
 
-  async join() {
+  async join(ownSeats?: OwnSeats) {
     let joined = false;
     this.inCall = true;
     await act(async () => {
-      void this.api.joinRoomById(ROOM).then(() => {
+      void this.api.joinRoomById(ROOM, ownSeats).then(() => {
         joined = true;
       });
     });

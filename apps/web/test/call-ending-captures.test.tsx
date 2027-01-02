@@ -295,6 +295,7 @@ const ENDINGS: Ending[] = [
   ["the room ended by this user elsewhere", (_rig, dispatch) => dispatch("roomEnded", { endedBy: "viewer#session" })],
   ["the host ending the meeting, also for a webinar viewer", (_rig, dispatch) => dispatch("roomEnded", { endedBy: "host#session" })],
   ["being removed", (_rig, dispatch) => dispatch("kicked", { reason: "Removed by the host" })],
+  ["the call moving to another tab or device", (_rig, dispatch) => dispatch("seatMoved", { roomId: "test-room" })],
   ["the room closing", (_rig, dispatch) => dispatch("roomClosed", { reason: "server shutdown" })],
   ["entry being refused", (_rig, dispatch) => dispatch("joinRejected")],
   [

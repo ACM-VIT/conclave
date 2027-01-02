@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { z } from "zod";
 import MeetsClient from "./meets-client";
 import {
   createGuestPassSession,
@@ -13,6 +14,12 @@ import { resolveMeetingClientId } from "@/lib/sfu-client-id";
 import { requestJoinInfo } from "./lib/join-info";
 import type { AskForJoinInfo } from "./lib/join-info-request";
 import { getOrCreateSessionId, readResponseError } from "./lib/utils";
+
+const roomLookupSchema = z.object({
+  room: z
+    .object({ id: z.string(), userCount: z.number(), viewerIsHere: z.boolean() })
+    .nullable(),
+});
 
 const reactionAssets = [
   "aura.gif",
@@ -116,15 +123,8 @@ export default function MeetsClientPage({
       throw new Error(await readResponseError(response));
     }
 
-    const data = (await response.json()) as { room?: unknown };
-    const room = data.room;
-    if (!room || typeof room !== "object") return null;
-    const id = (room as { id?: unknown }).id;
-    const userCount = (room as { userCount?: unknown }).userCount;
-    if (typeof id !== "string" || typeof userCount !== "number") {
-      return null;
-    }
-    return { id, userCount };
+    const answer = roomLookupSchema.safeParse(await response.json());
+    return answer.success ? answer.data.room : null;
   }, [resolvedClientId]);
 
   const resolvedInitialRoomId =

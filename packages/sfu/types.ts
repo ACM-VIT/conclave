@@ -16,6 +16,7 @@ import type { SharedBrowserProvider } from "@conclave/meeting-core/shared-browse
 import type { JoinRoomAnswerFields } from "@conclave/meeting-core/join-room-answer";
 import type { PresenterName } from "@conclave/meeting-core/public-name";
 import type { JoinTransports, JoinTransportsRequest } from "@conclave/meeting-core/join-transports";
+import type { OwnSeats } from "@conclave/meeting-core/own-seats";
 import type {
   ClientMediaCapabilities,
   WebcamCodecPolicy,
@@ -68,6 +69,7 @@ export interface JoinRoomData {
   transports?: JoinTransportsRequest;
   // The pass from an earlier join to this room, sent on every rejoin.
   roomRecoveryPass?: string;
+  ownSeats?: OwnSeats;
 }
 
 export interface JoinRoomResponse extends JoinRoomAnswerFields {

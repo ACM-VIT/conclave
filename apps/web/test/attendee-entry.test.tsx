@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AttendeeEntry from "../src/app/components/AttendeeEntry";
 import { WEBINAR_START_CHECK_MS } from "../src/app/lib/attendee-entry";
 import { READY_TO_JOIN, declinedReason, type JoinCardPhase } from "../src/app/lib/join-card";
-import { endedNotice, removedNotice } from "../src/app/lib/setup-notice";
+import { endedNotice, movedNotice, removedNotice } from "../src/app/lib/setup-notice";
 
 type Props = ComponentProps<typeof AttendeeEntry>;
 
@@ -110,6 +110,12 @@ describe("a webinar viewer who is not in the webinar", () => {
       { notice: removedNotice() },
       "You were removed. The host removed you from this meeting.",
       ["Home"],
+    ],
+    [
+      "they opened it in a copy of the tab",
+      { notice: movedNotice() },
+      "Your webinar moved. You're in it in another tab or on another device.",
+      ["Rejoin", "Home"],
     ],
     ["they left", { hasLeft: true }, "You left the webinar.", ["Rejoin", "Home"]],
     [

@@ -35,24 +35,26 @@ export function diffRoster(
 ): MeetingAnnouncement[] {
   const quiet = Math.max(previous.size, next.size) >= QUIET_JOIN_LEAVE_AT;
   const events: MeetingAnnouncement[] = [];
+  const seatsTakenOver = new Map(
+    [...next].map(([userId, { replaces }]) => {
+      const before = previous.get(userId)?.replaces ?? [];
+      return [userId, replaces.filter((seat) => previous.has(seat) && !before.includes(seat))];
+    }),
+  );
   for (const [userId, person] of next) {
     const before = previous.get(userId);
     if (!before) {
-      if (!quiet) events.push({ kind: "joined", name: person.name });
+      if (!quiet && !seatsTakenOver.get(userId)?.length) {
+        events.push({ kind: "joined", name: person.name });
+      }
     } else if (person.handRaised && !before.handRaised) {
       events.push({ kind: "raisedHand", name: person.name });
     }
   }
   if (!quiet) {
-    const replacedNow = new Set(
-      [...next].flatMap(([userId, { replaces }]) => {
-        const before = previous.get(userId)?.replaces ?? [];
-        return replaces.filter((seat) => !before.includes(seat));
-      }),
-    );
+    const replacedNow = new Set([...seatsTakenOver.values()].flat());
     for (const [userId, person] of previous) {
-      const isReplaced = replacedNow.has(userId);
-      if (!next.has(userId) && !isReplaced) {
+      if (!next.has(userId) && !replacedNow.has(userId)) {
         events.push({ kind: "left", name: person.name });
       }
     }

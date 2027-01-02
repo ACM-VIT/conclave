@@ -155,6 +155,20 @@ describe("AudioStreamPlayer output lifecycle", () => {
   });
 });
 
+it("is silent at volume zero also where a page cannot set the volume, as on an iPhone", async () => {
+  const at = (meetVolume: number) => act(async () => root.render(
+    <MeetVolumeProvider meetVolume={meetVolume} setMeetVolume={() => {}}>
+      <AudioStreamPlayer kind="participant" stream={remote} />
+    </MeetVolumeProvider>,
+  ));
+  const remote = stream();
+  const isMuted = () => container.querySelector("audio")?.muted;
+  await at(0);
+  expect(isMuted()).toBe(true);
+  await at(1);
+  expect(isMuted()).toBe(false);
+});
+
 it("applies a participant's local mute and volume to both microphone and shared audio", async () => {
   const participant = { userId: "remote", audioStream: stream(), screenShareAudioStream: stream(), screenShareProducerId: "screen" } as Participant;
   function Controls() {

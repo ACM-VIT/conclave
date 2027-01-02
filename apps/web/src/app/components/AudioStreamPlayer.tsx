@@ -141,7 +141,6 @@ function AudioStreamPlayer({
     reportedStallRef.current = false;
     audio.autoplay = true;
     audio.defaultMuted = muted;
-    audio.muted = muted;
 
     if (audio.srcObject !== stream) {
       audio.srcObject = null;
@@ -269,9 +268,10 @@ function AudioStreamPlayer({
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
-    const participantVolume = clampParticipantVolume(volumeMultiplier);
-    audio.volume = Math.min(1, meetVolume * participantVolume);
-  }, [elementKey, meetVolume, volumeMultiplier]);
+    const volume = Math.min(1, meetVolume * clampParticipantVolume(volumeMultiplier));
+    audio.volume = volume;
+    audio.muted = muted || volume === 0;
+  }, [elementKey, meetVolume, muted, volumeMultiplier]);
 
   return (
     <audio

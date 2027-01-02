@@ -25,6 +25,7 @@ import { signOut, useSession } from "@/lib/auth-client";
 import { getMeetingLinkOrigins } from "@/lib/site-url";
 import { buildMeetingPath, buildMeetingUrl, type RoomDestination } from "@/lib/meeting-links";
 import { resolveMeetingClientId } from "@/lib/sfu-client-id";
+import type { OwnSeats } from "@conclave/meeting-core/own-seats";
 import type { RoomInfo } from "@/lib/sfu-types";
 import type {
   JoinMode,
@@ -50,11 +51,16 @@ import type { EarlyConnections } from "../lib/early-connection";
 import { useJoinIntent } from "../hooks/useJoinIntent";
 import { markMeetingCreatedHere } from "../lib/new-meeting";
 import {
+  ENTRY_WORDS,
+  OWN_SEATS,
   SLOW_JOIN_MS,
+  isInCallElsewhere,
   joinCardAnnouncement,
   joinCardWords,
   meetingOwnsMedia,
+  withViewerInCall,
   type EntryAction,
+  type JoinAction,
   type JoinCardPhase,
 } from "../lib/join-card";
 import { ENDED_MESSAGE, type SetupNotice } from "../lib/setup-notice";
@@ -203,7 +209,7 @@ export type MeetingMedia = {
 interface JoinScreenProps {
   roomId: string;
   onRoomIdChange: (id: string) => void;
-  onJoinRoom: (roomId: string) => void;
+  onJoinRoom: (roomId: string, ownSeats: OwnSeats) => void;
   phase: JoinCardPhase;
   meetingMedia: MeetingMedia;
   onCancelEntry: () => void;
@@ -246,6 +252,8 @@ interface JoinScreenProps {
 
 const QUIET_ACTION =
   "shrink-0 text-[13px] font-medium leading-[27px] text-[#fafafa]/70 transition-colors hover:text-[#fafafa]";
+const CODE_ROW_ACTION =
+  "ml-auto shrink-0 text-[11.5px] font-semibold leading-none text-[#fafafa]/80 underline decoration-[#fafafa]/30 underline-offset-2 transition-colors hover:text-[#fafafa] disabled:opacity-50";
 const ERROR_LABEL = "text-[#ff8a78]";
 const DEBUG_VIDEO_EFFECTS_STORAGE_KEY = "conclave:debug-video-effects";
 type MainButton = {
@@ -339,7 +347,7 @@ function JoinScreen({
   roomId,
   onRoomIdChange,
   onJoinRoom,
-  phase,
+  phase: entryPhase,
   meetingMedia,
   onCancelEntry,
   onDismissEntry,
@@ -384,6 +392,11 @@ function JoinScreen({
   const inviteCodeInputId = useId();
   const mainButtonRef = useRef<HTMLButtonElement>(null);
   const [inviteCode, setInviteCode] = useState("");
+  const { lookup: presenceTarget, settledLookup } = codeField;
+  const matchedRoom = presenceTarget
+    ? rooms.find((room) => room.id.toLowerCase() === presenceTarget.toLowerCase())
+    : undefined;
+  const phase = withViewerInCall(entryPhase, matchedRoom?.viewerIsHere === true);
   const isEntering = meetingOwnsMedia(phase);
   const isJoining = phase.kind === "joining";
   const waitingFor = phase.kind === "waiting" ? phase.waitingFor : null;
@@ -422,7 +435,7 @@ function JoinScreen({
   const [isSigningOut, setIsSigningOut] = useState(false);
   const { microphones, cameras, refreshDevices } = useInputDevices();
   const [lastLiveIds, setLastLiveIds] = useState<Partial<Record<PrejoinMediaKind, string>>>({});
-  const [pending, setPending] = useState<{ mode: "new" | "join"; destination: RoomDestination } | null>(null);
+  const [pending, setPending] = useState<{ action: EntryAction; destination: RoomDestination } | null>(null);
 
   const { data: session } = useSession();
   const isSignedInUser = Boolean(
@@ -931,9 +944,9 @@ function JoinScreen({
 
   useEffect(() => {
     if (!pending || !hasIdentity) return;
-    const wantAdmin = pending.mode === "new";
+    const wantAdmin = pending.action === "new";
     if (Boolean(isAdmin) !== wantAdmin) return;
-    const { destination } = pending;
+    const { action, destination } = pending;
     setPending(null);
     const targetPath = buildMeetingPath(destination);
     if (
@@ -946,7 +959,7 @@ function JoinScreen({
       window.history.pushState(null, "", targetPath);
     }
     onRoomIdChange(destination.roomCode);
-    onJoinRoom(destination.roomCode);
+    onJoinRoom(destination.roomCode, OWN_SEATS[action]);
   }, [pending, hasIdentity, isAdmin, enableRoomRouting, forceJoinOnly, onJoinRoom, onRoomIdChange]);
 
   const isRenamedGuest = Boolean(
@@ -1016,9 +1029,9 @@ function JoinScreen({
     onIsAdminChange(true);
     const roomId = joinIntent.takeNewMeetingCode();
     markMeetingCreatedHere(roomId);
-    setPending({ mode: "new", destination: { roomCode: roomId, clientId: pageClientId } });
+    setPending({ action: "new", destination: { roomCode: roomId, clientId: pageClientId } });
   };
-  const joinMeeting = () => {
+  const enterMeeting = (action: JoinAction) => {
     const { destination, onThisPage } = codeField;
     const personId = destination.roomCode ? ensureGuest() : null;
     if (!personId) return;
@@ -1040,13 +1053,15 @@ function JoinScreen({
       return;
     }
     const skipMutedMicWarmup = settlePreviewForEntry();
-    onEnterStart?.("join");
+    onEnterStart?.(action);
+    if (action === "beside") replacePreviewTracks(["audio"], []);
     commitPrejoinMedia(skipMutedMicWarmup);
     onIsAdminChange(false);
-    setPending({ mode: "join", destination });
+    setPending({ action, destination });
   };
+  const joinMeeting = () => enterMeeting(phase.kind === "alreadyInCall" ? "switch" : "join");
 
-  const rejoinNow = useEffectEvent(joinMeeting);
+  const rejoinNow = useEffectEvent(() => enterMeeting("join"));
   const isRejoining =
     isRejoinPending || rejoin === "openingDevices" || (rejoin === "ready" && hasIdentity);
   useEffect(() => {
@@ -1208,7 +1223,6 @@ function JoinScreen({
   const nameReady = hasIdentity || liveDisplayName.length > 0;
   const canSubmit = canJoin && nameReady && !isEntering;
 
-  const { lookup: presenceTarget, settledLookup } = codeField;
   useEffect(() => {
     if (!settledLookup && !isAdmin) return;
     const refresh = () => onRefreshRooms(isAdmin ? undefined : settledLookup);
@@ -1217,12 +1231,6 @@ function JoinScreen({
     const interval = setInterval(refresh, 10_000);
     return () => clearInterval(interval);
   }, [settledLookup, isAdmin, onRefreshRooms]);
-
-  const matchedRoom = presenceTarget
-    ? rooms.find(
-        (room) => room.id.toLowerCase() === presenceTarget.toLowerCase(),
-      )
-    : undefined;
 
   useEffect(() => {
     if (isRoutedRoom) document.getElementById(codeInputId)?.focus({ preventScroll: true });
@@ -1267,6 +1275,7 @@ function JoinScreen({
   const announcement = joinCardAnnouncement(phase, { isSlow, showsWhoToWaitFor });
   const asksInviteCode = phase.kind === "inviteCode";
   const isNotFound = phase.kind === "notFound";
+  const isElsewhere = isInCallElsewhere(phase);
   const showsRoomLink = !asksInviteCode && !isNotFound;
   const isCodeLocked = isEntering || (isRoutedRoom && !isNotFound);
   const sendInviteCode = () => {
@@ -1304,28 +1313,31 @@ function JoinScreen({
     if (!focused || focused === document.body) mainButtonRef.current?.focus({ preventScroll: true });
   }, [codeInputId, inviteCodeInputId, phase.kind]);
 
-  const busyLabel =
-    phase.kind === "joining" && phase.action === "new" ? "Starting…" : "Joining…";
   const joinHandlers = joinIntent.handlersFor("join");
   const mainButton = ((): MainButton => {
     switch (phase.kind) {
-      case "joining":
+      case "joining": {
+        const { busy } = ENTRY_WORDS[phase.action];
         return {
-          label: isSlow && !isRoutedRoom ? `Still ${busyLabel.toLowerCase()}` : busyLabel,
+          label: isSlow && !isRoutedRoom ? `Still ${busy.toLowerCase()}` : busy,
           isBusy: true,
         };
+      }
       case "waiting":
         return { label: "Cancel", isOutline: true, onPress: cancelEntry };
       case "declined":
         return { label: "Ask again", isDisabled: !canSubmit, onPress: joinMeeting };
-      case "failed":
+      case "failed": {
+        const { action } = phase;
         return {
           label: "Try again",
-          isDisabled: phase.action === "join" && !canSubmit,
-          onPress: phase.action === "new" ? startMeeting : joinMeeting,
+          isDisabled: action !== "new" && !canSubmit,
+          onPress: action === "new" ? startMeeting : () => enterMeeting(action),
         };
+      }
       case "inviteCode":
       case "notFound":
+      case "alreadyInCall":
       case "ended":
       case "ready":
         if (!isRoutedRoom) {
@@ -1337,10 +1349,15 @@ function JoinScreen({
             handlers: joinIntent.handlersFor("new"),
           };
         }
-        if (isRejoining) return { label: busyLabel, isBusy: true };
+        if (isRejoining) return { label: ENTRY_WORDS.join.busy, isBusy: true };
         return asksInviteCode
           ? { label: "Join", onPress: sendInviteCode }
-          : { label: phase.kind === "ended" ? "Try again" : "Join", isDisabled: !canSubmit, onPress: joinMeeting, handlers: joinHandlers };
+          : {
+              label: isElsewhere ? "Switch here" : phase.kind === "ended" ? "Try again" : "Join",
+              isDisabled: !canSubmit,
+              onPress: joinMeeting,
+              handlers: joinHandlers,
+            };
     }
   })();
   const entryButton = (
@@ -1361,7 +1378,7 @@ function JoinScreen({
       {mainButton.label}
     </button>
   );
-  const codeLabelOnHome = !isRoutedRoom && phase.kind !== "joining" ? words.detail : null;
+  const codeLabelOnHome = isRoutedRoom ? null : words.detail;
   const codeLabel = asksInviteCode
     ? phase.wasWrong
       ? "That code isn't right"
@@ -1615,7 +1632,7 @@ function JoinScreen({
                 type="button"
                 onClick={startMeeting}
                 disabled={!nameReady}
-                className="ml-auto shrink-0 text-[11.5px] font-semibold leading-none text-[#fafafa]/80 underline decoration-[#fafafa]/30 underline-offset-2 transition-colors hover:text-[#fafafa] disabled:opacity-50"
+                className={CODE_ROW_ACTION}
               >
                 Start a new meeting
               </button>
@@ -1625,11 +1642,22 @@ function JoinScreen({
                 No shareable link
               </span>
             ) : null}
-            {showsRoomLink && matchedRoom ? (
+            {showsRoomLink && matchedRoom && (isRoutedRoom || !isElsewhere) ? (
               <RoomPresenceBadge
-                className={inviteLink === null ? "min-w-0" : "ml-auto"}
+                className={inviteLink === null || isElsewhere ? "min-w-0" : "ml-auto"}
                 count={matchedRoom.userCount}
+                besidesYou={isElsewhere}
               />
+            ) : null}
+            {isElsewhere ? (
+              <button
+                type="button"
+                onClick={() => enterMeeting("beside")}
+                disabled={!canSubmit}
+                className={CODE_ROW_ACTION}
+              >
+                Join here as well
+              </button>
             ) : null}
           </div>
           <div className="flex gap-2">
@@ -1738,7 +1766,7 @@ function JoinScreen({
                 disabled={asksInviteCode ? false : !canSubmit}
                 className={CARD_JOIN_INLINE}
               >
-                Join
+                {isElsewhere ? "Switch" : "Join"}
               </button>
             )}
           </div>

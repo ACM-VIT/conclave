@@ -7,6 +7,7 @@ import JoinScreen, { type MeetingMedia } from "../src/app/components/JoinScreen"
 import { READY_TO_JOIN, type JoinCardPhase } from "../src/app/lib/join-card";
 import { returnCaptures } from "../src/app/lib/media-captures";
 import { endedNotice, type SetupNotice } from "../src/app/lib/setup-notice";
+import type { RoomInfo } from "../src/lib/sfu-types";
 import { DEFAULT_VIDEO_EFFECTS } from "../src/app/lib/video-effects";
 import { NO_EARLY_CONNECTIONS } from "./support/early-connections";
 
@@ -40,7 +41,13 @@ vi.mock("../src/app/lib/video-effects-lazy", () => ({
 }));
 
 type Commit = NonNullable<ComponentProps<typeof JoinScreen>["onPrejoinMediaCommit"]>;
-type Setup = { isRoomLink?: boolean; isGuest?: boolean; notice?: SetupNotice; isBlurred?: boolean };
+type Setup = {
+  isRoomLink?: boolean;
+  isGuest?: boolean;
+  notice?: SetupNotice;
+  isBlurred?: boolean;
+  rooms?: RoomInfo[];
+};
 
 const ROOM = "kite-moss-pale";
 const JOINING: JoinCardPhase = { kind: "joining", action: "join" };
@@ -60,11 +67,13 @@ const EVERY_PHASE: JoinCardPhase[] = [
   { kind: "waiting", waitingFor: { hostPresent: false, hostName: null } },
   DECLINED,
   { kind: "notFound" },
+  { kind: "alreadyInCall" },
   ENDED,
   FAILED,
 ];
 const BLURRED = { ...DEFAULT_VIDEO_EFFECTS, background: "blur" } as typeof DEFAULT_VIDEO_EFFECTS;
 const noop = () => {};
+const NO_ROOMS: RoomInfo[] = [];
 
 let browser: Window;
 let container: HTMLDivElement;
@@ -126,7 +135,7 @@ afterEach(async () => {
   vi.clearAllMocks();
 });
 
-function Card({ isRoomLink = true, isGuest = false, notice, isBlurred = false }: Setup) {
+function Card({ isRoomLink = true, isGuest = false, notice, isBlurred = false, rooms = NO_ROOMS }: Setup) {
   const [phase, changePhase] = useState<JoinCardPhase>(READY_TO_JOIN);
   const [media, changeMedia] = useState<MeetingMedia>({
     stream: null,
@@ -174,7 +183,7 @@ function Card({ isRoomLink = true, isGuest = false, notice, isBlurred = false }:
         joinMode="meeting"
         clientId="conclave"
         showPermissionHint={false}
-        rooms={[]}
+        rooms={rooms}
         onRefreshRooms={noop}
         displayNameInput=""
         onDisplayNameInputChange={noop}
@@ -302,7 +311,7 @@ describe("a join that did not work", () => {
     await setPhase(phase);
     await click(label);
     expect(onEnterStart).toHaveBeenCalledExactlyOnceWith("join");
-    expect(onJoinRoom).toHaveBeenCalledExactlyOnceWith(ROOM);
+    expect(onJoinRoom).toHaveBeenCalledExactlyOnceWith(ROOM, "ask");
   });
 
   it("says an ended meeting is over and what would make trying again work", async () => {
@@ -332,7 +341,7 @@ describe("a join that did not work", () => {
 
     await type(field, "kite-moss-plum");
     await pressEnter(field);
-    expect(onJoinRoom).toHaveBeenCalledExactlyOnceWith("kite-moss-plum");
+    expect(onJoinRoom).toHaveBeenCalledExactlyOnceWith("kite-moss-plum", "ask");
   });
 
   it("offers a new meeting of one's own instead of the unknown code", async () => {
@@ -359,6 +368,58 @@ describe("a join that did not work", () => {
     await open({ notice: endedNotice(message) });
     expect(container.textContent).toContain(words);
     expect(button("Join")?.disabled).toBe(false);
+  });
+});
+
+describe("a call the person is in already", () => {
+  const rooms = [{ id: ROOM, userCount: 1, viewerIsHere: true }];
+
+  it("moves here with the main button, and says the same until it has", async () => {
+    await open({ rooms });
+    expect(heading()).toBe("Already in this call");
+    expect(container.textContent).toContain("1 other here");
+    await click("Switch here");
+    expect(onEnterStart).toHaveBeenCalledExactlyOnceWith("switch");
+    expect(onJoinRoom).toHaveBeenCalledExactlyOnceWith(ROOM, "switch");
+    expect(heading()).toBe("Already in this call");
+    expect(button("Switching…")).toBeDefined();
+  });
+
+  it("joins as well only when asked to, without its microphone", async () => {
+    await open({ rooms });
+    await click("Turn on microphone");
+    await click("Turn on camera");
+    await click("Join here as well");
+    expect(onEnterStart).toHaveBeenCalledExactlyOnceWith("beside");
+    expect(onJoinRoom).toHaveBeenCalledExactlyOnceWith(ROOM, "beside");
+    expect(commitMedia).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ isMicOn: false, isCameraOn: true }),
+    );
+  });
+
+  it("offers both on home for the code in the field", async () => {
+    await open({ isRoomLink: false, rooms });
+    await type(codeField()!, ROOM);
+    expect(container.textContent).toContain("You're already in this call");
+    expect(button("Join here as well")?.disabled).toBe(false);
+    await click("Switch");
+    expect(onJoinRoom).toHaveBeenCalledExactlyOnceWith(ROOM, "switch");
+  });
+
+  it("is told when the server refuses a join the card had no answer for, and switches then", async () => {
+    await open();
+    await click("Join");
+    await setPhase({ kind: "alreadyInCall" });
+    expect(heard()).toContain("Already in this call.");
+    await click("Switch here");
+    expect(onJoinRoom).toHaveBeenLastCalledWith(ROOM, "switch");
+  });
+
+  it("does not come up for somebody who is away or not in it", async () => {
+    await open({ rooms: [{ id: ROOM, userCount: 0, viewerIsHere: false }] });
+    expect(heading()).toBe("Ready to join?");
+    expect(container.textContent).toContain("No one here yet");
+    expect(button("Join here as well")).toBeUndefined();
   });
 });
 

@@ -1,6 +1,7 @@
 export interface RoomInfo {
   id: string;
   userCount: number;
+  viewerIsHere?: boolean;
 }
 
 export interface GetRoomsResponse {
