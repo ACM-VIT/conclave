@@ -223,7 +223,7 @@ const toUint8Array = (value: unknown): Uint8Array | null => {
 };
 
 export function AppsProvider({
-  socket,
+  socket: roomSocket,
   apps,
   user,
   participants,
@@ -231,6 +231,7 @@ export function AppsProvider({
   isReadOnly = false,
   children,
 }: AppsProviderProps) {
+  const socket = isReadOnly ? null : roomSocket;
   const [state, setState] = useState<AppsState>(EMPTY_APPS_STATE);
   const [roster, setRoster] = useState<AppUser[]>(() => participants ?? []);
   const [syncStatus, setSyncStatus] = useState<AppSyncStatus>("idle");
