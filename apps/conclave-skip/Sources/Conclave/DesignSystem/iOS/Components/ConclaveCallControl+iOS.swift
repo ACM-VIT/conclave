@@ -636,19 +636,17 @@ struct ConclaveMeetingCapsule: View {
     let subtitle: String
     let isLocked: Bool
     let captionsOn: Bool
-    let isLive: Bool
     let maxWidth: CGFloat?
     let context: ConclaveChromeContext
     let identifier: String
     let action: () -> Void
 
-    init(title: String, subtitle: String, isLocked: Bool = false, captionsOn: Bool = false, isLive: Bool = false, maxWidth: CGFloat? = nil,
+    init(title: String, subtitle: String, isLocked: Bool = false, captionsOn: Bool = false, maxWidth: CGFloat? = nil,
          context: ConclaveChromeContext = .stage, identifier: String, action: @escaping () -> Void) {
         self.title = title
         self.subtitle = subtitle
         self.isLocked = isLocked
         self.captionsOn = captionsOn
-        self.isLive = isLive
         self.maxWidth = maxWidth
         self.context = context
         self.identifier = identifier
@@ -663,12 +661,6 @@ struct ConclaveMeetingCapsule: View {
         let compact = (maxWidth ?? .infinity) < 180
         Button(action: action) {
             HStack(spacing: 8) {
-                if isLive && !compact {
-                    Circle()
-                        .fill(HostingTheme.token(DesignTokens.iosInCallLive))
-                        .frame(width: 8, height: 8)
-                        .accessibilityHidden(true)
-                }
                 if isLocked && !compact {
                     Image(systemName: ConclaveSymbols.lockFill)
                         .font(.subheadline)
