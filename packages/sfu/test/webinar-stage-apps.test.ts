@@ -1,0 +1,53 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { Awareness, encodeAwarenessUpdate } from "y-protocols/awareness";
+import * as Y from "yjs";
+import { closeRecordedCalls, sit, type Seat } from "./support/recordedCall.js";
+import { account, ROOM, speak, watch, webinar } from "./support/webinarCall.js";
+
+vi.mock("../utilities/createWorkers.js", async (original) => ({
+  ...(await original<object>()),
+  getWorkerWebRtcServer: () => ({}),
+}));
+
+afterEach(closeRecordedCalls);
+
+const APP = "whiteboard";
+const open = (seat: Seat) =>
+  seat.tell("apps:yjs:sync", { appId: APP, syncMessage: Y.encodeStateVector(new Y.Doc()), canRetry: true });
+const point = (seat: Seat) => {
+  const cursor = new Awareness(new Y.Doc());
+  cursor.setLocalState({ user: { name: seat.person.name } });
+  seat.socket.emit("apps:awareness", {
+    appId: APP,
+    awarenessUpdate: encodeAwarenessUpdate(cursor, [cursor.clientID]),
+    clientId: cursor.clientID,
+  });
+  cursor.destroy();
+};
+const cursorNews = (seat: Seat) => seat.events.filter(({ event }) => event === "apps:awareness").length;
+
+it("keeps the app on stage and everybody's cursors from the viewers", async () => {
+  const { sfu, host, slug } = await webinar({ publicAccess: true });
+  const lee = await speak(sfu, host, account("Lee"));
+  const ben = await watch(sfu, slug, "Ben");
+  await host.ask("apps:open", { appId: APP });
+  point(lee.seat);
+  await vi.waitFor(() => expect(cursorNews(host)).toBe(1));
+
+  expect(await open(ben.seat)).toEqual({ error: "App not active" });
+  expect(await open(lee.seat)).toHaveProperty("syncMessage");
+
+  const { who, sessionId } = account("Lee");
+  const back = await sit(sfu, who, { roomId: ROOM, sessionId });
+  await back.join();
+  await vi.waitFor(() => expect(cursorNews(host)).toBe(2));
+  point(back);
+  await vi.waitFor(() => expect(cursorNews(host)).toBe(3));
+  await host.ask("kickUser", { userId: lee.userId });
+  await vi.waitFor(() => expect(cursorNews(host)).toBe(4));
+  point(host);
+  await host.ask("apps:close");
+  await vi.waitFor(() => expect(cursorNews(host)).toBe(5));
+  await ben.seat.tell("apps:getState");
+  expect(cursorNews(ben.seat)).toBe(0);
+});

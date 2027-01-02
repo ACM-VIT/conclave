@@ -1,6 +1,6 @@
 import { runDetached } from "../runDetached.js";
 import type { MediaKind, Worker } from "mediasoup/types";
-import type { Server as SocketIOServer } from "socket.io";
+import type { Server as SocketIOServer, Socket } from "socket.io";
 import { Admin } from "../../config/classes/Admin.js";
 import type {
   Client,
@@ -28,6 +28,7 @@ import {
 import { getSocketContext, type ConnectionContext } from "../socket/context.js";
 import { emitChatHistorySnapshot } from "../socket/handlers/chatHistory.js";
 import { bindAdminListenersOncePerSocket } from "../socket/handlers/adminHandlers.js";
+import { stageChannelOf } from "../socket/stageChannel.js";
 import { tellRejected, tellWaitingWhoHosts } from "../waitingRoom.js";
 import { emitToHost, emitToHosts } from "./hostOnlyEvents.js";
 import { DECISION_RECORD_FULL, isSuperAdminClient } from "./moderation.js";
@@ -1220,11 +1221,11 @@ export const teardownClient = (options: {
   state: SfuState;
   room: Room;
   userId: string;
-  // Who is told the seat left: the room, or everyone in it but the leaving
-  // socket when it is moving to another room.
-  peers?: { emit: (event: string, payload: unknown) => unknown };
+  // The socket of a seat that is moving to another room. It is not told that
+  // the seat left.
+  leaving?: Socket;
 }): { removed: boolean; wasAdmin: boolean } => {
-  const { io, state, room, userId } = options;
+  const { io, state, room, userId, leaving } = options;
   const target = room.getClient(userId);
   // Cancel any in-flight disconnect grace so the timer cannot run again.
   room.clearPendingDisconnect(userId);
@@ -1232,11 +1233,12 @@ export const teardownClient = (options: {
 
   const roomChannelId = room.channelId;
   const wasAdmin = target instanceof Admin && !target.isObserver;
-  const peers = options.peers ?? io.to(roomChannelId);
+  const peersIn = (channel: string): Peers => (leaving ?? io).to(channel);
+  const peers = peersIn(roomChannelId);
 
   // Clear awareness before removing the client so peers stop seeing its cursor.
   for (const removal of room.apps.clearUserAwareness(userId)) {
-    peers.emit("apps:awareness", {
+    peersIn(stageChannelOf(roomChannelId)).emit("apps:awareness", {
       appId: removal.appId,
       awarenessUpdate: removal.awarenessUpdate,
     } satisfies AppsAwarenessData);

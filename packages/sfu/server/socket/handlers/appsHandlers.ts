@@ -210,8 +210,10 @@ export const registerAppsHandlers = (context: ConnectionContext): void => {
     scope = { apps, synced: null, refusedReplicas: [], restart: { state: "idle" }, freeSyncRevision: null, canUploadWhole: false };
     return scope;
   };
-  const stillIn = (apps: RoomApps): boolean => context.currentRoom?.apps === apps && scope?.apps === apps;
-  const inScope = (apps: RoomApps): boolean => socket.connected && stillIn(apps);
+  const inScope = (apps: RoomApps): boolean => {
+    const { currentRoom: room, currentClient: client } = context;
+    return room?.apps === apps && scope?.apps === apps && client !== null && roleOf(room, client) !== "absent";
+  };
   const roleOf = (room: Room, client: Client): AppSeatRole => {
     if (!socket.connected || context.currentRoom !== room || context.currentClient !== client ||
         room.clients.get(client.id) !== client || client.isObserver) return "absent";
@@ -377,7 +379,7 @@ export const registerAppsHandlers = (context: ConnectionContext): void => {
     const { apps } = current;
     const revision = apps.stageRevision;
     afterSettled("Sending the room's copy", apps.executor.sync(appId, EMPTY_STATE_VECTOR), (answer) => {
-      if (!answer.ok || scope !== current || !stillIn(apps) || apps.stageRevision !== revision) return;
+      if (!answer.ok || scope !== current || !inScope(apps) || apps.stageRevision !== revision) return;
       current.synced = answer.mark;
       socket.emit("apps:yjs:update", { appId, update: answer.update } satisfies AppsUpdateData);
     });
@@ -468,7 +470,7 @@ export const registerAppsHandlers = (context: ConnectionContext): void => {
   };
   const announceStage = (room: Room, awarenessRemoval: AppAwarenessRemoval | null, state: AppsState): void => {
     if (awarenessRemoval) {
-      io.to(room.channelId).emit("apps:awareness", {
+      io.to(stageChannelOf(room.channelId)).emit("apps:awareness", {
         appId: awarenessRemoval.appId,
         awarenessUpdate: awarenessRemoval.awarenessUpdate,
       } satisfies AppsAwarenessData);
@@ -593,7 +595,7 @@ export const registerAppsHandlers = (context: ConnectionContext): void => {
       const pay = () => takeToken(socket, "apps:yjs:sync", RATE_LIMITS.appsYjsSync);
       const limited = () => retryLater("Too many app sync requests", 500);
       const serve = (reply: (response: AppsSyncResponse | AppsSyncError) => void): void => {
-        if (scope !== current || !stillIn(apps) || apps.stayToken !== stay) {
+        if (scope !== current || !inScope(apps) || apps.stayToken !== stay) {
           reply(SYNC_ERRORS["not-live"]);
           return;
         }
@@ -604,7 +606,7 @@ export const registerAppsHandlers = (context: ConnectionContext): void => {
         }
         const { appId, stateVector } = request;
         afterSettled("App sync", apps.executor.sync(appId, stateVector), (answer) => {
-          if (scope !== current || !stillIn(apps) || apps.stayToken !== stay) {
+          if (scope !== current || !inScope(apps) || apps.stayToken !== stay) {
             reply(SYNC_ERRORS["not-live"]);
             return;
           }
@@ -665,7 +667,7 @@ export const registerAppsHandlers = (context: ConnectionContext): void => {
             timer = later(answer.retryAfterMs ?? 250, attempt);
           }
         };
-        if (apps.stayToken !== stay || scope !== current || !stillIn(apps)) {
+        if (scope !== current || !inScope(apps) || apps.stayToken !== stay) {
           finish(SYNC_ERRORS["not-live"]);
           return;
         }
