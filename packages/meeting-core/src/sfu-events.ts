@@ -223,6 +223,7 @@ export const SFU_EVENTS = {
 
     // Session lifecycle / disruptive
     kicked: "kicked",
+    seatMoved: "seatMoved",
     roomClosed: "roomClosed",
     roomEnded: "roomEnded",
     redirect: "redirect",

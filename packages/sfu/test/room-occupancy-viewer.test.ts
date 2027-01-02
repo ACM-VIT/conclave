@@ -3,6 +3,7 @@ import type { Router } from "mediasoup/types";
 import type { Socket } from "socket.io";
 import { afterEach, describe, expect, it } from "vitest";
 import { Client } from "../config/classes/Client.js";
+import { LostLine } from "../config/classes/LostLine.js";
 import { Room } from "../config/classes/Room.js";
 import { config } from "../config/config.js";
 import { createSfuApp } from "../server/http/createApp.js";
@@ -35,7 +36,7 @@ const occupancy = async (url: string, viewerKey?: string, viewerProofs: string[]
     headers: { "x-sfu-secret": config.sfuSecret },
   });
   return response.json() as Promise<{
-    room: { id: string; userCount: number } | null;
+    room: { id: string; userCount: number; viewerIsHere: boolean } | null;
     viewerIsMember?: boolean;
   }>;
 };
@@ -63,6 +64,49 @@ const setup = () => {
   room.restoreAdmission("guest-admitted", undefined, { pastLock: true });
   return state;
 };
+
+const connected = (id: string, mode?: "webinar_attendee") =>
+  new Client({ id, mode, socket: { id, connected: true, emit: () => true } as unknown as Socket });
+
+describe("whether a viewer is in the call already", () => {
+  const callWithOwnSeats = async () => {
+    const state = setup();
+    const room = state.rooms.get("conclave:abc-mnop-xyz")!;
+    const sit = (client: Client, userKey: string, guestProof?: string) => {
+      room.setUserIdentity(client.id, userKey, "Omar", { guestProof });
+      room.addClient(client);
+    };
+    sit(connected("account-seat"), "omar@example.com");
+    sit(connected("guest-seat"), "guest-gp_tab-1", "proof-g");
+    sit(connected("viewer-seat", "webinar_attendee"), "vera@example.com");
+    return { room, url: await start(state) };
+  };
+
+  it("tells only the person themselves, and does not count them among the others", async () => {
+    const { url } = await callWithOwnSeats();
+    const mine = { userCount: 3, viewerIsHere: true };
+    expect((await occupancy(url, "omar@example.com")).room).toMatchObject(mine);
+    expect((await occupancy(url, undefined, ["proof-other", "proof-g"])).room).toMatchObject(mine);
+    const notMine = { userCount: 4, viewerIsHere: false };
+    for (const key of ["host@example.com", "stranger@example.com", "guest-in", "guest-gp_tab-1"]) {
+      expect((await occupancy(url, key)).room).toMatchObject(notMine);
+    }
+    expect((await occupancy(url, undefined, ["proof-other"])).room).toMatchObject(notMine);
+  });
+
+  it("says no to somebody who is away, whose connection is gone, or who only watches", async () => {
+    const { room, url } = await callWithOwnSeats();
+    const line = new LostLine("test");
+    room.lostLines.set("guest-seat", line);
+    expect((await occupancy(url, undefined, ["proof-g"])).room?.viewerIsHere).toBe(true);
+    line.silentSince = Date.now();
+    expect((await occupancy(url, undefined, ["proof-g"])).room).toMatchObject({ userCount: 3, viewerIsHere: false });
+    line.silentSince = null;
+    line.isClosed = true;
+    expect((await occupancy(url, undefined, ["proof-g"])).room).toMatchObject({ userCount: 3, viewerIsHere: false });
+    expect((await occupancy(url, "vera@example.com")).room).toMatchObject({ userCount: 3, viewerIsHere: false });
+  });
+});
 
 describe("room occupancy for a viewer", () => {
   it("vouches only for people in, hosting or admitted to the room", async () => {

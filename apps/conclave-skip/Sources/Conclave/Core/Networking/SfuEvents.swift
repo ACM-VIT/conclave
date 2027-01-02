@@ -173,6 +173,7 @@ enum SfuServerEvent: String {
     case reactionsDisabledChanged = "reactionsDisabledChanged"
     case participantMediaPermissionsChanged = "participantMediaPermissionsChanged"
     case kicked = "kicked"
+    case seatMoved = "seatMoved"
     case roomClosed = "roomClosed"
     case roomEnded = "roomEnded"
     case redirect = "redirect"

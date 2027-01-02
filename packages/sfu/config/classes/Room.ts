@@ -3738,10 +3738,22 @@ export class Room {
     return line !== undefined && (line.isClosed || line.isAway);
   }
 
-  get presentCount(): number {
-    let away = 0;
-    for (const { isAway } of this.lostLines.values()) away += isAway ? 1 : 0;
-    return this.clients.size - away;
+  countOthersPresent(ownSeatIds: ReadonlySet<string>): number {
+    let others = 0;
+    for (const userId of this.clients.keys()) {
+      if (!ownSeatIds.has(userId) && !this.lostLines.get(userId)?.isAway) others += 1;
+    }
+    return others;
+  }
+
+  isInTheCall(userId: string): boolean {
+    const seat = this.clients.get(userId);
+    return (
+      seat !== undefined &&
+      !seat.isWebinarAttendee &&
+      seat.socket.connected &&
+      !this.isAbsent(userId)
+    );
   }
 
   laterSeatOfSamePerson(userId: string): Client | undefined {
