@@ -5,7 +5,7 @@ import { drainAccountCleanup } from "../server/accountCleanup.js";
 import { drainCalendarTasks, runCalendarTask } from "../server/calendarTasks.js";
 import { createMemoryBackend, createMemoryData } from "../server/controlPlane/backends/memory.js";
 import { CALENDAR_CHANGED, CALENDAR_TASK_LEASE_MS, CALENDAR_TASK_RETRY_DELAYS_MS } from "../server/controlPlane/calendarTaskCommands.js";
-import { fail } from "../server/controlPlane/model.js";
+import { done, fail } from "../server/controlPlane/model.js";
 import { controlPlaneStore, type ControlPlaneStore } from "../server/controlPlane/store.js";
 import { createSfuApp } from "../server/http/createApp.js";
 import { LocalRoomRegistry } from "../server/roomRegistry.js";
@@ -208,6 +208,90 @@ describe("public booking confirmation", () => {
       emailNotificationStatus: "sent",
     });
     expect(email?.sent.map((sent) => sent.type)).toEqual(["booking-attendee-confirmation", "booking-host-notification"]);
+  });
+
+  it("mails the guest once when the host cancels, and offers the time again", async () => {
+    const { call, username, state } = await sfuWithClock();
+    const booked = await bookIntro(call, username);
+    const { id } = booked.body.booking as { id: string };
+    expect((await call("POST", `/scheduled-meetings/${id}/cancel`)).status).toBe(200);
+    expect((await call("POST", `/scheduled-meetings/${id}/cancel`)).status).toBe(200);
+    await drainAccountCleanup(state);
+    await drainAccountCleanup(state);
+    expect(email?.sent.slice(2)).toEqual([{ type: "booking-cancellation", meetingId: id, to: "guest@example.test" }]);
+    await vi.waitFor(() => expect(state.calendarTasks.draining).toBe(false));
+    expect((await bookIntro(call, username)).status).toBe(201);
+  });
+
+  it("does not tell the guest about a cancel the host took back", async () => {
+    const { call, username, state } = await sfuWithClock();
+    const booked = await bookIntro(call, username);
+    const { id } = booked.body.booking as { id: string };
+    expect((await call("POST", `/scheduled-meetings/${id}/cancel`)).status).toBe(200);
+    expect((await call("POST", `/scheduled-meetings/${id}/start`)).status).toBe(200);
+    await drainAccountCleanup(state);
+    expect(email?.sent.slice(2)).toEqual([]);
+
+    expect((await call("POST", `/scheduled-meetings/${id}/cancel`)).status).toBe(200);
+    await drainAccountCleanup(state);
+    expect(email?.sent.slice(2).map(({ type }) => type)).toEqual(["booking-cancellation"]);
+  });
+
+  it("mails the guest once when the host cancels, starts and cancels before the mail leaves", async () => {
+    const { call, username, state } = await sfuWithClock();
+    const booked = await bookIntro(call, username);
+    const { id } = booked.body.booking as { id: string };
+    for (const step of ["cancel", "start", "cancel"]) {
+      expect((await call("POST", `/scheduled-meetings/${id}/${step}`)).status).toBe(200);
+    }
+    await drainAccountCleanup(state);
+    expect(email?.sent.slice(2).map(({ type }) => type)).toEqual(["booking-cancellation"]);
+  });
+
+  it("mails the guest once when the host starts and cancels again while the mail is on its way", async () => {
+    const { call, username, state } = await sfuWithClock();
+    const booked = await bookIntro(call, username);
+    const { id } = booked.body.booking as { id: string };
+    gates.parking.add("email");
+    expect((await call("POST", `/scheduled-meetings/${id}/cancel`)).status).toBe(200);
+    const firstDrain = drainAccountCleanup(state);
+    await vi.waitFor(() => expect(gates.parked.map((entry) => entry.kind)).toEqual(["email"]));
+    for (const step of ["start", "cancel"]) {
+      expect((await call("POST", `/scheduled-meetings/${id}/${step}`)).status).toBe(200);
+    }
+    gates.drain();
+    await firstDrain;
+    await drainAccountCleanup(state);
+    expect(email?.sent.slice(2).map(({ type }) => type)).toEqual(["booking-cancellation"]);
+  });
+
+  it("names the moved time when the server stopped before the first mail left", async () => {
+    const { call, username, state, clock } = await sfuWithClock();
+    const booked = await bookIntro(call, username);
+    const { id } = booked.body.booking as { id: string };
+    const taskId = `cancellation:${id}`;
+    expect((await call("POST", `/scheduled-meetings/${id}/cancel`)).status).toBe(200);
+    await state.controlPlane.commit((tx) => {
+      const task = tx.get("deletionTask", taskId)!.value;
+      tx.put("deletionTask", { ...task, lease: "stopped-server", nextAttemptAt: tx.now + 120_000 });
+      return done(null);
+    });
+    expect((await call("POST", `/scheduled-meetings/${id}/start`)).status).toBe(200);
+    const moved = await state.controlPlane.commit((tx) => {
+      const meeting = tx.get("meeting", id)!.value;
+      const next = { ...meeting, scheduledStartAt: meeting.scheduledStartAt + 3_600_000 };
+      tx.put("meeting", next);
+      return done(next);
+    });
+    expect((await call("POST", `/scheduled-meetings/${id}/cancel`)).status).toBe(200);
+    const queued = await state.controlPlane.read((view) => view.get("deletionTask", taskId)?.value);
+    expect(queued).toMatchObject({
+      lease: "stopped-server",
+      action: { startAt: moved.ok ? moved.value.scheduledStartAt : null },
+    });
+    clock.now += 120_001;
+    await drainAccountCleanup(state);
+    expect(email?.sent.slice(2).map(({ type }) => type)).toEqual(["booking-cancellation"]);
   });
 
   it.each([0, 1])("rejects a cancellation while email is in flight with %i result write conflicts", async (conflicts) => {
