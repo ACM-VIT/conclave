@@ -2869,6 +2869,53 @@ describe("what someone waiting is told about the host", () => {
   });
 });
 
+describe("people who wait when a host opens the meeting", () => {
+  const letIn = (member: Awaited<ReturnType<typeof join>>) =>
+    member.peer.emit.mock.calls.filter(([event]) => event === "joinApproved").length;
+  const rowsTaken = (member: Awaited<ReturnType<typeof join>>) =>
+    member.peer.emit.mock.calls
+      .filter(([event]) => event === "userAdmitted")
+      .map(([, row]) => (row as { userId: string }).userId);
+
+  it("come in with the lock off, except one who was removed or has left", async () => {
+    const state = makeState();
+    const created = await join(state, host);
+    const waiting = await join(state, guest);
+    const gone = await join(state, second);
+    await join(state, knocker);
+    await send(created.peer, "admitUser", { userId: knocker.userId });
+    await join(state, knocker);
+    await send(created.peer, "kickUser", { userId: "guest-knocker#k" });
+    const removed = await join(state, knocker);
+    expect([waiting.status, gone.status, removed.status]).toEqual(["waiting", "waiting", "waiting"]);
+    await hangUp(gone.peer);
+
+    await send(created.peer, "lockRoom", { locked: false });
+
+    expect([letIn(waiting), letIn(gone), letIn(removed)]).toEqual([1, 0, 0]);
+    expect(rowsTaken(created)).toEqual(["guest-knocker", "guest-visitor"]);
+    expect((await askAgain(waiting)).status).toBe("joined");
+    expect((await send(created.peer, "admitUser", { userId: guest.userId }))?.error).toBeTruthy();
+    await send(created.peer, "admitUser", { userId: knocker.userId });
+    expect(letIn(removed)).toBe(1);
+  });
+
+  it("stay out as guests until guests are allowed too", async () => {
+    const state = makeState();
+    const created = await join(state, host);
+    const visitor = await join(state, guest);
+    const account = await join(state, invitee);
+    await send(created.peer, "setNoGuests", { noGuests: true });
+
+    await send(created.peer, "lockRoom", { locked: false });
+    expect([letIn(visitor), letIn(account)]).toEqual([0, 1]);
+
+    await send(created.peer, "setNoGuests", { noGuests: false });
+    expect(letIn(visitor)).toBe(1);
+    expect((await askAgain(visitor)).status).toBe("joined");
+  });
+});
+
 describe("asking again after a host said no", () => {
   const declined = async () => {
     useTestClock();

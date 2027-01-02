@@ -348,6 +348,7 @@ interface MeetsMainContentProps {
   onClosePopout?: () => void;
   hostUserId: string | null;
   hostUserIds: string[];
+  ownerUserIds: string[];
   isNetworkOffline: boolean;
   serverRestartNotice?: string | null;
   adminNotice?: AdminNoticeNotification | null;
@@ -359,6 +360,8 @@ interface MeetsMainContentProps {
   onToggleParticipantUnmuteAllowed: () => void;
   isParticipantVideoAllowed: boolean;
   onToggleParticipantVideoAllowed: () => void;
+  isParticipantScreenShareAllowed: boolean;
+  onToggleParticipantScreenShareAllowed: () => void;
   meetingConfig: MeetingConfigSnapshot;
   webinarConfig?: WebinarConfigSnapshot | null;
   webinarRole?: "attendee" | "participant" | "host" | null;
@@ -619,6 +622,7 @@ export default function MeetsMainContent({
   onClosePopout,
   hostUserId,
   hostUserIds,
+  ownerUserIds,
   isNetworkOffline,
   serverRestartNotice = null,
   adminNotice = null,
@@ -630,6 +634,8 @@ export default function MeetsMainContent({
   onToggleParticipantUnmuteAllowed,
   isParticipantVideoAllowed,
   onToggleParticipantVideoAllowed,
+  isParticipantScreenShareAllowed,
+  onToggleParticipantScreenShareAllowed,
   meetingConfig,
   webinarConfig,
   webinarRole,
@@ -1348,10 +1354,11 @@ export default function MeetsMainContent({
     isChatOpenRef.current = isChatOpen;
   }, [isChatOpen]);
 
-  const handleOpenParticipants = useCallback(() => {
+  const closeSecondaryPanels = useCallback(() => {
     if (isChatOpenRef.current) {
       toggleChat();
     }
+    setIsParticipantsOpen(false);
     setIsHostControlsOpen(false);
     setIsVideoEffectsOpen(false);
     setIsViewPanelOpen(false);
@@ -1359,8 +1366,12 @@ export default function MeetsMainContent({
     setIsTranscriptOpen(false);
     setIsAiPanelOpen(false);
     setActivityPanel(null);
-    setIsParticipantsOpen(true);
   }, [toggleChat, setIsParticipantsOpen]);
+
+  const handleOpenParticipants = useCallback(() => {
+    closeSecondaryPanels();
+    setIsParticipantsOpen(true);
+  }, [closeSecondaryPanels, setIsParticipantsOpen]);
 
   const handleCloseParticipants = useCallback(
     () => setIsParticipantsOpen(false),
@@ -1369,15 +1380,21 @@ export default function MeetsMainContent({
 
   const handleToggleGames = useCallback(() => {
     const opening = !isGamesOpen;
-    if (opening) setIsAppsOpen(false);
+    if (opening) {
+      closeSecondaryPanels();
+      setIsAppsOpen(false);
+    }
     setIsGamesOpen(opening);
-  }, [isGamesOpen]);
+  }, [closeSecondaryPanels, isGamesOpen]);
 
   const handleToggleApps = useCallback(() => {
     const opening = !isAppsOpen;
-    if (opening) setIsGamesOpen(false);
+    if (opening) {
+      closeSecondaryPanels();
+      setIsGamesOpen(false);
+    }
     setIsAppsOpen(opening);
-  }, [isAppsOpen]);
+  }, [closeSecondaryPanels, isAppsOpen]);
 
   useEffect(() => {
     if (isGameActive) {
@@ -1396,6 +1413,10 @@ export default function MeetsMainContent({
     isTranscriptOpen ||
     isAiPanelOpen ||
     activityPanel !== null;
+  if (isSecondaryPanelOpen && (isGamesOpen || isAppsOpen)) {
+    setIsGamesOpen(false);
+    setIsAppsOpen(false);
+  }
   const isGameDockPresent = isGameActive || isGamesOpen || isAppsOpen;
   const gameDockOffset =
     canReserveDockedPanel && isSecondaryPanelOpen ? DOCKED_PANEL_WIDTH : 0;
@@ -2042,6 +2063,7 @@ export default function MeetsMainContent({
     isCameraEnableDisabled: isParticipantCameraActivationBlocked,
     isAudioOnly: viewSettings.audioOnlyMode,
     isScreenSharing,
+    isScreenShareDisabledByHost: !isAdmin && !isParticipantScreenShareAllowed,
     activeScreenShareId,
     isChatOpen,
     isTranscriptOpen,
@@ -2856,6 +2878,7 @@ export default function MeetsMainContent({
           onPendingUserStale={handlePendingUserStale}
           hostUserId={hostUserId}
           hostUserIds={hostUserIds}
+          ownerUserIds={ownerUserIds}
           webinarEnabled={Boolean(webinarConfig?.enabled)}
           webinarAttendeeCount={webinarConfig?.attendeeCount ?? 0}
           webinarQaEntries={webinarQaEntries}
@@ -2895,6 +2918,8 @@ export default function MeetsMainContent({
             }
             isParticipantVideoAllowed={isParticipantVideoAllowed}
             onToggleParticipantVideoAllowed={onToggleParticipantVideoAllowed}
+            isParticipantScreenShareAllowed={isParticipantScreenShareAllowed}
+            onToggleParticipantScreenShareAllowed={onToggleParticipantScreenShareAllowed}
             meetingConfig={meetingConfig}
             onGetMeetingConfig={onGetMeetingConfig}
             onUpdateMeetingConfig={onUpdateMeetingConfig}

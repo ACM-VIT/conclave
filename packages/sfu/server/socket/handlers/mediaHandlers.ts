@@ -6,6 +6,7 @@ import {
   senderPacketCountsRequestSchema,
   type SenderPacketCountsAnswer,
 } from "@conclave/meeting-core/sender-packet-counts";
+import { TURNED_OFF_BY_HOST } from "@conclave/meeting-core/host-commands";
 import { readProducerPacketCounts } from "../../producerPacketCounts.js";
 import type {
   AbortConsumerHandoffData,
@@ -69,9 +70,14 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const getParticipantMediaActivationError = (
   client: Client,
   room: Room,
-  kind: "audio" | "video",
+  kind: "audio" | "video" | "screen",
 ): string | null => {
   if (client instanceof Admin && !client.isObserver) return null;
+  if (kind === "screen") {
+    return room.isParticipantScreenShareAllowed === false
+      ? "The host has blocked participants from sharing their screen"
+      : null;
+  }
   if (kind === "audio" && room.isParticipantUnmuteAllowed === false) {
     return "The host has blocked participants from unmuting";
   }
@@ -670,7 +676,7 @@ export const registerMediaHandlers = (context: ConnectionContext): void => {
     "produce",
     async (
       data: ProduceData,
-      callback: (response: ProduceResponse | { error: string }) => void,
+      callback: (response: ProduceResponse | { error: string; code?: string }) => void,
     ) => {
       let capacityTransitionReservation:
         | WebcamReceiverCapacityTransitionReservation
@@ -728,12 +734,17 @@ export const registerMediaHandlers = (context: ConnectionContext): void => {
           return;
         }
         const paused = appData.paused === true;
-        const activationError =
-          type === "webcam" && !paused
-            ? getParticipantMediaActivationError(currentClient, room, kind)
+        const refusedByPolicy = () =>
+          type === "screen" || !paused
+            ? getParticipantMediaActivationError(
+                currentClient,
+                room,
+                type === "screen" ? "screen" : kind,
+              )
             : null;
+        const activationError = refusedByPolicy();
         if (activationError) {
-          respond(callback, { error: activationError });
+          respond(callback, { error: activationError, code: TURNED_OFF_BY_HOST });
           return;
         }
         const rtpParameters = data.rtpParameters;
@@ -843,10 +854,7 @@ export const registerMediaHandlers = (context: ConnectionContext): void => {
             : {}),
         });
 
-        const postCreationActivationError =
-          type === "webcam" && !paused
-            ? getParticipantMediaActivationError(currentClient, room, kind)
-            : null;
+        const postCreationActivationError = refusedByPolicy();
         if (postCreationActivationError) {
           if (capacityTransitionReservation) {
             room.cancelWebcamReceiverCapacityTransition(
@@ -857,7 +865,7 @@ export const registerMediaHandlers = (context: ConnectionContext): void => {
           try {
             producer.close();
           } catch {}
-          respond(callback, { error: postCreationActivationError });
+          respond(callback, { error: postCreationActivationError, code: TURNED_OFF_BY_HOST });
           return;
         }
 

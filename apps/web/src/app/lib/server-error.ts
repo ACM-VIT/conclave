@@ -4,7 +4,7 @@
  * telemetry keeps the type and drops the message.
  */
 export class ServerError extends Error {
-  constructor(message: string) {
+  constructor(message: string, readonly code?: string) {
     super(message);
     this.name = "ServerError";
   }

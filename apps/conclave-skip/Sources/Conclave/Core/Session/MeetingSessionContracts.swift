@@ -196,6 +196,7 @@ struct MeetingShellInputs: Equatable {
     let isScreenSharing: Bool
     let isHandRaised: Bool
     let hasActiveRemoteScreenShare: Bool
+    let isScreenShareDisabledByHost: Bool
     let isScreenShareSupported: Bool
     let unreadChatCount: Int
     let isChatOpen: Bool
@@ -235,6 +236,7 @@ struct MeetingShellInputs: Equatable {
         isScreenSharing: Bool = false,
         isHandRaised: Bool = false,
         hasActiveRemoteScreenShare: Bool = false,
+        isScreenShareDisabledByHost: Bool = false,
         isScreenShareSupported: Bool = true,
         unreadChatCount: Int = 0,
         isChatOpen: Bool = false,
@@ -271,6 +273,7 @@ struct MeetingShellInputs: Equatable {
             isScreenSharing: isScreenSharing,
             isHandRaised: isHandRaised,
             hasActiveRemoteScreenShare: hasActiveRemoteScreenShare,
+            isScreenShareDisabledByHost: isScreenShareDisabledByHost,
             isScreenShareSupported: isScreenShareSupported,
             unreadChatCount: unreadChatCount,
             isChatOpen: isChatOpen,

@@ -360,8 +360,13 @@ internal fun callControlReasonText(kind: CallControlKind, reason: ControlBlocked
     ControlBlockedReason.offline -> conclaveString("ctl_reason_offline")
     ControlBlockedReason.remoteShareActive -> conclaveString("ds_is_presenting", name)
     ControlBlockedReason.audioOnly -> conclaveString("ctl_reason_audio_only")
-    ControlBlockedReason.disabledByHost ->
-        conclaveString(if (kind == CallControlKind.camera) "ctl_reason_host_camera" else "ctl_reason_host_mic")
+    ControlBlockedReason.disabledByHost -> conclaveString(
+        when (kind) {
+            CallControlKind.camera -> "ctl_reason_host_camera"
+            CallControlKind.screenShare -> "ctl_reason_host_share"
+            else -> "ctl_reason_host_mic"
+        },
+    )
     ControlBlockedReason.permissionDenied -> conclaveString("ctl_reason_permission")
     else -> null
 }
@@ -380,7 +385,12 @@ internal fun callControlToast(explanation: ControlExplanation): String? = when (
     ControlBlockedReason.offline -> conclaveString("ctl_toast_offline")
     ControlBlockedReason.remoteShareActive -> conclaveString("ctl_toast_presenting", explanation.reasonName)
     ControlBlockedReason.audioOnly -> conclaveString("ctl_toast_audio_only")
-    ControlBlockedReason.disabledByHost ->
-        conclaveString(if (explanation.kind == CallControlKind.camera) "ctl_toast_host_camera" else "ctl_toast_host_mic")
+    ControlBlockedReason.disabledByHost -> conclaveString(
+        when (explanation.kind) {
+            CallControlKind.camera -> "ctl_toast_host_camera"
+            CallControlKind.screenShare -> "ctl_toast_host_share"
+            else -> "ctl_toast_host_mic"
+        },
+    )
     else -> null
 }

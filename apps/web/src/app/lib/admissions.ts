@@ -1,7 +1,11 @@
 import type { Socket } from "socket.io-client";
 import { z } from "zod";
-import { WAITING_REQUEST_GONE_ERROR } from "@conclave/meeting-core/host-commands";
+import {
+  HAS_TO_ASK_TO_JOIN,
+  WAITING_REQUEST_GONE_ERROR,
+} from "@conclave/meeting-core/host-commands";
 import { hostDecisionLimitNotice } from "./host-decision-limit";
+import { ServerError } from "./server-error";
 
 const ADMISSION_ACK_TIMEOUT_MS = 10000;
 
@@ -77,6 +81,8 @@ export const admitAllPendingUsers = (
     );
 };
 
+const Refusal = z.object({ code: z.string() });
+
 const emitAdmissionChange = (socket: Socket, event: string, userKey: string) =>
   new Promise<void>((resolve, reject) => {
     socket
@@ -85,16 +91,24 @@ const emitAdmissionChange = (socket: Socket, event: string, userKey: string) =>
         event,
         { userKeys: [userKey] },
         (timeoutError: Error | null, response: unknown) => {
-          const error = timeoutError
-            ? "The meeting did not answer."
-            : readAckError(response, "The meeting refused.");
+          if (timeoutError) {
+            reject(new Error("The meeting did not answer."));
+            return;
+          }
+          const error = readAckError(response, "The meeting refused.");
           if (error) {
-            reject(new Error(error));
+            reject(new ServerError(error, Refusal.safeParse(response).data?.code));
             return;
           }
           resolve();
         },
       );
+  });
+
+export const letBackIn = (socket: Socket, userKey: string) =>
+  emitAdmissionChange(socket, "admin:allowUsers", userKey).catch((error: unknown) => {
+    if (!(error instanceof ServerError) || error.code !== HAS_TO_ASK_TO_JOIN) throw error;
+    return emitAdmissionChange(socket, "admin:unblockUsers", userKey);
   });
 
 const CreatedAdmission = z.object({ admissionCode: z.string().min(1) });
