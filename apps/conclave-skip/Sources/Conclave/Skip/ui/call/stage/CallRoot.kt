@@ -278,14 +278,7 @@ private fun CallPanelContent(
                 modifier = Modifier.fillMaxSize(), pattern = renderers.pattern)
         }
     } else if (miniTarget != null) {
-        val participant = stage.inputs.participant(miniTarget.userId)
-        val videoKey = participant?.videoKey ?: ""
-        val local = participant?.isLocal == true
-        @Composable {
-            StageLiveVideo(slotId = "mini:${miniTarget.userId}", userId = miniTarget.userId, isLocal = local, isShare = false,
-                videoKey = videoKey, fit = StageVideoFit.fill, mirror = local && LocalVideoMirrorPolicy.mirrors(
-                    isFront = stage.chrome.isFrontCamera, preference = LocalVideoMirrorPreference.shared.isOn))
-        }
+        @Composable { StageMiniTileVideo(stage, miniTarget) }
     } else null
     if (request.panel == MeetingPanel.meetingInfo) {
 
@@ -466,7 +459,8 @@ private fun EffectsPreviewContent(
         val videoKey = stage.inputs.participant(local)?.videoKey ?: ""
         StageLiveVideo(slotId = "effects:${request.presentationID}", userId = local, isLocal = true, isShare = false,
             videoKey = videoKey, fit = StageVideoFit.fill, mirror = LocalVideoMirrorPolicy.mirrors(
-                isFront = stage.chrome.isFrontCamera, preference = LocalVideoMirrorPreference.shared.isOn))
+                isFront = stage.chrome.isFrontCamera, preference = LocalVideoMirrorPreference.shared.isOn),
+            avatarSeed = stage.tileChrome.entry(local).model.avatarSeed)
     } else {
         LocalPreviewSurface(LocalPreviewController.shared.sessionId)
     }
@@ -479,6 +473,24 @@ private fun stageMiniTileModel(stage: StagePresenter): CallMiniTileModel? {
     val name = if (model.isLocal) conclaveString("ds_you") else model.displayName
     return CallMiniTileModel(displayName = name, cameraOff = model.isCameraOff, isLocal = model.isLocal,
         speaking = stage.speaking.state(slot.userId).isSpeaking, avatarSeed = model.avatarSeed)
+}
+
+@Composable
+internal fun StageMiniTileVideo(stage: StagePresenter, slot: StageSlot) {
+    val userId = slot.userId
+    val model = stage.tileChrome.entry(userId).model
+    val videoKey = stage.bindings.binding(slot.id).videoKey
+    val picture = remember(userId) { TilePicture().also { own -> stage.inputs.participant(userId)?.let { own.follow(it) } } }
+    LaunchedEffect(picture, model.isCameraOff, videoKey) { stage.inputs.participant(userId)?.let { picture.follow(it) } }
+    val track = remember(videoKey, userId, model.isLocal) { stageLiveTrack(userId, model.isLocal, isShare = false, videoKey) }
+    Box(Modifier.fillMaxSize()) {
+        VideoTrackView(track = track, mirror = model.isLocal && LocalVideoMirrorPolicy.mirrors(
+            isFront = stage.chrome.isFrontCamera, preference = LocalVideoMirrorPreference.shared.isOn),
+            rendererKey = "stage:mini:$userId", clearBeforeAttach = false, picture = picture)
+        if (picture.isWaiting || !isReceivingStageVideo(userId, model.isLocal, isShare = false, videoKey)) {
+            CallMiniTileFace(model.avatarSeed)
+        }
+    }
 }
 
 private fun stageMiniTileSlot(stage: StagePresenter): StageSlot? {
