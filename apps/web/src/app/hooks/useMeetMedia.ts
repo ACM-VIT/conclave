@@ -1791,12 +1791,14 @@ export function useMeetMedia({
         return;
       }
 
+      const isInCall =
+        connectionStateRef.current === "joined" || isMediaRecoveryBlocked();
       if (kind === "audio") {
         const producer = audioProducerRef.current;
         if (producer) {
           closeLocalAudioProducerForReplacement(producer);
         }
-        if (connectionStateRef.current === "joined") {
+        if (isInCall) {
           console.warn(
             "[Meets] Local audio track ended unexpectedly; recovering audio producer.",
           );
@@ -1809,7 +1811,7 @@ export function useMeetMedia({
         if (producer) {
           closeLocalVideoProducerForReplacement(producer);
         }
-        if (connectionStateRef.current === "joined") {
+        if (isInCall) {
           console.warn(
             "[Meets] Local video track ended unexpectedly; recovering camera producer.",
           );
@@ -1831,6 +1833,7 @@ export function useMeetMedia({
     },
     [
       consumeIntentionalStop,
+      isMediaRecoveryBlocked,
       closeLocalAudioProducerForReplacement,
       closeLocalVideoProducerForReplacement,
       commitLocalStream,

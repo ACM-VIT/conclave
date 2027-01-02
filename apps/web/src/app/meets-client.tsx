@@ -2877,6 +2877,7 @@ export default function MeetsClient({
   const inCallAlerts = deriveInCallAlerts({
     meetError,
     mediaPathHealth: socket.mediaPathHealth,
+    isCallCutOff: socket.isCallCutOff,
   });
   useEffect(() => {
     if (!meetError?.isNotice || !isDocumentVisible) return;
@@ -3748,6 +3749,7 @@ export default function MeetsClient({
         hostUserIds={hostUserIds}
         ownerUserIds={ownerUserIds}
         isNetworkOffline={isNetworkOffline}
+        isReconnecting={inCallAlerts.isReconnecting}
         serverRestartNotice={serverRestartNotice}
         adminNotice={adminNotice}
         meetingConfig={meetingConfig}

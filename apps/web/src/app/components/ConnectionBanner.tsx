@@ -9,16 +9,23 @@ import InCallNoticeCard from "./InCallNoticeCard";
 interface ConnectionBannerProps {
   state: ConnectionState;
   isOffline?: boolean;
+  isReconnecting?: boolean;
   serverRestartNotice?: string | null;
 }
 
 export default function ConnectionBanner({
   state,
   isOffline = false,
+  isReconnecting = false,
   serverRestartNotice = null,
 }: ConnectionBannerProps) {
   const hasLostCall = state === "disconnected" || state === "error";
-  const show = isOffline || hasLostCall || isInTransit(state) || Boolean(serverRestartNotice);
+  const show =
+    isOffline ||
+    hasLostCall ||
+    isReconnecting ||
+    isInTransit(state) ||
+    Boolean(serverRestartNotice);
 
   return (
     <InCallNotice show={show}>
