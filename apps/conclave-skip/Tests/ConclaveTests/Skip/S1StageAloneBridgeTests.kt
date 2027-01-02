@@ -1,5 +1,12 @@
 package conclave.module
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -168,6 +175,41 @@ class S1StageAloneBridgeTests {
                 }
             }
         }
+    }
+
+    private fun aloneIn(width: Double, height: Double): ComposeTestStage {
+        val session = ControlsFixtureSession(state = ControlsFixtureState.guest)
+        val viewport = stageViewportFrom(width = width, height = height, top = 24.0, bottom = 24.0, leading = 0.0, trailing = 0.0)
+        val alone = presenter(solo(roomLabel = "abc-defg-hij"), at = viewport).alone!!
+        val screen = ComposeTestStage()
+        screen.show {
+            HostingTheme(inCall = true) {
+                CompositionLocalProvider(LocalCallControls provides session.controls) {
+                    Box(Modifier.requiredSize(width.dp, height.dp)) { StageAloneIdentity(alone, viewport) }
+                }
+            }
+        }
+        return screen
+    }
+
+    private fun shows(screen: ComposeTestStage, tag: String): Boolean = screen.find(tag)?.layoutInfo?.isPlaced == true
+
+    @Test fun aShortNarrowWindowKeepsTheRoomNameAndDropsOneButton() {
+        val narrow = aloneIn(width = 340.0, height = 360.0)
+        val name = narrow.nodes(merged = false).first { it.config.getOrNull(SemanticsProperties.Text)?.any { text -> text.text == "abc-defg-hij" } == true }
+        assertTrue("name ${name.boundsInRoot.width / narrow.density} dp", name.boundsInRoot.width / narrow.density >= 100f)
+        assertTrue(shows(narrow, "stage.alone.invite"))
+        assertFalse(shows(narrow, "stage.alone.copyLink"))
+        narrow.close()
+
+        val wide = aloneIn(width = 800.0, height = 360.0)
+        assertTrue(shows(wide, "stage.alone.invite"))
+        assertTrue(shows(wide, "stage.alone.copyLink"))
+        wide.close()
+
+        val tall = aloneIn(width = 340.0, height = 740.0)
+        assertTrue(shows(tall, "stage.alone.copyLink"))
+        tall.close()
     }
 
     @Test fun theAloneFixtureResolvesByNameOnTheAndroidRoot() {

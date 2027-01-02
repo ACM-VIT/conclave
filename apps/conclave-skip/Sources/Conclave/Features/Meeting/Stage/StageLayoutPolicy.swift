@@ -389,6 +389,10 @@ enum StageAlonePolicy {
         return usableWidth >= centeredMinWidth && bandHeight(viewport) >= centeredMinBandHeight
     }
 
+    static func labelWidthBesideActions(titleLine: Double) -> Double {
+        avatarSpacing + 160.0 * titleLine / titleLineHeight
+    }
+
     static func bottomPadding(_ viewport: StageViewport) -> Double {
         viewport.insetBottom + toastClearance + edgeInset
     }
