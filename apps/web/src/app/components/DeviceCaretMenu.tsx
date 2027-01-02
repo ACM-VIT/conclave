@@ -9,7 +9,7 @@ import {
   Loader2,
   type LucideIcon,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import {
   color,
   controlButtonColors,
@@ -279,6 +279,7 @@ export function DeviceSettingsSection({
 }
 
 export interface MediaControlClusterProps {
+  mainButtonRef?: RefObject<HTMLButtonElement | null>;
   kind: "mic" | "video";
   icon: LucideIcon;
   variant: ControlButtonVariant;
@@ -302,6 +303,7 @@ export interface MediaControlClusterProps {
 
 export function MediaControlCluster(props: MediaControlClusterProps) {
   const {
+    mainButtonRef,
     kind,
     icon: Icon,
     variant,
@@ -365,6 +367,7 @@ export function MediaControlCluster(props: MediaControlClusterProps) {
     };
   const mainButton = (
     <button
+      ref={mainButtonRef}
       type="button"
       disabled={disabled}
       aria-label={label}
