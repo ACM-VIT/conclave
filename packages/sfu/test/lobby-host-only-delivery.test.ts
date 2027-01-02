@@ -227,6 +227,13 @@ describe("waiting-room privacy", () => {
     await lobbyGuest("http-block@example.com");
     expectSnapshot(await decide(["http-block@example.com"], httpOk("access/block", { userKeys: ["http-block@example.com"] })));
 
+    await stack.seat("blocked-here", "blocked-here@example.com", false);
+    expectSnapshot(await framesFrom(host, httpOk("users/blocked-here/block")));
+    expectSnapshot(await framesFrom(
+      host,
+      httpOk("users/blocked-here/unblock", { userKey: "blocked-here@example.com" }),
+    ));
+
     expectNotice(await decide(["still-waiting@example.com"], async () => {
       expect(await ask(host, "lockRoom", { locked: false })).toEqual(expect.objectContaining({ success: true }));
     }), "userAdmitted", "still-waiting@example.com");
