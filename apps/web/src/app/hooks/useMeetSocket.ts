@@ -7878,8 +7878,10 @@ export function useMeetSocket({
               currentRoomIdRef.current = targetRoomId;
               serverRoomIdRef.current = response.roomId ?? targetRoomId;
               if (!getFirstLiveTrack(screenShareStreamRef.current?.getVideoTracks() ?? [])) {
-                setActiveScreenShareId(
-                  response.existingProducers.find(isScreenShareVideoProducer)?.producerId ?? null,
+                const isStillThere = (shareId: string) =>
+                  response.existingProducers.some(({ producerId }) => producerId === shareId);
+                setActiveScreenShareId((shareId) =>
+                  shareId !== null && isStillThere(shareId) ? shareId : null,
                 );
               }
               setIsRoomLocked(response.isLocked ?? false);

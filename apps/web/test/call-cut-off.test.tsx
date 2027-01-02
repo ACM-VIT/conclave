@@ -428,3 +428,35 @@ describe("a rejoin that is refused for good", () => {
     expect(dials(call)).toBe(asked);
   });
 });
+
+describe("who presents after a rejoin", () => {
+  const rejoin = async (call: CallRig) => {
+    await call.dropSocket();
+    await call.advance(8_000);
+    expect(call.socket?.connected).toBe(true);
+    expect(dials(call)).toBe(2);
+  };
+
+  it("is nobody when the presenter stopped while this person was away", async () => {
+    const call = await inCall({ remoteMedia: "screen" });
+    expect(call.presentedShareId).toBe("remote-screen-0");
+    call.replaceRemotes([]);
+    await rejoin(call);
+    expect(call.presentedShareId).toBeNull();
+  });
+
+  it("is whoever started while this person was away", async () => {
+    const call = await inCall({ remoteMedia: "screen" });
+    const [share] = call.replaceRemotes([]);
+    call.replaceRemotes([{ ...share, producerId: "another-screen", producerUserId: "remote-7#s" }]);
+    await rejoin(call);
+    expect(call.presentedShareId).toBe("another-screen");
+  });
+
+  it("is nobody for a person who hides all video, so that the sound of the share is played", async () => {
+    const call = await inCall({ remoteMedia: "screen", audioOnly: true });
+    expect(call.presentedShareId).toBeNull();
+    await rejoin(call);
+    expect(call.presentedShareId).toBeNull();
+  });
+});

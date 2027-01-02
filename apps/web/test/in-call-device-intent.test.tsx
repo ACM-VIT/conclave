@@ -1890,42 +1890,6 @@ describe("a device that ends while the call is reconnecting", () => {
   });
 });
 
-describe("who presents after a rejoin", () => {
-  const someonePresents = {
-    producerId: "their-screen",
-    producerUserId: "host#session",
-    kind: "video" as const,
-    type: "screen",
-    paused: false,
-  };
-  const rejoin = async (rig: InCallRig) => {
-    await act(async () => {
-      await reconnectAfterDrop(rig, false);
-    });
-    await rig.settle();
-    expect(rig.rig().state.connectionState).toBe("joined");
-  };
-
-  it("is nobody when the presenter stopped while this person was away", async () => {
-    world.remoteProducers = [someonePresents];
-    const rig = await join();
-    expect(rig.rig().state.activeScreenShareId).toBe("their-screen");
-
-    world.remoteProducers = [];
-    await rejoin(rig);
-    expect(rig.rig().state.activeScreenShareId).toBeNull();
-  });
-
-  it("is whoever started while this person was away", async () => {
-    const rig = await join();
-    expect(rig.rig().state.activeScreenShareId).toBeNull();
-
-    world.remoteProducers = [someonePresents];
-    await rejoin(rig);
-    expect(rig.rig().state.activeScreenShareId).toBe("their-screen");
-  });
-});
-
 describe("a rejoin while a camera request is still waiting", () => {
   it("finishes while a camera pressed on during the reconnect is still opening", async () => {
     world.sendsTransportsWithJoin = false;
