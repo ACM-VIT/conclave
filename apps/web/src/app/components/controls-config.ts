@@ -321,10 +321,10 @@ export function buildControlsConfig(p: ControlsBarProps): ControlsConfig {
   const screenShareDescriptor: ControlDescriptor = {
     id: "screen-share",
     icon: Monitor,
-    label: p.isAudioOnly && !p.isScreenSharing
-      ? "Screen sharing disabled in audio-only mode"
-      : p.isScreenShareDisabledByHost && !p.isScreenSharing
+    label: p.isScreenShareDisabledByHost && !p.isScreenSharing
       ? "Screen sharing disabled by host"
+      : p.isAudioOnly && !p.isScreenSharing
+      ? "Screen sharing disabled in audio-only mode"
       : !canStartScreenShare
       ? "Someone else is presenting"
       : p.isScreenSharing
