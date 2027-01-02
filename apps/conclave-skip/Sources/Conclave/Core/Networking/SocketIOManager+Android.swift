@@ -183,7 +183,7 @@ final class SocketIOManager {
 
     func setImageAttachmentsEnabled(_ enabled: Bool) async throws -> RoomPolicyMutationResponse { fatalError() }
 
-    func setParticipantMediaPermissions(unmuteAllowed: Bool?, videoAllowed: Bool?) async throws -> ParticipantMediaPermissionsResponse { fatalError() }
+    func setParticipantMediaPermissions(_ request: ParticipantMediaPermissionsRequest) async throws -> ParticipantMediaPermissionsResponse { fatalError() }
     func setRoomPolicies(
         locked: Bool? = nil,
         noGuests: Bool? = nil,

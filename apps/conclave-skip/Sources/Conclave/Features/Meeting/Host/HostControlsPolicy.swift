@@ -23,6 +23,7 @@ enum HostControlsPolicy {
         case .blockGuests: return inputs.isNoGuests
         case .allowUnmute: return inputs.isParticipantUnmuteAllowed
         case .allowVideo: return inputs.isParticipantVideoAllowed
+        case .allowScreenShare: return inputs.isParticipantScreenShareAllowed
         case .allowChat: return !inputs.isChatLocked
         case .directMessages: return inputs.isDmEnabled
         case .photos: return inputs.isImageAttachmentsEnabled

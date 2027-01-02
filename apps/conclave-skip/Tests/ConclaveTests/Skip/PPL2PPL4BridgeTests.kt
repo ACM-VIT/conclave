@@ -121,7 +121,7 @@ class PPL2PPL4BridgeTests {
         val (quiet, _) = hostPeople()
         val keys = hostListItems(quiet.host.snapshot).map { it.key }
         assertEquals(listOf("h:access", "p:lockMeeting", "p:blockGuests", "inviteCode", "accessList", "h:peopleCan", "p:allowUnmute",
-            "p:allowVideo", "p:allowChat", "p:directMessages", "p:photos", "p:readAloud", "p:reactions", "d:webinar", "webinar",
+            "p:allowVideo", "p:allowScreenShare", "p:allowChat", "p:directMessages", "p:photos", "p:readAloud", "p:reactions", "d:webinar", "webinar",
             "d:actions", "b:muteAll", "b:camerasOff", "notice", "d:end", "end"), keys)
         val (busy, _) = hostPeople(sharing = true, hand = true)
         val busyKeys = hostListItems(busy.host.snapshot).map { it.key }

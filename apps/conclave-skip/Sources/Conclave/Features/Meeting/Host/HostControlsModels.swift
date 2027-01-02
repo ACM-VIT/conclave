@@ -1,11 +1,11 @@
 import Foundation
 
 enum HostPolicyID: String, CaseIterable, Equatable {
-    case lockMeeting, blockGuests, allowUnmute, allowVideo, allowChat, directMessages, photos, readAloud, reactions
+    case lockMeeting, blockGuests, allowUnmute, allowVideo, allowScreenShare, allowChat, directMessages, photos, readAloud, reactions
     case webinarMode, webinarPublic, webinarLocked, webinarQa
 
     static let accessRows: [HostPolicyID] = [HostPolicyID.lockMeeting, HostPolicyID.blockGuests]
-    static let mediaRows: [HostPolicyID] = [HostPolicyID.allowUnmute, HostPolicyID.allowVideo]
+    static let mediaRows: [HostPolicyID] = [HostPolicyID.allowUnmute, HostPolicyID.allowVideo, HostPolicyID.allowScreenShare]
     static let chatRows: [HostPolicyID] = [HostPolicyID.allowChat, HostPolicyID.directMessages, HostPolicyID.photos,
                                            HostPolicyID.readAloud, HostPolicyID.reactions]
 }
@@ -199,6 +199,7 @@ struct HostControlsInputs: Equatable {
     let isNoGuests: Bool
     let isParticipantUnmuteAllowed: Bool
     let isParticipantVideoAllowed: Bool
+    let isParticipantScreenShareAllowed: Bool
     let isChatLocked: Bool
     let isDmEnabled: Bool
     let isImageAttachmentsEnabled: Bool
@@ -234,6 +235,7 @@ struct HostControlsInputs: Equatable {
         isNoGuests: Bool = false,
         isParticipantUnmuteAllowed: Bool = true,
         isParticipantVideoAllowed: Bool = true,
+        isParticipantScreenShareAllowed: Bool = true,
         isChatLocked: Bool = false,
         isDmEnabled: Bool = true,
         isImageAttachmentsEnabled: Bool = true,
@@ -262,7 +264,8 @@ struct HostControlsInputs: Equatable {
     ) -> HostControlsInputs {
         HostControlsInputs(callSession: callSession, isRoomLocked: isRoomLocked, isNoGuests: isNoGuests,
                            isParticipantUnmuteAllowed: isParticipantUnmuteAllowed,
-                           isParticipantVideoAllowed: isParticipantVideoAllowed, isChatLocked: isChatLocked,
+                           isParticipantVideoAllowed: isParticipantVideoAllowed,
+                           isParticipantScreenShareAllowed: isParticipantScreenShareAllowed, isChatLocked: isChatLocked,
                            isDmEnabled: isDmEnabled, isImageAttachmentsEnabled: isImageAttachmentsEnabled,
                            isTtsDisabled: isTtsDisabled, isReactionsDisabled: isReactionsDisabled,
                            meetingRequiresInviteCode: meetingRequiresInviteCode,

@@ -297,7 +297,8 @@ final class SocketIOManager {
                 requiresMeetingInviteCode: nil,
                 imageAttachmentsEnabled: nil,
                 participantUnmuteAllowed: nil,
-                participantVideoAllowed: nil
+                participantVideoAllowed: nil,
+                participantScreenShareAllowed: nil
             )
         )
     }
@@ -306,8 +307,9 @@ final class SocketIOManager {
         RoomPolicyMutationResponse(success: true, error: nil, changed: nil, locked: nil, noGuests: nil, disabled: nil, enabled: enabled, policies: nil)
     }
 
-    func setParticipantMediaPermissions(unmuteAllowed: Bool?, videoAllowed: Bool?) async throws -> ParticipantMediaPermissionsResponse {
-        ParticipantMediaPermissionsResponse(success: true, error: nil, unmuteAllowed: unmuteAllowed, videoAllowed: videoAllowed)
+    func setParticipantMediaPermissions(_ request: ParticipantMediaPermissionsRequest) async throws -> ParticipantMediaPermissionsResponse {
+        ParticipantMediaPermissionsResponse(success: true, error: nil, unmuteAllowed: request.unmuteAllowed,
+                                            videoAllowed: request.videoAllowed, screenShareAllowed: request.screenShareAllowed)
     }
     func getRoomLockStatus() async throws -> Bool { false }
     func getChatLockStatus() async throws -> Bool { false }

@@ -429,10 +429,7 @@ final class HostControlsPresenter {
 
     private func announceRemoteChanges(previous: HostControlsInputs, next: HostControlsInputs) {
         guard let parent, isHostViewer, parent.isPanelOpen, previous.callSession == next.callSession, applyCount > 1 else { return }
-        for id in [HostPolicyID.lockMeeting, HostPolicyID.blockGuests, HostPolicyID.allowUnmute, HostPolicyID.allowVideo,
-                   HostPolicyID.allowChat, HostPolicyID.directMessages, HostPolicyID.photos, HostPolicyID.readAloud,
-                   HostPolicyID.reactions, HostPolicyID.webinarMode, HostPolicyID.webinarPublic, HostPolicyID.webinarLocked,
-                   HostPolicyID.webinarQa] {
+        for id in HostPolicyID.allCases {
             let before = HostControlsPolicy.isOn(id, inputs: previous)
             let after = HostControlsPolicy.isOn(id, inputs: next)
             if before == after || requested[id.rawValue] != nil { continue }

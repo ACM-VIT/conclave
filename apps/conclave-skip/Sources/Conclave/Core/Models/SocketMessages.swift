@@ -1492,8 +1492,9 @@ struct ParticipantMediaPermissionsChangedNotification: Codable {
 }
 
 struct ParticipantMediaPermissionsRequest: Codable {
-    let unmuteAllowed: Bool?
-    let videoAllowed: Bool?
+    var unmuteAllowed: Bool? = nil
+    var videoAllowed: Bool? = nil
+    var screenShareAllowed: Bool? = nil
 }
 
 struct ParticipantMediaPermissionsResponse: Codable {
@@ -1501,6 +1502,7 @@ struct ParticipantMediaPermissionsResponse: Codable {
     let error: String?
     let unmuteAllowed: Bool?
     let videoAllowed: Bool?
+    let screenShareAllowed: Bool?
 }
 
 struct TtsDisabledChangedNotification: Codable {
@@ -1807,6 +1809,7 @@ struct AdminRoomPolicySnapshot: Codable {
     let imageAttachmentsEnabled: Bool?
     let participantUnmuteAllowed: Bool?
     let participantVideoAllowed: Bool?
+    let participantScreenShareAllowed: Bool?
 }
 
 struct AdminRoomAppsStateSnapshot: Codable {

@@ -966,17 +966,19 @@ internal class SocketIOManager {
         return decodeRoomPolicyMutationResponse(data)
     }
 
-    internal suspend fun setParticipantMediaPermissions(unmuteAllowed: Boolean?, videoAllowed: Boolean?): ParticipantMediaPermissionsResponse {
+    internal suspend fun setParticipantMediaPermissions(request: ParticipantMediaPermissionsRequest): ParticipantMediaPermissionsResponse {
         val payload = mutableMapOf<String, Any>()
-        if (unmuteAllowed != null) payload["unmuteAllowed"] = unmuteAllowed
-        if (videoAllowed != null) payload["videoAllowed"] = videoAllowed
+        request.unmuteAllowed?.let { payload["unmuteAllowed"] = it }
+        request.videoAllowed?.let { payload["videoAllowed"] = it }
+        request.screenShareAllowed?.let { payload["screenShareAllowed"] = it }
         val data = emit(SocketEvent.setParticipantMediaPermissions, payload)
         val obj = dataObject(data) ?: return JSONDecoder().decode(ParticipantMediaPermissionsResponse::class, from = data)
         return ParticipantMediaPermissionsResponse(
             success = boolField(obj, "success"),
             error = stringField(obj, "error"),
             unmuteAllowed = boolField(obj, "unmuteAllowed"),
-            videoAllowed = boolField(obj, "videoAllowed")
+            videoAllowed = boolField(obj, "videoAllowed"),
+            screenShareAllowed = boolField(obj, "screenShareAllowed")
         )
     }
 
@@ -3168,7 +3170,8 @@ internal class SocketIOManager {
             requiresMeetingInviteCode = boolField(obj, "requiresMeetingInviteCode"),
             imageAttachmentsEnabled = boolField(obj, "imageAttachmentsEnabled"),
             participantUnmuteAllowed = boolField(obj, "participantUnmuteAllowed"),
-            participantVideoAllowed = boolField(obj, "participantVideoAllowed")
+            participantVideoAllowed = boolField(obj, "participantVideoAllowed"),
+            participantScreenShareAllowed = boolField(obj, "participantScreenShareAllowed")
         )
     }
 

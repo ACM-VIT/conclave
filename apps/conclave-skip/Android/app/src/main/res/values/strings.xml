@@ -1942,6 +1942,7 @@
     <string name="hst_stop_attendees">Stop new attendees</string>
     <string name="hst_can_unmute">Unmute</string>
     <string name="hst_can_video">Turn on video</string>
+    <string name="hst_can_share_screen">Share their screen</string>
     <string name="hst_can_chat">Chat</string>
     <string name="hst_can_message_privately">Message privately</string>
     <string name="hst_can_send_images">Send images</string>
@@ -1989,6 +1990,7 @@
     <string name="hst_none">None</string>
     <string name="hst_allow_unmute">Allow participants to unmute</string>
     <string name="hst_allow_video">Allow participants to turn on video</string>
+    <string name="hst_allow_screen_share">Allow participants to share their screen</string>
     <string name="hst_allow_chat">Allow chat</string>
     <string name="hst_send_notice">Send a notice</string>
     <string name="hst_webinar">Webinar</string>

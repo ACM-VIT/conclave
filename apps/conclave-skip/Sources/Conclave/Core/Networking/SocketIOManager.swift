@@ -940,8 +940,7 @@ final class SocketIOManager {
         return try JSONDecoder().decode(RoomPolicyMutationResponse.self, from: data)
     }
 
-    func setParticipantMediaPermissions(unmuteAllowed: Bool?, videoAllowed: Bool?) async throws -> ParticipantMediaPermissionsResponse {
-        let request = ParticipantMediaPermissionsRequest(unmuteAllowed: unmuteAllowed, videoAllowed: videoAllowed)
+    func setParticipantMediaPermissions(_ request: ParticipantMediaPermissionsRequest) async throws -> ParticipantMediaPermissionsResponse {
         let data = try await emit(event: SocketEvent.setParticipantMediaPermissions, payload: request)
         return try JSONDecoder().decode(ParticipantMediaPermissionsResponse.self, from: data)
     }

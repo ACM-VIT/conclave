@@ -9,6 +9,7 @@ enum HostText {
         case .blockGuests: return ConclaveStrings.text("Block Guests")
         case .allowUnmute: return ConclaveStrings.text("Allow Participants to Unmute")
         case .allowVideo: return ConclaveStrings.text("Allow Participants to Turn On Video")
+        case .allowScreenShare: return ConclaveStrings.text("Allow Participants to Share Their Screen")
         case .allowChat: return ConclaveStrings.text("Allow Chat")
         case .directMessages: return ConclaveStrings.text("Allow Private Messages")
         case .photos: return ConclaveStrings.text("Allow Images")
@@ -25,6 +26,7 @@ enum HostText {
         switch id {
         case .allowUnmute: return ConclaveStrings.text("Unmute")
         case .allowVideo: return ConclaveStrings.text("Turn On Video")
+        case .allowScreenShare: return ConclaveStrings.text("Share Their Screen")
         case .allowChat: return ConclaveStrings.text("Chat")
         case .directMessages: return ConclaveStrings.text("Message Privately")
         case .photos: return ConclaveStrings.text("Send Images")
@@ -40,6 +42,7 @@ enum HostText {
         case .blockGuests: return ConclaveSymbols.personFillXmark
         case .allowUnmute: return ConclaveSymbols.mic
         case .allowVideo: return ConclaveSymbols.video
+        case .allowScreenShare: return ConclaveSymbols.rectangleOnRectangle
         case .allowChat: return ConclaveSymbols.message
         case .directMessages: return ConclaveSymbols.personCropCircle
         case .photos: return ConclaveSymbols.photo

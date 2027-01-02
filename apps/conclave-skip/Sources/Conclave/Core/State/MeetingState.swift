@@ -170,7 +170,7 @@ final class MeetingState {
         didSet { onControlsInputChanged?(); onHostInputChanged?() }
     }
     var isParticipantScreenShareAllowed: Bool = true {
-        didSet { onShellInputChanged?() }
+        didSet { onShellInputChanged?(); onHostInputChanged?() }
     }
 
     var isChatImageUploading: Bool = false

@@ -877,6 +877,9 @@
     "Allow Chat" : {
       "extractionState" : "manual"
     },
+    "Allow Participants to Share Their Screen" : {
+      "extractionState" : "manual"
+    },
     "Allow Participants to Turn On Video" : {
       "extractionState" : "manual"
     },
@@ -5059,6 +5062,9 @@
       "extractionState" : "manual"
     },
     "Share Screen" : {
+      "extractionState" : "manual"
+    },
+    "Share Their Screen" : {
       "extractionState" : "manual"
     },
     "Share Webinar Link" : {

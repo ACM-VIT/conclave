@@ -5055,6 +5055,9 @@ final class MeetingViewModel {
             if let videoAllowed = policies.participantVideoAllowed {
                 state.isParticipantVideoAllowed = videoAllowed
             }
+            if let screenShareAllowed = policies.participantScreenShareAllowed {
+                state.isParticipantScreenShareAllowed = screenShareAllowed
+            }
         }
 
         if let access = snapshot.access {
@@ -8801,6 +8804,7 @@ final class MeetingViewModel {
             isNoGuests: state.isNoGuests,
             isParticipantUnmuteAllowed: state.isParticipantUnmuteAllowed,
             isParticipantVideoAllowed: state.isParticipantVideoAllowed,
+            isParticipantScreenShareAllowed: state.isParticipantScreenShareAllowed,
             isChatLocked: state.isChatLocked,
             isDmEnabled: state.isDmEnabled,
             isImageAttachmentsEnabled: state.isImageAttachmentsEnabled,
@@ -8994,9 +8998,11 @@ final class MeetingViewModel {
         case .blockGuests:
             toggleNoGuests(onResult: finish)
         case .allowUnmute:
-            setParticipantMediaPermissions(unmuteAllowed: on, videoAllowed: nil, onResult: finish)
+            setParticipantMediaPermissions(ParticipantMediaPermissionsRequest(unmuteAllowed: on), onResult: finish)
         case .allowVideo:
-            setParticipantMediaPermissions(unmuteAllowed: nil, videoAllowed: on, onResult: finish)
+            setParticipantMediaPermissions(ParticipantMediaPermissionsRequest(videoAllowed: on), onResult: finish)
+        case .allowScreenShare:
+            setParticipantMediaPermissions(ParticipantMediaPermissionsRequest(screenShareAllowed: on), onResult: finish)
         case .allowChat:
             toggleChatLock(onResult: finish)
         case .directMessages:
@@ -14300,7 +14306,7 @@ final class MeetingViewModel {
         }
     }
 
-    func setParticipantMediaPermissions(unmuteAllowed: Bool?, videoAllowed: Bool?, onResult: ((HostActionResult) -> Void)? = nil) {
+    func setParticipantMediaPermissions(_ request: ParticipantMediaPermissionsRequest, onResult: ((HostActionResult) -> Void)? = nil) {
         let actionKey = "mediaPermissions"
         guard let actionToken = beginAdminAction(actionKey) else {
             onResult?(HostActionResult.cancelled)
@@ -14311,8 +14317,7 @@ final class MeetingViewModel {
             defer { finishAdminAction(actionKey, token: actionToken) }
             guard isCurrentJoinedCall(actionContext) else { onResult?(HostActionResult.interrupted); return }
             do {
-                let response = try await socketManager.setParticipantMediaPermissions(unmuteAllowed: unmuteAllowed,
-                                                                                       videoAllowed: videoAllowed)
+                let response = try await socketManager.setParticipantMediaPermissions(request)
                 guard isCurrentJoinedCall(actionContext) else { onResult?(HostActionResult.interrupted); return }
                 if let error = response.error?.trimmingCharacters(in: .whitespacesAndNewlines), !error.isEmpty {
                     throw MeetingActionResponseError(message: error)
@@ -14322,6 +14327,7 @@ final class MeetingViewModel {
                 }
                 if let allowed = response.unmuteAllowed { state.isParticipantUnmuteAllowed = allowed }
                 if let allowed = response.videoAllowed { state.isParticipantVideoAllowed = allowed }
+                if let allowed = response.screenShareAllowed { state.isParticipantScreenShareAllowed = allowed }
                 onResult?(HostActionResult.completed)
             } catch {
                 reportHostError(error, context: actionContext, onResult: onResult)
