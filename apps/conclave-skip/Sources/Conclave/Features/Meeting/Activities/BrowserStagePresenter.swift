@@ -689,7 +689,8 @@ enum BrowserStageFixtures {
         let recovering = state(named: raw) == BrowserStageFixtureState.reconnecting
         return StageInputs.make(
             callSession: base.callSession, isInCall: base.isInCall, localUserId: base.localUserId, roomLabel: base.roomLabel,
-            meetingLink: base.meetingLink, participants: base.participants, viewMode: base.viewMode, viewMaxTiles: base.viewMaxTiles,
+            meetingLink: base.meetingLink, isWebinarEnabled: base.isWebinarEnabled, viewerLink: base.viewerLink,
+            viewerCount: base.viewerCount, participants: base.participants, viewMode: base.viewMode, viewMaxTiles: base.viewMaxTiles,
             hideTilesWithoutVideo: base.hideTilesWithoutVideo, selfViewMode: base.selfViewMode, selfViewCorner: base.selfViewCorner,
             pinnedUserId: base.pinnedUserId, activeAppId: "", activeAppName: "", isBrowserActive: true, isGameActive: false,
             gameName: "", screenShareUserId: base.screenShareUserId, isLocalScreenSharing: base.isLocalScreenSharing,

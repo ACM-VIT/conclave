@@ -69,7 +69,8 @@ struct CallRoot: View {
         .ignoresSafeArea(.keyboard)
         .environment(\.colorScheme, .dark)
         .onGeometryChange(for: CGSize.self) { proxy in proxy.size } action: { size in rootSize = size }
-        .modifier(NativePanelInspectorHost(coordinator: shell.panels, adapter: panelHost, window: window) { presentation, resolved in
+        .modifier(NativePanelInspectorHost(coordinator: shell.panels, adapter: panelHost, window: window,
+                                           foot: StageCanvasMetrics.panelFoot) { presentation, resolved in
             CallPanelContent(shell: shell, people: people, adapter: panelHost, presentation: presentation, resolved: resolved,
                              activitySession: activitySession, stage: stage,
                              webinarLinkProvider: CallRootWebinarLink.provider(webinarLinkProvider, people: people))
@@ -79,6 +80,9 @@ struct CallRoot: View {
                              activitySession: activitySession, stage: stage,
                              webinarLinkProvider: CallRootWebinarLink.provider(webinarLinkProvider, people: people))
         })
+        .overlay {
+            StageControlsLayer(shell: shell, stage: stage, chrome: chromeVisibility, forceScreenReader: forceScreenReader)
+        }
         .appStageDiscardPrompt(host: shell.panels.snapshot.current?.panel == .activities ? nil : activitySession?.appHost)
         .conclaveCallAppearance()
 

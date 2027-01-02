@@ -2,13 +2,24 @@ package conclave.module
 
 import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.VerticalDivider
@@ -232,6 +243,7 @@ internal fun NativePanelHost(
     focus: PanelInvokerFocus,
     readout: PanelHostReadout,
     inCallRoot: Boolean = true,
+    controls: (@Composable () -> Unit)? = null,
     systemBars: @Composable (PanelBarInputs) -> Unit,
     stage: @Composable (coverage: PanelStageCoverage) -> Unit,
     panel: @Composable (session: Int, request: PanelRequest, decision: PanelHostDecision, variant: InCallPageVariant) -> Unit,
@@ -282,11 +294,21 @@ internal fun NativePanelHost(
             }
 
             if (sidePane && request != null && decision != null && movablePanel != null) {
-                PanelSidePane(decision, back, rightToLeft) {
+                PanelSidePane(decision, back, rightToLeft, aboveControls = controls != null) {
                     if (!state.isDismissing) {
                         key(state.session, request.presentationID) { movablePanel(InCallPageVariant.SidePane, decision) }
                     }
                 }
+            }
+        }
+        if (controls != null) {
+            Box(
+                Modifier.fillMaxSize()
+                    .semantics { if (covered) hideFromAccessibility() }
+                    .focusProperties { onEnter = { if (covered) cancelFocusChange() } }
+                    .focusGroup()
+            ) {
+                controls()
             }
         }
         if (overlay && request != null && decision != null && movablePanel != null) {
@@ -349,9 +371,19 @@ internal fun NativePanelHost(
 }
 
 @Composable
-private fun PanelSidePane(decision: PanelHostDecision, back: PanelBackProgress, rightToLeft: Boolean, content: @Composable () -> Unit) {
+private fun PanelSidePane(
+    decision: PanelHostDecision, back: PanelBackProgress, rightToLeft: Boolean, aboveControls: Boolean, content: @Composable () -> Unit,
+) {
+    val foot = if (aboveControls) {
+        val height = StageCanvasMetrics.PANEL_FOOT_DP.dp
+        Modifier.background(LocalConclaveExtendedColors.current.stage)
+            .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Bottom))
+            .padding(bottom = height).consumeWindowInsets(PaddingValues(bottom = height))
+    } else {
+        Modifier
+    }
     HostingTheme(inCall = decision.inCallAppearance) {
-        Row(Modifier.fillMaxHeight().testTag("panel.sidePane")
+        Row(Modifier.fillMaxHeight().then(foot).testTag("panel.sidePane")
             .graphicsLayer { translationX = back.paneTranslationDp(rightToLeft) * 1.dp.toPx() }) {
             VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Surface(
