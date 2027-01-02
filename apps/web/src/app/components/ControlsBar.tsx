@@ -26,6 +26,7 @@ import {
   type KeyboardEvent,
   type MouseEvent,
   type SetStateAction,
+  type RefObject,
 } from "react";
 import { Drawer } from "vaul";
 import { Avatar, ControlButton } from "@conclave/ui-tokens/web";
@@ -90,6 +91,7 @@ function MediaClusterButton({
   d,
   isMenuOpen,
   onMenuOpenChange,
+  buttonRef,
   disabled,
   audio,
   video,
@@ -97,6 +99,7 @@ function MediaClusterButton({
   d: ControlDescriptor;
   isMenuOpen: boolean;
   onMenuOpenChange: (isOpen: boolean) => void;
+  buttonRef?: RefObject<HTMLButtonElement | null>;
   disabled?: boolean;
   audio?: Pick<
     MediaControlClusterProps,
@@ -114,6 +117,7 @@ function MediaClusterButton({
 }) {
   const cluster = (
     <MediaControlCluster
+      mainButtonRef={buttonRef}
       kind={d.id === "mic" ? "mic" : "video"}
       isOpen={isMenuOpen}
       onOpenChange={onMenuOpenChange}
@@ -520,6 +524,17 @@ function useClickOutside(
   }, [open, ref, close]);
 }
 
+function useCloseOnEscape(open: boolean, close: () => void) {
+  useEffect(() => {
+    if (!open) return;
+    const handler = ({ key, defaultPrevented }: globalThis.KeyboardEvent) => {
+      if (key === "Escape" && !defaultPrevented) close();
+    };
+    document.addEventListener("keydown", handler);
+    return () => document.removeEventListener("keydown", handler);
+  }, [open, close]);
+}
+
 function LeaveControl({
   onLeave,
   onEndForEveryone,
@@ -633,6 +648,7 @@ function ControlsBar(props: ControlsBarProps) {
     isMirrorCamera,
     onToggleMirror,
     onToggleDeviceSettings,
+    mutedTalkNote,
   } = props;
   const hasAudioDevicePicker = Boolean(
     onAudioInputDeviceChange ||
@@ -674,11 +690,16 @@ function ControlsBar(props: ControlsBarProps) {
   if (leaveMenuOpen && !endForEveryone) setLeaveMenuOpen(false);
   const reactionRef = useRef<HTMLDivElement>(null);
   const moreRef = useRef<HTMLDivElement>(null);
+  const micRef = useRef<HTMLDivElement>(null);
+  const micButtonRef = useRef<HTMLButtonElement>(null);
   const browserRef = useRef<HTMLDivElement>(null);
 
   useClickOutside(reactionsOpen, reactionRef, () => setReactionsOpen(false));
   useClickOutside(moreOpen && !compact, moreRef, () => setMoreOpen(false));
   useClickOutside(browserOpen, browserRef, () => setBrowserOpen(false));
+  useCloseOnEscape(reactionsOpen, () => setReactionsOpen(false));
+  useCloseOnEscape(browserOpen, () => setBrowserOpen(false));
+  useCloseOnEscape(moreOpen && !compact && !browserOpen, () => setMoreOpen(false));
 
   const moreRows = config.overflow.filter((row) => !row.paletteOnly);
 
@@ -694,7 +715,8 @@ function ControlsBar(props: ControlsBarProps) {
     !dockFlyoutOpen &&
     !leaveMenuOpen &&
     !micMenuOpen &&
-    !cameraMenuOpen;
+    !cameraMenuOpen &&
+    !mutedTalkNote?.isShown;
   const filtersTip = useOneTimeHint("more-filters", {
     enabled: mayShowTips && !compact && hasEffects,
     delay: 1800,
@@ -851,22 +873,37 @@ function ControlsBar(props: ControlsBarProps) {
 
       <div className="flex flex-1 items-center justify-center justify-self-center gap-2.5">
         {config.center.map((d) => {
-          if (d.id === "mic" && hasAudioDevicePicker && !compact) {
+          if (d.id === "mic") {
+            const isCluster = hasAudioDevicePicker && !compact;
             return (
-              <MediaClusterButton
-                key={d.id}
-                d={d}
-                isMenuOpen={micMenuOpen}
-                onMenuOpenChange={setMicMenuOpen}
-                audio={{
-                  selectedAudioInputDeviceId,
-                  selectedAudioOutputDeviceId,
-                  onAudioInputDeviceChange,
-                  onAudioOutputDeviceChange,
-                  isNoiseCancellationEnabled,
-                  onToggleNoiseCancellation,
-                }}
-              />
+              <div key={d.id} ref={micRef} className="relative flex">
+                {mutedTalkNote?.isShown ? (
+                  <Coachmark
+                    anchorRef={isCluster ? micButtonRef : micRef}
+                    title="You're muted"
+                    width="w-max"
+                    onDismiss={mutedTalkNote.dismiss}
+                  />
+                ) : null}
+                {isCluster ? (
+                  <MediaClusterButton
+                    d={d}
+                    buttonRef={micButtonRef}
+                    isMenuOpen={micMenuOpen}
+                    onMenuOpenChange={setMicMenuOpen}
+                    audio={{
+                      selectedAudioInputDeviceId,
+                      selectedAudioOutputDeviceId,
+                      onAudioInputDeviceChange,
+                      onAudioOutputDeviceChange,
+                      isNoiseCancellationEnabled,
+                      onToggleNoiseCancellation,
+                    }}
+                  />
+                ) : (
+                  <BarButton d={d} />
+                )}
+              </div>
             );
           }
           if (d.id === "camera" && hasVideoDevicePicker && !compact) {
@@ -894,6 +931,7 @@ function ControlsBar(props: ControlsBarProps) {
               <ControlButton
                 icon={Smile}
                 variant={reactionsOpen ? "active" : "default"}
+                expanded={reactionsOpen}
                 size={48}
                 iconSize={ICON}
                 label="Reactions"
@@ -944,6 +982,7 @@ function ControlsBar(props: ControlsBarProps) {
           <ControlButton
             icon={MoreHorizontal}
             variant={moreOpen ? "active" : "default"}
+            expanded={moreOpen}
             size={48}
             iconSize={ICON}
             label="More options"

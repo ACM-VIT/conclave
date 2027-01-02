@@ -5,7 +5,7 @@ import Testing
 
 @MainActor
 struct SocketIORecoveryTests {
-    @Test func transportLossIsReportedBeforeTheNextNamespaceConnect() async throws {
+    @Test func aLostTransportIsReportedOnceAndTheLibraryDoesNotReconnect() async throws {
         let adapter = SocketIOManager()
         defer { adapter.disconnect() }
         var events: [String] = []
@@ -16,13 +16,11 @@ struct SocketIORecoveryTests {
         #expect(adapter.isConnected)
         #expect(events == ["connected"])
 
-        socket.setReconnecting(reason: "transport close")
+        let manager = try #require(socket.manager as? SocketManager)
+        manager.engineDidClose(reason: "transport close")
+        #expect(await settle { events == ["connected", "disconnected"] })
         #expect(!adapter.isConnected)
-        #expect(events == ["connected", "disconnected"])
-
-        socket.didConnect(toNamespace: "/", payload: nil)
-        #expect(adapter.isConnected)
-        #expect(events == ["connected", "disconnected", "connected"])
+        #expect(!manager.reconnects)
     }
 
     @Test func aServerNamespaceDisconnectHasTheSameReasonOnBothPlatforms() async throws {

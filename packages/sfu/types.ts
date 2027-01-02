@@ -14,6 +14,7 @@ import type {
 import type { Socket } from "socket.io";
 import type { SharedBrowserProvider } from "@conclave/meeting-core/shared-browser";
 import type { JoinRoomAnswerFields } from "@conclave/meeting-core/join-room-answer";
+import type { PresenterName } from "@conclave/meeting-core/public-name";
 import type { JoinTransports, JoinTransportsRequest } from "@conclave/meeting-core/join-transports";
 import type {
   ClientMediaCapabilities,
@@ -142,6 +143,7 @@ export interface ProduceData {
   appData: {
     type: "webcam" | "screen";
     paused?: boolean;
+    takeOverFrom?: string;
     webcamReceiverCapacityTransition?: {
       fromProducerId: string;
       nonce: string;
@@ -151,6 +153,12 @@ export interface ProduceData {
 
 export interface ProduceResponse {
   producerId: string;
+}
+
+export interface ProduceRefusal {
+  error: string;
+  code?: string;
+  presenter?: PresenterName;
 }
 
 export interface ConsumeData {

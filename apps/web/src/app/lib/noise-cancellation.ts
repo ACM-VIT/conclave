@@ -75,7 +75,7 @@ const fetchWasmBinary = async (url: string): Promise<ArrayBuffer> => {
 
 let rnnoiseWasmPromise: Promise<ArrayBuffer> | null = null;
 
-const loadRnnoiseWasm = (): Promise<ArrayBuffer> => {
+export const loadRnnoiseWasm = (): Promise<ArrayBuffer> => {
   if (!rnnoiseWasmPromise) {
     rnnoiseWasmPromise = (async () => {
       const simdSupported = WebAssembly.validate(WASM_SIMD_PROBE);
@@ -292,6 +292,9 @@ export const getNoiseCancellationSourceTrack = (
   track?: MediaStreamTrack | null,
 ): MediaStreamTrack | null =>
   track ? outputTrackPipelines.get(track)?.sourceTrack ?? null : null;
+
+export const getNoiseCancellationContext = (sourceTrack: MediaStreamTrack): AudioContext | null =>
+  sourceTrackPipelines.get(sourceTrack)?.context ?? null;
 
 const getNoiseCancellationOutputTrack = (
   track?: MediaStreamTrack | null,

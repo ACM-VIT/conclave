@@ -1,10 +1,17 @@
+import { HAS_TO_ASK_TO_JOIN } from "@conclave/meeting-core/host-commands";
 import type { Client } from "../../config/classes/Client.js";
 import type { Room } from "../../config/classes/Room.js";
 import { getSocketAuthUser } from "../socket/auth.js";
 
 export const SUPER_ADMIN_REMOVAL_ERROR = "Super admins cannot be removed";
-export const NO_ONE_ADMITTED_ERROR =
-  "No one was let in. A guest who is not in the meeting has to ask to join first.";
+export const OWNER_REMOVAL_ERROR = "The meeting's owner can't be removed.";
+export const OWNER_DEMOTION_ERROR = "The meeting's owner stays a host.";
+export const OWNER_TRANSFER_ERROR = "Only the meeting's owner can hand it over.";
+export const NO_ONE_ADMITTED = {
+  success: false as const,
+  code: HAS_TO_ASK_TO_JOIN,
+  error: "No one was let in. A guest who is not in the meeting has to ask to join first.",
+};
 
 // A host's admission or stage invite that the room's decision record could
 // not keep, because it holds only refusals. Nothing changed.

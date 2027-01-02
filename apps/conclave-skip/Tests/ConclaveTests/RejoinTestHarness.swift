@@ -68,7 +68,15 @@ final class RejoinHarness {
     func answerJoins(existingProducers: [ProducerInfo] = []) {
         media.isConfigured = false
         viewModel.socketManager.testProducers = existingProducers
-        viewModel.testJoinResponse = JoinRoomResponse(
+        viewModel.testJoinResponse = Self.joinAnswer(existingProducers: existingProducers)
+    }
+
+    func answerRejoins() {
+        if viewModel.testJoinResponse == nil { viewModel.testJoinResponse = Self.joinAnswer() }
+    }
+
+    private static func joinAnswer(existingProducers: [ProducerInfo] = []) -> JoinRoomResponse {
+        JoinRoomResponse(
             rtpCapabilities: RtpCapabilities(codecs: nil, headerExtensions: nil),
             existingProducers: existingProducers,
             status: "joined",
@@ -106,11 +114,9 @@ final class RejoinHarness {
     }
 
     func rejoin() async -> Bool {
-        viewModel.state.connectionState = .reconnecting
-        viewModel.state.isRecoveringConnection = true
-        viewModel.shouldRejoinAfterReconnect = true
+        answerRejoins()
         let heldBefore = calls.heldCount(Self.joinTeardown)
-        await viewModel.rejoinIfPossible()
+        viewModel.recoverLostLine()
         return await settle { self.calls.heldCount(Self.joinTeardown) == heldBefore + 1 }
     }
 
@@ -123,8 +129,7 @@ final class RejoinHarness {
 
     func markJoined() {
         viewModel.state.connectionState = .joined
-        viewModel.state.isRecoveringConnection = false
-        viewModel.isRejoinInFlight = false
+        viewModel.endRecovery()
     }
 
     var joinAttemptCount: Int { calls.count(Self.joinTeardown) }
@@ -233,6 +238,7 @@ final class RejoinHarness {
             type: nil,
             action: "closed",
             reason: nil,
+            replacedBy: nil,
             producers: [AdminMediaProducer(producerId: producerId, kind: kind, type: type)]
         ))
         return await settle { self.viewModel.state.errorMessage != nil }

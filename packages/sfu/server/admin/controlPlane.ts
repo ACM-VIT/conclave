@@ -8,10 +8,11 @@ import type {
   ProducerKey,
   ProducerType,
 } from "../../config/classes/Client.js";
+import { config } from "../../config/config.js";
 import type { AdmissionScope } from "../../config/classes/AdmissionLedger.js";
 import type { HostBasis, Room, SettledWaitingRequest, WaitingRequest } from "../../config/classes/Room.js";
 import type { AppsAwarenessData } from "../../types.js";
-import { UNNAMED_PARTICIPANT } from "@conclave/meeting-core/public-name";
+import { UNNAMED_PARTICIPANT, type PresenterName } from "@conclave/meeting-core/public-name";
 import { z } from "zod";
 import { isGuestUserKey } from "../identity.js";
 import { cleanupRoom, getRoomChannelId, withDeadline } from "../rooms.js";
@@ -87,6 +88,7 @@ export type RoomSnapshot = {
     reactionsDisabled: boolean;
     participantUnmuteAllowed: boolean;
     participantVideoAllowed: boolean;
+    participantScreenShareAllowed: boolean;
     requiresMeetingInviteCode: boolean;
   };
   access: {
@@ -165,6 +167,7 @@ export type RoomPolicyUpdate = {
   reactionsDisabled?: boolean;
   participantUnmuteAllowed?: boolean;
   participantVideoAllowed?: boolean;
+  participantScreenShareAllowed?: boolean;
 };
 
 type ProducerInfo = ReturnType<Client["getProducerInfos"]>[number];
@@ -198,6 +201,22 @@ const activateHostSeat = (room: Room, seat: Admin, joining: ConnectionContext | 
   }
 };
 
+const settleDemotedSeats = (room: Room, demoted: readonly Client[]): void => {
+  for (const seat of demoted) {
+    const context = getSocketContext(seat.socket);
+    if (!context) continue;
+    grantWebinarQaList(context.state, room, seat);
+    closeMediaNotAllowed(context.io, context.state, room, seat);
+  }
+};
+
+export const takeHostAway = (room: Room, userKey: string): Client[] => {
+  const demoted = room.demoteToParticipant(userKey);
+  settleDemotedSeats(room, demoted);
+  tellWaitingWhoHosts(room);
+  return demoted;
+};
+
 export const applyHostGrant = (
   room: Room,
   grant: HostGrant,
@@ -210,10 +229,7 @@ export const applyHostGrant = (
   if (room.hostReasonOf(grant.userKey, grant.guestProof) === "owner") {
     const demoted = room.welcomeOwner(grant.userKey);
     room.tellOwnerTookOver(demoted);
-    for (const seat of demoted) {
-      const context = getSocketContext(seat.socket);
-      if (context) grantWebinarQaList(context.state, room, seat);
-    }
+    settleDemotedSeats(room, demoted);
   }
   tellWaitingWhoHosts(room);
   if (promoted.length === 0) return promoted;
@@ -230,13 +246,13 @@ export const applyHostGrant = (
 };
 
 const promoteNextAdmin = (room: Room): Admin[] | null => {
-  const presentFirst = [...room.clients.values()].sort(
-    (one, other) => Number(room.isAbsent(one.id)) - Number(room.isAbsent(other.id)),
-  );
-  for (const client of presentFirst) {
-    if (client instanceof Admin || client.isObserver || client.isWebinarAttendee) continue;
+  const candidates = [...room.clients.values()].flatMap((client) => {
+    if (client instanceof Admin || client.isObserver || client.isWebinarAttendee) return [];
     const userKey = room.userKeysById.get(client.id);
-    if (!userKey) continue;
+    if (!userKey) return [];
+    return [{ userKey, rank: 2 * Number(room.isAbsent(client.id)) + Number(isGuestUserKey(userKey)) }];
+  });
+  for (const { userKey } of candidates.sort((one, other) => one.rank - other.rank)) {
     const promoted = applyHostGrant(room, { userKey, basis: "fallback" });
     if (promoted && promoted.length > 0) return promoted;
   }
@@ -279,6 +295,7 @@ export const ensureHost = (
           io.to(room.channelId).emit("adminUsersChanged", {
             roomId: room.id,
             hostUserIds: room.getAdminUserIds(),
+            ownerUserIds: room.getOwnerUserIds(),
           });
           return;
         }
@@ -326,6 +343,7 @@ export const ensureHost = (
   peers.emit("adminUsersChanged", {
     roomId: room.id,
     hostUserIds: room.getAdminUserIds(),
+    ownerUserIds: room.getOwnerUserIds(),
   });
 };
 
@@ -336,7 +354,7 @@ const toParticipantRole = (room: Room, client: Client): ParticipantRole => {
   return hostUserId === client.id ? "host" : "admin";
 };
 
-const toDisplayName = (room: Room, userId: string): string => {
+export const toDisplayName = (room: Room, userId: string): string => {
   return room.getDisplayNameForUser(userId) || UNNAMED_PARTICIPANT;
 };
 
@@ -473,6 +491,7 @@ export const toRoomSnapshot = (room: Room): RoomSnapshot => {
       reactionsDisabled: room.isReactionsDisabled,
       participantUnmuteAllowed: room.isParticipantUnmuteAllowed,
       participantVideoAllowed: room.isParticipantVideoAllowed,
+      participantScreenShareAllowed: room.isParticipantScreenShareAllowed,
       requiresMeetingInviteCode: room.requiresMeetingInviteCode,
     },
     access: toAccessLists(room),
@@ -734,6 +753,7 @@ export const closeClientProducers = (options: {
     types?: ProducerType[];
   };
   reason: string;
+  replacedBy?: PresenterName;
 }): {
   closedCount: number;
   closedProducers: Array<{
@@ -742,7 +762,7 @@ export const closeClientProducers = (options: {
     type: ProducerType;
   }>;
 } => {
-  const { io, state, room, userId, selector, reason } = options;
+  const { io, state, room, userId, selector, reason, replacedBy } = options;
   const target = room.getClient(userId);
   if (!target) {
     return { closedCount: 0, closedProducers: [] };
@@ -800,11 +820,48 @@ export const closeClientProducers = (options: {
       userId,
       action: "closed",
       reason,
+      ...(replacedBy ? { replacedBy } : {}),
       producers: closedProducers,
     });
   }
 
   return { closedCount: closedProducers.length, closedProducers };
+};
+
+const closeMediaNotAllowed = (
+  io: SocketIOServer,
+  state: SfuState,
+  room: Room,
+  client: Client,
+): void => {
+  if (client instanceof Admin || client.isObserver) return;
+  const isLive = (kind: MediaKind) => client.getProducer(kind, "webcam")?.paused === false;
+  const kinds: MediaKind[] = [];
+  if (!room.isParticipantUnmuteAllowed && isLive("audio")) kinds.push("audio");
+  if (!room.isParticipantVideoAllowed && isLive("video")) kinds.push("video");
+  const target = { io, state, room, userId: client.id };
+  if (kinds.length > 0) {
+    closeClientProducers({
+      ...target,
+      selector: { kinds, types: ["webcam"] },
+      reason: "Participant media permission revoked by host",
+    });
+  }
+  if (!room.isParticipantScreenShareAllowed) {
+    closeClientProducers({
+      ...target,
+      selector: { types: ["screen"] },
+      reason: "Screen sharing disabled by host",
+    });
+  }
+};
+
+const askWaitingToJoinNow = (room: Room): void => {
+  const policy = config.clientPolicies[room.clientId] ?? config.clientPolicies.default;
+  for (const request of room.takeRequestsNeedingNoHost(Boolean(policy?.useWaitingRoom))) {
+    request.socket.emit("joinApproved", { roomId: room.id });
+  }
+  publishLobby(room);
 };
 
 export const turnOff = (
@@ -867,6 +924,8 @@ export const applyRoomPolicyUpdate = (
       roomId: room.id,
     });
   }
+
+  if (changed.locked === false || changed.noGuests === false) askWaitingToJoinNow(room);
 
   if (
     typeof update.ttsDisabled === "boolean" &&
@@ -932,46 +991,22 @@ export const applyRoomPolicyUpdate = (
     participantMediaPermissionsChanged = true;
   }
 
+  if (
+    typeof update.participantScreenShareAllowed === "boolean" &&
+    update.participantScreenShareAllowed !== room.isParticipantScreenShareAllowed
+  ) {
+    room.setParticipantScreenShareAllowed(update.participantScreenShareAllowed);
+    changed.participantScreenShareAllowed = update.participantScreenShareAllowed;
+    participantMediaPermissionsChanged = true;
+  }
+
   if (participantMediaPermissionsChanged) {
-    const revokedKinds: MediaKind[] = [];
-    if (changed.participantUnmuteAllowed === false) {
-      revokedKinds.push("audio");
-    }
-    if (changed.participantVideoAllowed === false) {
-      revokedKinds.push("video");
-    }
-
-    if (revokedKinds.length > 0) {
-      for (const client of room.clients.values()) {
-        if (client instanceof Admin || client.isObserver) {
-          continue;
-        }
-
-        const activeRevokedKinds = revokedKinds.filter((kind) => {
-          const producer = client.getProducer(kind, "webcam");
-          return Boolean(producer && !producer.paused);
-        });
-        if (activeRevokedKinds.length === 0) {
-          continue;
-        }
-
-        closeClientProducers({
-          io,
-          state,
-          room,
-          userId: client.id,
-          selector: {
-            kinds: activeRevokedKinds,
-            types: ["webcam"],
-          },
-          reason: "Participant media permission revoked by host",
-        });
-      }
-    }
+    for (const client of room.clients.values()) closeMediaNotAllowed(io, state, room, client);
 
     io.to(room.channelId).emit("participantMediaPermissionsChanged", {
       unmuteAllowed: room.isParticipantUnmuteAllowed,
       videoAllowed: room.isParticipantVideoAllowed,
+      screenShareAllowed: room.isParticipantScreenShareAllowed,
       roomId: room.id,
     });
   }

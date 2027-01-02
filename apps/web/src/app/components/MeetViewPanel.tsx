@@ -13,6 +13,7 @@ import {
 import type { Dispatch, SetStateAction } from "react";
 import { Switch } from "@conclave/ui-tokens/web";
 import {
+  chooseMeetViewMode,
   clampMeetViewTiles,
   MEET_VIEW_MAX_TILES,
   MEET_VIEW_MIN_TILES,
@@ -102,7 +103,7 @@ export default function MeetViewPanel({
   onClose,
 }: MeetViewPanelProps) {
   const setMode = (mode: MeetViewMode) => {
-    onSettingsChange((current) => ({ ...current, mode }));
+    onSettingsChange((current) => chooseMeetViewMode(current, mode));
   };
 
   const setMaxTiles = (value: number) => {

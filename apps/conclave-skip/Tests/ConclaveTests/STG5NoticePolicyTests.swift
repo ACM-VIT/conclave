@@ -22,7 +22,7 @@ struct STG5NoticePolicyTests {
                       knockSound: Bool = false, handSound: Bool = false) -> StageNoticeInputs {
         StageNoticeInputs.make(callSession: 1, isAttendee: isAttendee, isHost: isHost, localUserId: "you", participantCount: count,
                                hasInitialPresenceSnapshot: snapshot, isOffline: isOffline, isCaptivePortal: isCaptivePortal,
-                               isRecovering: isRecovering, reconnectAttempt: attempt, reconnectAttemptLimit: 5,
+                               isRecovering: isRecovering, reconnectAttempt: attempt,
                                isRecoveryAttemptInFlight: inFlight, isOnHold: isOnHold, pendingUserIds: pending,
                                pendingFirstName: pending.isEmpty ? "" : "Sam", liveNotesProviders: liveNotes, catchUpMinutes: catchUp,
                                isAudioOnly: isAudioOnly, connectionQuality: quality, knockSoundOn: knockSound,
@@ -212,14 +212,14 @@ struct STG5NoticePolicyTests {
         #expect(knock?.actions.map(\.id) == [NoticeAction.view, NoticeAction.admitAll])
         #expect(knock?.announcement == NoticeAnnouncement.assertiveOnce && knock?.isDismissible == false)
         let attempt = StageFixtureSession(state: .reconnecting2).stage.banner
-        #expect(attempt?.kind == NoticeKind.reconnecting && attempt?.count == 2 && attempt?.total == 5)
+        #expect(attempt?.kind == NoticeKind.reconnecting)
         #expect(attempt?.actions == [NoticeAction.make(NoticeAction.retryRecovery, isEnabled: true)])
         let inFlight = StageFixtureSession(state: .reconnectingInFlight).stage.banner
         #expect(inFlight?.actions == [NoticeAction.make(NoticeAction.retryRecovery, isEnabled: false)])
 
         let center = MeetingNoticeCenter()
         _ = center.applyState(host(isRecovering: true, attempt: 1), nowMillis: 0)
-        #expect(center.banner?.count == 0 && center.banner?.actions.isEmpty == true)
+        #expect(center.banner?.kind == NoticeKind.reconnecting && center.banner?.actions.isEmpty == true)
 
         let quiet = StageNoticeInputs.make(callSession: 1, isRecovering: true, isResumingFromBackground: true)
         #expect(MeetingNoticePolicy.bannerCandidates(quiet, hostNotice: nil, currentPanel: "",
@@ -504,6 +504,24 @@ struct STG5NoticePolicyTests {
         stage.post(StageEvent.make(kind: StageEventKind.lostHost))
         #expect(stage.feedbackState.token.kind == .lostHost)
         #expect(stage.toast?.kind == NoticeKind.hostMutedYou)
+    }
+
+    @Test func losingTheShareNamesTheNewPresenterOrSaysAHostDidIt() throws {
+        func toast(_ replacedBy: String) throws -> MeetingNotice? {
+            let json = "{\"roomId\":\"room-a\",\"userId\":\"you\",\"action\":\"closed\"" + replacedBy
+                + ",\"producers\":[{\"producerId\":\"p1\",\"kind\":\"video\",\"type\":\"screen\"},"
+                + "{\"producerId\":\"p2\",\"kind\":\"audio\",\"type\":\"screen\"}]}"
+            let lost = try JSONDecoder().decode(AdminMediaEnforcedNotification.self, from: Data(json.utf8))
+            let center = MeetingNoticeCenter()
+            _ = center.applyState(host(), nowMillis: 0)
+            for event in MeetingNoticePolicy.events(forEnforcedMedia: lost) { _ = center.post(event, nowMillis: 0) }
+            #expect(center.queue.isEmpty)
+            return center.toast
+        }
+
+        let replaced = try toast(",\"replacedBy\":{\"userId\":\"amara\",\"displayName\":\"Amara\"}")
+        #expect(replaced?.kind == NoticeKind.presenterReplaced && replaced?.name == "Amara")
+        #expect(try toast("")?.kind == NoticeKind.hostStoppedShare)
     }
 
     @Test func recoveryPostsReconnectingAndReconnectedAnnouncements() {

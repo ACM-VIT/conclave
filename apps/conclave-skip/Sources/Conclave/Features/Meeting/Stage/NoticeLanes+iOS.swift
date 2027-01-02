@@ -194,11 +194,7 @@ enum NoticeCopy {
         case NoticeKind.offline:
             return ConclaveStrings.text("You’re offline. We’ll reconnect when your connection is back.")
         case NoticeKind.reconnecting:
-            let title = ConclaveStrings.text("Reconnecting to the meeting…")
-            if notice.count > 0 {
-                return title + "\n" + ConclaveStrings.format("Attempt %lld of %lld", notice.count, notice.total)
-            }
-            return title
+            return ConclaveStrings.text("Reconnecting to the meeting…")
         case NoticeKind.serverRestart:
             if !notice.serverText.isEmpty { return notice.serverText }
             return ConclaveStrings.text("The meeting server is restarting. You’ll be reconnected automatically.")
@@ -302,6 +298,8 @@ enum NoticeCopy {
             return ConclaveStrings.text("A host lowered your hand.")
         case NoticeKind.hostStoppedShare:
             return ConclaveStrings.text("A host stopped your screen share.")
+        case NoticeKind.presenterReplaced:
+            return ConclaveStrings.format("%@ is presenting now", notice.name)
         case NoticeKind.becameHost:
             return ConclaveStrings.text("You’re now a host.")
         case NoticeKind.lostHost:

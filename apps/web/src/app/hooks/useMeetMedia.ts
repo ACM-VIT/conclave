@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import type { Socket } from "socket.io-client";
 import type { Device } from "mediasoup-client";
 import {
@@ -45,6 +45,16 @@ import {
 } from "../lib/media-captures";
 import { createCameraSession, type CameraCaptureHolder, type CameraSession } from "../lib/camera-session";
 import { captureOrDefault } from "../lib/picked-device";
+import { detectBrowserFamily } from "../lib/blocked-media";
+import {
+  connectedDevice,
+  deviceBehind,
+  followsSystem,
+  isSameDeviceList,
+  runsOn,
+  systemMicrophone,
+  type ConnectedDevice,
+} from "../lib/device-changes";
 import { installProducer } from "../lib/producer-slot";
 import type { DeviceIntentStore } from "../lib/device-intent";
 import { deviceClaims, type DeviceClaim } from "../lib/device-claim";
@@ -55,6 +65,7 @@ import {
   mergeMediaDeviceError,
   type MediaDeviceFailures,
 } from "../lib/utils";
+import { presentingNow, ScreenShareTakenError } from "../lib/screen-share-taken";
 import { acquireLocalTracks, settleLocalTracks } from "../lib/media-acquisition";
 import {
   createCapturedSurfaceControlState,
@@ -130,6 +141,7 @@ import {
   type WebcamTopologyReplacementTarget,
 } from "../lib/webcam-topology-transition";
 import type { ConnectionQualityStats } from "./useConnectionQuality";
+import { useOwnScreenShare } from "./useOwnScreenShare";
 import { logCallError } from "../lib/call-error-capture";
 
 interface UseMeetMediaOptions {
@@ -145,11 +157,12 @@ interface UseMeetMediaOptions {
   setIsCameraOff: (value: boolean) => void;
   cameraDisabled?: boolean;
   microphoneUnmuteDisabled?: boolean;
+  screenShareDisabledByHost?: boolean;
   cameraEnableDisabled?: boolean;
   isScreenSharing: boolean;
   setIsScreenSharing: (value: boolean) => void;
   activeScreenShareId: string | null;
-  setActiveScreenShareId: (value: string | null) => void;
+  setActiveScreenShareId: React.Dispatch<React.SetStateAction<string | null>>;
   localStream: MediaStream | null;
   setLocalStream: React.Dispatch<React.SetStateAction<MediaStream | null>>;
   setMeetError: React.Dispatch<React.SetStateAction<MeetError | null>>;
@@ -158,6 +171,7 @@ interface UseMeetMediaOptions {
   setSelectedAudioInputDeviceId: React.Dispatch<
     React.SetStateAction<string | undefined>
   >;
+  selectedAudioOutputDeviceId?: string;
   setSelectedAudioOutputDeviceId: React.Dispatch<
     React.SetStateAction<string | undefined>
   >;
@@ -212,6 +226,8 @@ interface UseMeetMediaOptions {
   mediaRecoveryBlockedRef?: React.MutableRefObject<boolean>;
   isPublishingJoinMedia?: boolean;
 }
+
+type MicrophoneSwitch = "switched" | "unused" | "failed";
 
 type MediaToggleAnswer = { success: boolean } | { error: string };
 
@@ -302,6 +318,10 @@ const hasInputDeviceId = (
 const getFallbackInputDeviceId = (devices: readonly MediaDeviceInfo[]) =>
   devices.find((device) => device.label && device.deviceId)?.deviceId;
 
+const mayAskForAnotherMicrophone = (): boolean => detectBrowserFamily(navigator.userAgent) === "firefox";
+
+const DEVICE_CHANGE_SETTLE_MS = 350;
+const CONNECTED_DEVICE_OFFER_MS = 20_000;
 const NOTIFICATION_REVERB_SECONDS = 0.9;
 const TOGGLE_MUTE_ACK_TIMEOUT_MS = 5000;
 const TOGGLE_CAMERA_ACK_TIMEOUT_MS = 5000;
@@ -533,6 +553,7 @@ export function useMeetMedia({
   setIsCameraOff,
   cameraDisabled = false,
   microphoneUnmuteDisabled = false,
+  screenShareDisabledByHost = false,
   cameraEnableDisabled = false,
   isScreenSharing,
   setIsScreenSharing,
@@ -544,6 +565,7 @@ export function useMeetMedia({
   setMediaError,
   selectedAudioInputDeviceId,
   setSelectedAudioInputDeviceId,
+  selectedAudioOutputDeviceId,
   setSelectedAudioOutputDeviceId,
   selectedVideoInputDeviceId,
   setSelectedVideoInputDeviceId,
@@ -868,8 +890,8 @@ export function useMeetMedia({
     cameraDisabled || cameraEnableDisabled,
   );
   cameraPublishingDisabledRef.current = cameraDisabled || cameraEnableDisabled;
-  const screenSharePublishingDisabledRef = useRef(cameraDisabled);
-  screenSharePublishingDisabledRef.current = cameraDisabled;
+  const screenSharePublishingDisabledRef = useRef(false);
+  screenSharePublishingDisabledRef.current = cameraDisabled || screenShareDisabledByHost;
   const isScreenSharingRef = useRef(isScreenSharing);
   useEffect(() => {
     isScreenSharingRef.current = isScreenSharing;
@@ -1505,6 +1527,16 @@ export function useMeetMedia({
     },
     [detachNoiseCancellationSourceHandler, intentionalTrackStopsRef]
   );
+  const ownScreenShare = useOwnScreenShare({
+    socketRef,
+    screenProducerRef,
+    screenAudioProducerRef,
+    screenShareStreamRef,
+    stopLocalTrack,
+    setIsScreenSharing,
+    setActiveScreenShareId,
+    setMeetError,
+  });
 
   const stopOwnTrack = useCallback(
     (track: MediaStreamTrack, generation: number) => {
@@ -1521,6 +1553,18 @@ export function useMeetMedia({
       setLocalStream(nextStream);
     },
     [localStreamRef, setLocalStream],
+  );
+
+  const adoptLocalStream = useCallback(
+    (stream: MediaStream | null) => {
+      const isGranted = (tracks: MediaStreamTrack[] = []) => tracks.some(({ readyState }) => readyState === "live");
+      commitLocalStream(stream);
+      setMediaState({
+        hasAudioPermission: isGranted(stream?.getAudioTracks()),
+        hasVideoPermission: isGranted(stream?.getVideoTracks()),
+      });
+    },
+    [commitLocalStream],
   );
 
   const commitAudioTrackToLocalStream = useCallback(
@@ -1540,6 +1584,7 @@ export function useMeetMedia({
         [];
       const nextStream = new MediaStream([...remainingTracks, audioTrack]);
       commitLocalStream(nextStream);
+      setMediaState((current) => (current.hasAudioPermission ? current : { ...current, hasAudioPermission: true }));
 
       if (options.stopReplacedTracks !== false) {
         previousStream?.getAudioTracks().forEach((track) => {
@@ -1568,6 +1613,7 @@ export function useMeetMedia({
     [captureFor],
   );
   const inputPicksRef = useRef({ audio: 0, video: 0 });
+  const lostMicrophoneIdRef = useRef<string | null>(null);
   const openDevices = useCallback(
     async (
       holder: CameraCaptureHolder,
@@ -1583,8 +1629,13 @@ export function useMeetMedia({
       );
       if (replacement && picks[replacement.kind] === inputPicksRef.current[replacement.kind]) {
         const { kind, missingId, deviceId } = replacement;
-        const select = kind === "audio" ? setSelectedAudioInputDeviceId : setSelectedVideoInputDeviceId;
-        select((current) => (current === missingId ? deviceId : current));
+        if (kind === "audio") {
+          const systemId = followsSystem(deviceId) ? deviceId : undefined;
+          lostMicrophoneIdRef.current = missingId;
+          setSelectedAudioInputDeviceId((current) => (current === missingId ? systemId : current));
+        } else {
+          setSelectedVideoInputDeviceId((current) => (current === missingId ? deviceId : current));
+        }
       }
       return stream;
     },
@@ -2370,12 +2421,11 @@ export function useMeetMedia({
   ]);
 
   const ownsInputDevices = connectionState === "joined" || isEnteringMeeting;
-  const handleAudioInputDeviceChange = useCallback(
-    async (deviceId: string) => {
-      const pick = (inputPicksRef.current.audio += 1);
-      setSelectedAudioInputDeviceId(deviceId);
-
-      if (!ownsInputDevices) return;
+  const switchMicrophone = useCallback(
+    async (deviceId: string | undefined, isNeeded: () => boolean = () => true): Promise<MicrophoneSwitch> => {
+      const pick = inputPicksRef.current.audio;
+      let result: MicrophoneSwitch = "failed";
+      if (!ownsInputDevices) return result;
       const liveMicrophone = () => getFirstLiveTrack(localStreamRef.current?.getAudioTracks() ?? []);
       const microphoneInUse = () => {
         const producer = audioProducerRef.current;
@@ -2383,8 +2433,14 @@ export function useMeetMedia({
       };
       const generation = captureGeneration();
       const switchHolds = () => generation === captureGeneration() && !mediaOperationsDisposedRef.current;
+      const maySwitch = () => {
+        if (!switchHolds()) return false;
+        if (microphoneInUse()) return true;
+        result = "unused";
+        return false;
+      };
       await runMicTrackOperation(async () => {
-        if (!switchHolds() || !microphoneInUse()) return;
+        if (!maySwitch() || !isNeeded()) return;
 
         const stagedTracks = new Set<MediaStreamTrack>();
         const stopPendingTracks = () => {
@@ -2405,13 +2461,13 @@ export function useMeetMedia({
           const audioTracks = newStream.getAudioTracks();
           for (const track of audioTracks) stagedTracks.add(track);
           const rawAudioTrack = audioTracks[0];
-          if (!rawAudioTrack || !switchHolds() || !microphoneInUse()) return;
+          if (!rawAudioTrack || !maySwitch()) return;
 
           const newAudioTrack = await prepareAudioPublishTrack(rawAudioTrack, generation);
           stagedTracks.add(newAudioTrack);
-          if (!switchHolds() || !microphoneInUse()) return;
+          if (!maySwitch()) return;
 
-          setNoiseCancellationTrackEnabled(newAudioTrack, microphoneChosen());
+          setNoiseCancellationTrackEnabled(newAudioTrack, false);
           const previousStream = localStreamRef.current;
           const previousAudioTracks = previousStream?.getAudioTracks() ?? [];
 
@@ -2423,10 +2479,10 @@ export function useMeetMedia({
           if (audioProducer) {
             await audioProducer.replaceTrack({ track: newAudioTrack });
             if (!switchHolds()) return;
-            setNoiseCancellationTrackEnabled(newAudioTrack, microphoneChosen());
           } else {
             requestAudioProducerRecovery();
           }
+          setNoiseCancellationTrackEnabled(newAudioTrack, microphoneChosen());
 
           commitAudioTrackToLocalStream(newAudioTrack, localStreamRef.current ?? previousStream, {
             stopReplacedTracks: false,
@@ -2434,19 +2490,21 @@ export function useMeetMedia({
           stagedTracks.delete(rawAudioTrack);
           stagedTracks.delete(newAudioTrack);
           stopTracksExcept(previousAudioTracks, [newAudioTrack]);
+          result = "switched";
         } catch (err) {
           if (switchHolds() && !isCaptureReleased(err)) {
             logCallError("[Meets] Failed to switch audio input device", err);
             if (pick !== inputPicksRef.current.audio) return;
             const kept = liveMicrophone();
             const keptId = kept && (getNoiseCancellationSourceTrack(kept) ?? kept).getSettings().deviceId;
-            if (keptId) setSelectedAudioInputDeviceId((current) => (current === deviceId ? keptId : current));
+            if (deviceId && keptId) setSelectedAudioInputDeviceId((current) => (current === deviceId ? keptId : current));
           }
         } finally {
           stopPendingAudioInputSwitchRef.current = null;
           stopPendingTracks();
         }
       });
+      return result;
     },
     [
       ownsInputDevices,
@@ -2463,6 +2521,30 @@ export function useMeetMedia({
       stopTracksExcept,
       requestAudioProducerRecovery,
     ]
+  );
+
+  const devicesRef = useRef<{ known: MediaDeviceInfo[]; latest: MediaDeviceInfo[] } | null>(null);
+  const followedMicrophoneRef = useRef<string | null>(null);
+  const [connectedDeviceOffer, setConnectedDeviceOffer] = useState<ConnectedDevice | null>(null);
+  const dismissConnectedDevice = useCallback(() => {
+    if (devicesRef.current) devicesRef.current.known = devicesRef.current.latest;
+    setConnectedDeviceOffer(null);
+  }, []);
+  useEffect(() => {
+    if (!connectedDeviceOffer) return;
+    const timeoutId = window.setTimeout(dismissConnectedDevice, CONNECTED_DEVICE_OFFER_MS);
+    return () => window.clearTimeout(timeoutId);
+  }, [connectedDeviceOffer, dismissConnectedDevice]);
+
+  const handleAudioInputDeviceChange = useCallback(
+    async (deviceId: string) => {
+      inputPicksRef.current.audio += 1;
+      lostMicrophoneIdRef.current = null;
+      setSelectedAudioInputDeviceId(deviceId);
+      dismissConnectedDevice();
+      await switchMicrophone(deviceId);
+    },
+    [dismissConnectedDevice, setSelectedAudioInputDeviceId, switchMicrophone],
   );
 
   const handleVideoInputDeviceChange = useCallback(
@@ -2597,6 +2679,7 @@ export function useMeetMedia({
   const handleAudioOutputDeviceChange = useCallback(
     async (deviceId: string) => {
       setSelectedAudioOutputDeviceId(deviceId);
+      dismissConnectedDevice();
 
       await Promise.all(
         Array.from(document.querySelectorAll<HTMLMediaElement>("audio, video"))
@@ -2609,8 +2692,124 @@ export function useMeetMedia({
           }),
       );
     },
-    [setSelectedAudioOutputDeviceId]
+    [dismissConnectedDevice, setSelectedAudioOutputDeviceId]
   );
+
+  const switchToConnectedDevice = useCallback(() => {
+    const { microphoneId, speakerId } = connectedDeviceOffer ?? {};
+    if (microphoneId) void handleAudioInputDeviceChange(microphoneId);
+    if (speakerId) void handleAudioOutputDeviceChange(speakerId);
+  }, [connectedDeviceOffer, handleAudioInputDeviceChange, handleAudioOutputDeviceChange]);
+
+  const settleMicrophone = async (
+    devices: readonly MediaDeviceInfo[],
+    { isFollowing, mayAskAgain }: { isFollowing: boolean; mayAskAgain: boolean },
+  ): Promise<void> => {
+    const microphones = getInputDevices(devices, "audioinput");
+    const pick = inputPicksRef.current.audio;
+    const isStillWanted = () => pick === inputPicksRef.current.audio;
+    const liveMicrophone = () => {
+      const live = getFirstLiveTrack(localStreamRef.current?.getAudioTracks() ?? []);
+      return getNoiseCancellationSourceTrack(live) ?? live;
+    };
+
+    const lostId = lostMicrophoneIdRef.current;
+    if (lostId && !mayAskAgain && hasInputDeviceId(microphones, lostId)) {
+      const result = await switchMicrophone(lostId, isStillWanted);
+      if (result === "failed" || !isStillWanted()) return;
+      lostMicrophoneIdRef.current = null;
+      setSelectedAudioInputDeviceId(lostId);
+      return;
+    }
+
+    const isPickMissing =
+      Boolean(selectedAudioInputDeviceId) && !hasInputDeviceId(microphones, selectedAudioInputDeviceId);
+    const nextDeviceId = isPickMissing
+      ? microphones.find(({ deviceId }) => deviceId === "default")?.deviceId
+      : selectedAudioInputDeviceId;
+    const system = systemMicrophone(microphones, nextDeviceId);
+    const runsOnSystem = () => {
+      const microphone = liveMicrophone();
+      return microphone?.readyState === "live" && system !== undefined && runsOn(microphone, system);
+    };
+    if (isPickMissing) {
+      console.info("[Meets] Selected microphone disappeared:", {
+        previousDeviceId: selectedAudioInputDeviceId,
+        nextDeviceId: nextDeviceId ?? null,
+      });
+      lostMicrophoneIdRef.current = selectedAudioInputDeviceId ?? null;
+      setSelectedAudioInputDeviceId(nextDeviceId);
+      const isWorthAsking = () => !mayAskAgain || microphoneChosen();
+      if (system) await switchMicrophone(nextDeviceId, () => isStillWanted() && !runsOnSystem() && isWorthAsking());
+      else if (microphoneChosen() || audioProducerRef.current) requestAudioProducerRecovery();
+      return;
+    }
+
+    const isElsewhere = () => liveMicrophone()?.readyState === "live" && !runsOnSystem();
+    if (isFollowing && system && isElsewhere()) {
+      if (followedMicrophoneRef.current === deviceBehind(system)) return;
+      if ((await switchMicrophone(nextDeviceId, () => isStillWanted() && isElsewhere())) === "switched") {
+        followedMicrophoneRef.current = deviceBehind(system);
+      }
+      return;
+    }
+    followedMicrophoneRef.current = null;
+
+    const audioProducer = audioProducerRef.current;
+    const isMicrophoneNeeded =
+      microphoneChosen() || Boolean(getFirstLiveTrack(localStreamRef.current?.getAudioTracks() ?? []));
+    if (isMicrophoneNeeded && (!audioProducer || audioProducer.closed || audioProducer.track?.readyState !== "live")) {
+      requestAudioProducerRecovery();
+    }
+  };
+
+  const settleCamera = async (devices: readonly MediaDeviceInfo[]): Promise<void> => {
+    const cameras = getInputDevices(devices, "videoinput");
+    if (selectedVideoInputDeviceId && !hasInputDeviceId(cameras, selectedVideoInputDeviceId)) {
+      const nextDeviceId = getFallbackInputDeviceId(cameras);
+      setSelectedVideoInputDeviceId(nextDeviceId);
+      console.info("[Meets] Selected camera disappeared:", {
+        previousDeviceId: selectedVideoInputDeviceId,
+        nextDeviceId: nextDeviceId ?? null,
+      });
+      if (isCameraOff) return;
+      if (nextDeviceId) await handleVideoInputDeviceChange(nextDeviceId);
+      else requestCameraProducerRecovery();
+      return;
+    }
+    const videoProducer = videoProducerRef.current;
+    if (!isCameraOff && (!videoProducer || videoProducer.closed || videoProducer.track?.readyState !== "live")) {
+      requestCameraProducerRecovery();
+    }
+  };
+
+  const settleDevices = useEffectEvent(async (devices: MediaDeviceInfo[]) => {
+    const known = devicesRef.current?.known ?? devices;
+    devicesRef.current = { known, latest: devices };
+    const mayAskAgain = mayAskForAnotherMicrophone();
+    const isFollowing = followsSystem(selectedAudioInputDeviceId) && !mayAskAgain;
+    const offer = connectedDevice(
+      known,
+      devices,
+      { microphone: !isFollowing, speaker: !followsSystem(selectedAudioOutputDeviceId) },
+      [mayAskAgain ? null : lostMicrophoneIdRef.current, selectedAudioInputDeviceId, selectedAudioOutputDeviceId],
+    );
+    if (offer) setConnectedDeviceOffer(offer);
+    else dismissConnectedDevice();
+    await Promise.allSettled([settleMicrophone(devices, { isFollowing, mayAskAgain }), settleCamera(devices)]);
+  });
+  const mayLookAtDevices = useEffectEvent(() => !isMediaRecoveryBlocked());
+
+  useEffect(() => {
+    if (isObserverMode || !isEnteringMeeting) return;
+    devicesRef.current = null;
+    void navigator.mediaDevices?.enumerateDevices?.().then(
+      (devices) => {
+        devicesRef.current ??= { known: devices, latest: devices };
+      },
+      () => {},
+    );
+  }, [isObserverMode, isEnteringMeeting]);
 
   useEffect(() => {
     if (isObserverMode) return;
@@ -2622,131 +2821,52 @@ export function useMeetMedia({
 
     let disposed = false;
     let timeoutId: number | null = null;
-    let recoveryInFlight = false;
+    let isLooking = false;
+    let hasChangedMeanwhile = false;
 
-    const requestRecoveryForChangedDevices = async () => {
+    const lookSoon = () => {
+      if (timeoutId !== null) window.clearTimeout(timeoutId);
+      timeoutId = window.setTimeout(() => void look(), DEVICE_CHANGE_SETTLE_MS);
+    };
+    const look = async () => {
       timeoutId = null;
-      if (disposed || recoveryInFlight || isMediaRecoveryBlocked()) return;
-      recoveryInFlight = true;
-
+      if (isLooking) {
+        hasChangedMeanwhile = true;
+        return;
+      }
+      if (!mayLookAtDevices()) {
+        lookSoon();
+        return;
+      }
+      isLooking = true;
       try {
         const devices = await mediaDevices.enumerateDevices();
-        if (disposed || isMediaRecoveryBlocked()) return;
-
-        const audioInputs = getInputDevices(devices, "audioinput");
-        const videoInputs = getInputDevices(devices, "videoinput");
-        const selectedAudioMissing =
-          Boolean(selectedAudioInputDeviceId) &&
-          !hasInputDeviceId(audioInputs, selectedAudioInputDeviceId);
-        const selectedVideoMissing =
-          Boolean(selectedVideoInputDeviceId) &&
-          !hasInputDeviceId(videoInputs, selectedVideoInputDeviceId);
-        const nextAudioDeviceId = selectedAudioMissing
-          ? getFallbackInputDeviceId(audioInputs)
-          : selectedAudioInputDeviceId;
-        const nextVideoDeviceId = selectedVideoMissing
-          ? getFallbackInputDeviceId(videoInputs)
-          : selectedVideoInputDeviceId;
-        const recoveryTasks: Promise<void>[] = [];
-
-        if (selectedAudioMissing) {
-          setSelectedAudioInputDeviceId(nextAudioDeviceId);
-          console.info("[Meets] Selected microphone disappeared:", {
-            previousDeviceId: selectedAudioInputDeviceId,
-            nextDeviceId: nextAudioDeviceId ?? null,
-          });
-          if (nextAudioDeviceId) {
-            recoveryTasks.push(handleAudioInputDeviceChange(nextAudioDeviceId));
-          } else if (microphoneChosen() || audioProducerRef.current) {
-            requestAudioProducerRecovery();
-          }
-        } else {
-          const audioProducer = audioProducerRef.current;
-          const shouldRecoverAudio =
-            (microphoneChosen() ||
-              Boolean(
-                getFirstLiveTrack(
-                  localStreamRef.current?.getAudioTracks() ?? [],
-                ),
-              )) &&
-            (!audioProducer ||
-              audioProducer.closed ||
-              audioProducer.track?.readyState !== "live");
-          if (shouldRecoverAudio) {
-            requestAudioProducerRecovery();
-          }
-        }
-
-        if (selectedVideoMissing) {
-          setSelectedVideoInputDeviceId(nextVideoDeviceId);
-          console.info("[Meets] Selected camera disappeared:", {
-            previousDeviceId: selectedVideoInputDeviceId,
-            nextDeviceId: nextVideoDeviceId ?? null,
-          });
-          if (!isCameraOff) {
-            if (nextVideoDeviceId) {
-              recoveryTasks.push(handleVideoInputDeviceChange(nextVideoDeviceId));
-            } else {
-              requestCameraProducerRecovery();
-            }
-          }
-        } else if (!isCameraOff) {
-          const videoProducer = videoProducerRef.current;
-          if (
-            !videoProducer ||
-            videoProducer.closed ||
-            videoProducer.track?.readyState !== "live"
-          ) {
-            requestCameraProducerRecovery();
-          }
-        }
-
-        await Promise.allSettled(recoveryTasks);
+        if (!disposed) await settleDevices(devices);
       } catch (err) {
         console.warn("[Meets] Failed to handle media device change:", err);
       } finally {
-        recoveryInFlight = false;
+        isLooking = false;
+        if (hasChangedMeanwhile && !disposed) lookSoon();
+        hasChangedMeanwhile = false;
       }
     };
 
-    const scheduleDeviceChangeRecovery = () => {
-      if (timeoutId !== null) {
-        window.clearTimeout(timeoutId);
-      }
-      timeoutId = window.setTimeout(() => {
-        void requestRecoveryForChangedDevices();
-      }, 350);
-    };
-
-    mediaDevices.addEventListener("devicechange", scheduleDeviceChangeRecovery);
+    mediaDevices.addEventListener("devicechange", lookSoon);
+    void mediaDevices.enumerateDevices().then(
+      (devices) => {
+        if (disposed) return;
+        const before = devicesRef.current?.latest;
+        devicesRef.current ??= { known: devices, latest: devices };
+        if (before && !isSameDeviceList(before, devices)) lookSoon();
+      },
+      () => {},
+    );
     return () => {
       disposed = true;
-      if (timeoutId !== null) {
-        window.clearTimeout(timeoutId);
-      }
-      mediaDevices.removeEventListener(
-        "devicechange",
-        scheduleDeviceChangeRecovery,
-      );
+      if (timeoutId !== null) window.clearTimeout(timeoutId);
+      mediaDevices.removeEventListener("devicechange", lookSoon);
     };
-  }, [
-    isObserverMode,
-    connectionState,
-    isCameraOff,
-    isMediaRecoveryBlocked,
-    selectedAudioInputDeviceId,
-    selectedVideoInputDeviceId,
-    setSelectedAudioInputDeviceId,
-    setSelectedVideoInputDeviceId,
-    handleAudioInputDeviceChange,
-    handleVideoInputDeviceChange,
-    audioProducerRef,
-    videoProducerRef,
-    localStreamRef,
-    requestAudioProducerRecovery,
-    requestCameraProducerRecovery,
-    microphoneChosen,
-  ]);
+  }, [isObserverMode, connectionState]);
 
   const performVideoQualityUpdate = useCallback(
     async (
@@ -3815,12 +3935,12 @@ export function useMeetMedia({
   useEffect(() => {
     if (isObserverMode) return;
     if (connectionState !== "joined") return;
-    const canWarmMutedAudio = isMuted && mediaState.hasAudioPermission;
+    const mayOpenWhileMuted = mediaState.hasAudioPermission && !mayAskForAnotherMicrophone();
     const getReusableAudioTrack = () =>
       getFirstLiveTrack(
         (localStreamRef.current ?? localStream)?.getAudioTracks() ?? [],
       );
-    if (isMuted && !canWarmMutedAudio && !getReusableAudioTrack()) return;
+    if (isMuted && !mayOpenWhileMuted && !getReusableAudioTrack()) return;
     if (isMediaRecoveryBlocked()) return;
 
     let disposed = false;
@@ -3831,7 +3951,7 @@ export function useMeetMedia({
       if (
         !microphoneChosen() &&
         !liveAudioTrack &&
-        !mediaState.hasAudioPermission
+        !mayOpenWhileMuted
       ) {
         return;
       }
@@ -3891,7 +4011,8 @@ export function useMeetMedia({
     const reusableAudioTrack = getFirstLiveTrack(
       (localStreamRef.current ?? localStream)?.getAudioTracks() ?? [],
     );
-    if (isMuted && !mediaState.hasAudioPermission && !reusableAudioTrack) {
+    const mayOpenWhileMuted = mediaState.hasAudioPermission && !mayAskForAnotherMicrophone();
+    if (isMuted && !mayOpenWhileMuted && !reusableAudioTrack) {
       return;
     }
     if (isMediaRecoveryBlocked()) return;
@@ -3994,7 +4115,7 @@ export function useMeetMedia({
             if (microphoneChosen()) requestAudioProducerRecovery();
             return;
           }
-          if (!microphoneChosen() && !mediaState.hasAudioPermission) return;
+          if (!microphoneChosen() && !mayOpenWhileMuted) return;
           const stream = await openDevices(
             "queue",
             { audio: buildAudioConstraints(selectedAudioInputDeviceId) },
@@ -6099,6 +6220,12 @@ export function useMeetMedia({
     });
   }, [setMeetError]);
 
+  useEffect(() => {
+    if (isScreenSharing) return;
+    clearAllScreenShareMutedWarningTimers();
+    clearScreenShareMutedWarningError();
+  }, [clearAllScreenShareMutedWarningTimers, clearScreenShareMutedWarningError, isScreenSharing]);
+
   const isCurrentScreenShareTrack = useCallback(
     (track: MediaStreamTrack): boolean => {
       const currentProducerTrack = screenProducerRef.current?.track ?? null;
@@ -6267,50 +6394,23 @@ export function useMeetMedia({
     screenShareStreamRef,
   ]);
 
-  const toggleScreenShare = useCallback(async () => {
+  const toggleScreenShare = useCallback(async (takeOverFrom?: string) => {
     if (isObserverMode) return;
     if (isScreenSharing) {
-      const producer = screenProducerRef.current;
-      const audioProducer = screenAudioProducerRef.current;
-      const screenStream = screenShareStreamRef.current;
-      if (producer) {
-        socketRef.current?.emit(
-          "closeProducer",
-          { producerId: producer.id },
-          () => {}
-        );
-        try {
-          producer.close();
-        } catch {}
-        if (producer.track) {
-          producer.track.onended = null;
-        }
-      }
-      screenProducerRef.current = null;
-      if (audioProducer) {
-        socketRef.current?.emit(
-          "closeProducer",
-          { producerId: audioProducer.id },
-          () => {}
-        );
-        try {
-          audioProducer.close();
-        } catch {}
-        if (audioProducer.track) {
-          audioProducer.track.onended = null;
-        }
-      }
-      screenAudioProducerRef.current = null;
-      clearAllScreenShareMutedWarningTimers();
-      clearScreenShareMutedWarningError();
-      stopScreenShareStream(screenStream);
-      screenShareStreamRef.current = null;
-      setIsScreenSharing(false);
-      setActiveScreenShareId(null);
+      ownScreenShare.end();
       return;
     }
 
-    if (screenSharePublishingDisabledRef.current) return;
+    if (screenSharePublishingDisabledRef.current) {
+      if (screenShareDisabledByHost) {
+        setMeetError({
+          code: "UNKNOWN",
+          message: "Screen sharing disabled by host",
+          recoverable: true,
+        });
+      }
+      return;
+    }
 
     if (!canShareScreen()) {
       setMeetError({
@@ -6321,12 +6421,8 @@ export function useMeetMedia({
       return;
     }
 
-    if (activeScreenShareId) {
-      setMeetError({
-        code: "UNKNOWN",
-        message: "Someone else is already sharing their screen",
-        recoverable: true,
-      });
+    if (activeScreenShareId && !takeOverFrom) {
+      setMeetError(presentingNow(null));
       return;
     }
 
@@ -6432,6 +6528,7 @@ export function useMeetMedia({
         networkProfile: screenNetworkProfile,
         preferredCodec: preferredScreenShareCodec,
         publishSettings: screenPublishSettings,
+        takeOverFrom,
       });
 
       if (screenSharePublishingDisabledRef.current) {
@@ -6448,60 +6545,9 @@ export function useMeetMedia({
         return;
       }
 
-      screenShareStreamRef.current = stream;
-      screenProducerRef.current = producer;
-      setIsScreenSharing(true);
-      setActiveScreenShareId(producer.id);
+      ownScreenShare.begin(producer, stream);
+      setMeetError((current) => (current?.isNotice ? null : current));
       screenShareStarted = true;
-      producer.on("transportclose", () => {
-        if (screenProducerRef.current?.id === producer.id) {
-          screenProducerRef.current = null;
-        }
-      });
-
-      let screenVideoEnded = false;
-      const closeScreenAudioProducer = (audioProducer: Producer) => {
-        socketRef.current?.emit(
-          "closeProducer",
-          { producerId: audioProducer.id },
-          () => {}
-        );
-        try {
-          audioProducer.close();
-        } catch {}
-        if (audioProducer.track) {
-          audioProducer.track.onended = null;
-        }
-        if (screenAudioProducerRef.current?.id === audioProducer.id) {
-          screenAudioProducerRef.current = null;
-        }
-      };
-      const finishScreenShare = () => {
-        if (screenVideoEnded) return;
-        screenVideoEnded = true;
-        socketRef.current?.emit(
-          "closeProducer",
-          { producerId: producer.id },
-          () => {}
-        );
-        try {
-          producer.close();
-        } catch {}
-        if (screenProducerRef.current?.id === producer.id) {
-          screenProducerRef.current = null;
-        }
-        const currentAudioProducer = screenAudioProducerRef.current;
-        if (currentAudioProducer) {
-          closeScreenAudioProducer(currentAudioProducer);
-        }
-        clearAllScreenShareMutedWarningTimers();
-        stopScreenShareStream(screenShareStreamRef.current);
-        screenShareStreamRef.current = null;
-        clearScreenShareMutedWarningError();
-        setIsScreenSharing(false);
-        setActiveScreenShareId(null);
-      };
-      track.onended = finishScreenShare;
 
       try {
         await applyScreenShareProducerNetworkProfile(
@@ -6517,7 +6563,7 @@ export function useMeetMedia({
       }
 
       if (screenSharePublishingDisabledRef.current) {
-        finishScreenShare();
+        ownScreenShare.end(stream);
         return;
       }
 
@@ -6551,45 +6597,24 @@ export function useMeetMedia({
             );
           }
 
-          if (
-            screenSharePublishingDisabledRef.current ||
-            screenVideoEnded ||
-            track.readyState !== "live" ||
-            screenShareStreamRef.current !== stream
-          ) {
-            if (!screenVideoEnded) {
-              finishScreenShare();
-            }
-            closeScreenAudioProducer(audioProducer);
-            return;
-          }
-
-          screenAudioProducerRef.current = audioProducer;
-          const audioProducerId = audioProducer.id;
-          audioProducer.on("transportclose", () => {
-            if (screenAudioProducerRef.current?.id === audioProducerId) {
-              screenAudioProducerRef.current = null;
-            }
-          });
-
-          audioTrack.onended = () => {
-            closeScreenAudioProducer(audioProducer);
-          };
+          if (screenSharePublishingDisabledRef.current) ownScreenShare.end(stream);
+          ownScreenShare.addSound(audioProducer, stream);
         } catch (audioErr) {
           console.warn("[Meets] Failed to share screen audio:", audioErr);
         }
       }
     } catch (err) {
       if (acquiredScreenShareStream && !screenShareStarted) {
-        if (screenShareStreamRef.current === acquiredScreenShareStream) {
-          screenShareStreamRef.current = null;
-        }
         stopScreenShareStream(acquiredScreenShareStream);
         resetScreenShareControlState();
       }
       if ((err as Error).name === "NotAllowedError") {
         console.info("[Meets] Screen share cancelled by user");
       } else {
+        if (err instanceof ScreenShareTakenError) {
+          setMeetError(presentingNow(err.presenter));
+          return;
+        }
         logCallError("[Meets] Error starting screen share", err);
         setMeetError({
           code: "UNKNOWN",
@@ -6603,24 +6628,18 @@ export function useMeetMedia({
   }, [
     isObserverMode,
     isScreenSharing,
+    screenShareDisabledByHost,
     activeScreenShareId,
-    setIsScreenSharing,
-    setActiveScreenShareId,
     producerTransportRef,
-    screenProducerRef,
-    screenAudioProducerRef,
-    screenShareStreamRef,
     screenShareCaptureControllerRef,
     socketRef,
+    ownScreenShare,
     setMeetError,
     ensureProducerTransportRef,
     getScreenSharePublishNetworkProfile,
     resetScreenShareControlState,
     attachLocalScreenShareTrackHandlers,
-    clearAllScreenShareMutedWarningTimers,
-    clearScreenShareMutedWarningError,
     stopScreenShareStream,
-    stopLocalTrack,
   ]);
 
   useEffect(() => {
@@ -6632,9 +6651,13 @@ export function useMeetMedia({
     showPermissionHint,
     screenShareControlState,
     requestMediaPermissions,
+    adoptLocalStream,
     handleAudioInputDeviceChange,
     handleVideoInputDeviceChange,
     handleAudioOutputDeviceChange,
+    connectedDeviceOffer,
+    switchToConnectedDevice,
+    dismissConnectedDevice,
     updateVideoQuality,
     updateVideoQualityRef,
     runCameraTrackOperation,

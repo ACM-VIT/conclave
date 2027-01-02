@@ -342,9 +342,11 @@ enum CallControlsCopy {
             return ConclaveStrings.format("%@ is presenting. Only one person can share at a time.", explanation.reasonName)
         case .audioOnly: return ConclaveStrings.text("Your camera is off in audio-only mode.")
         case .disabledByHost:
-            return explanation.kind == CallControlKind.camera
-                ? ConclaveStrings.text("The host turned off cameras for participants.")
-                : ConclaveStrings.text("The host turned off microphones for participants.")
+            switch explanation.kind {
+            case .camera: return ConclaveStrings.text("The host turned off cameras for participants.")
+            case .screenShare: return ConclaveStrings.text("The host turned off screen sharing for participants.")
+            default: return ConclaveStrings.text("The host turned off microphones for participants.")
+            }
         default: return nil
         }
     }
