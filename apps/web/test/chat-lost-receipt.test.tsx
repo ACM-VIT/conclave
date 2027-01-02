@@ -7,7 +7,7 @@ import { useMeetChat } from "../src/app/hooks/useMeetChat";
 import type { ChatMessage } from "../src/app/lib/types";
 
 type Sent = { sendId: string; content: string };
-type Receipt = (error: Error | null, answer?: { success: true; message: ChatMessage }) => void;
+type Receipt = (error: Error | null, answer?: { success: true; message: ChatMessage } | { error: string }) => void;
 
 let root: Root;
 let chat: ReturnType<typeof useMeetChat>;
@@ -86,6 +86,24 @@ it("keeps a chat cleared when a message was still on its way", async () => {
 
   await reconnect();
   expect(shown()).toEqual([]);
+});
+
+it("does not bring a cleared message back as a warning", async () => {
+  await write("/clear");
+  await loseReceipt();
+  expect(shown()).toEqual([]);
+});
+
+it("does not bring a cleared message back as a refusal", async () => {
+  await write("/clear");
+  await act(async () => receipt(null, { error: "Chat is locked by the host." }));
+  expect(shown()).toEqual([]);
+});
+
+it("does not warn in the next meeting about a message of the last one", async () => {
+  await act(async () => root.render(<Call roomId="another-room" />));
+  await loseReceipt();
+  expect(shown().filter((text) => text.includes("may not have been sent"))).toEqual([]);
 });
 
 it("keeps a cleared warning away", async () => {

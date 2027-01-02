@@ -105,8 +105,10 @@ const mediaIsSilent = (seat: Seat, line: LostLine): void => {
   line.after("stopWaiting", WAIT_FOR_AWAY_MS, () => stopWaiting(seat, line));
 };
 
-const mediaIsHeard = ({ room, client }: Seat, line: LostLine): void => {
+const mediaIsHeard = (seat: Seat, line: LostLine): void => {
+  const { room, client } = seat;
   client.heardAt = Date.now();
+  if (line.isClosed) endSeatOnceUnheard(seat, line);
   if (!line.isAway) return;
   line.cancel("stopWaiting");
   tellReturned(room, client, line);
@@ -133,13 +135,17 @@ const loseLine = (seat: Seat, reason: string): LostLine => {
   return line;
 };
 
-const closeLine = (seat: Seat, line: LostLine): void => {
+const endSeatOnceUnheard = (seat: Seat, line: LostLine): void => {
   const { room, client } = seat;
-  line.isClosed = true;
-  room.refreshWebcamReceiverCapacityProofs();
   line.after("endSeat", client.heardAt + config.socket.disconnectGraceMs - Date.now(), () =>
     endSeat(seat, room.laterSeatOfSamePerson(client.id)?.id),
   );
+};
+
+const closeLine = (seat: Seat, line: LostLine): void => {
+  line.isClosed = true;
+  seat.room.refreshWebcamReceiverCapacityProofs();
+  endSeatOnceUnheard(seat, line);
 };
 
 export const isKeptAfter = (reason: string): boolean =>
