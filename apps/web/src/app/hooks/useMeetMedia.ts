@@ -1796,12 +1796,14 @@ export function useMeetMedia({
         return;
       }
 
+      const isInCall =
+        connectionStateRef.current === "joined" || isMediaRecoveryBlocked();
       if (kind === "audio") {
         const producer = audioProducerRef.current;
         if (producer) {
           closeLocalAudioProducerForReplacement(producer);
         }
-        if (connectionStateRef.current === "joined") {
+        if (isInCall) {
           console.warn(
             "[Meets] Local audio track ended unexpectedly; recovering audio producer.",
           );
@@ -1814,7 +1816,14 @@ export function useMeetMedia({
         if (producer) {
           closeLocalVideoProducerForReplacement(producer);
         }
-        if (!["joined", "reconnecting"].includes(connectionStateRef.current)) setIsCameraOff(true);
+        if (isInCall) {
+          console.warn(
+            "[Meets] Local video track ended unexpectedly; recovering camera producer.",
+          );
+          requestCameraProducerRecovery();
+        } else {
+          setIsCameraOff(true);
+        }
       }
 
       if (hasCurrentLocalTrack && currentStream) {
@@ -1830,6 +1839,7 @@ export function useMeetMedia({
     },
     [
       consumeIntentionalStop,
+      isMediaRecoveryBlocked,
       closeLocalAudioProducerForReplacement,
       closeLocalVideoProducerForReplacement,
       commitLocalStream,
@@ -1839,6 +1849,7 @@ export function useMeetMedia({
       audioProducerRef,
       videoProducerRef,
       requestAudioProducerRecovery,
+      requestCameraProducerRecovery,
     ]
   );
 
@@ -1877,8 +1888,14 @@ export function useMeetMedia({
         { video: buildVideoConstraints(selectedVideoInputDeviceId ?? stoppedCameraIdRef.current) },
         { label: "stopped camera", timeoutMs: null, generation: claim.generation },
         () => claimHolds(claim),
-      );
+      ).catch((error: unknown) => {
+        throw claimHolds(claim) ? error : new CaptureReleasedError();
+      });
       const [camera] = stream.getVideoTracks();
+      if (!claimHolds(claim)) {
+        stopLocalTrack(camera);
+        throw new CaptureReleasedError();
+      }
       if (!camera) throw new Error("No video track obtained");
       return camera;
     },
@@ -2804,51 +2821,40 @@ export function useMeetMedia({
         );
 
         const currentTrack = getFirstLiveTrack(currentStream.getVideoTracks());
+        if (!currentTrack) return;
         let shouldReopenVideoTrack = false;
-        if (
-          currentTrack &&
-          currentTrack.readyState === "live"
-        ) {
-          currentTrack.onended = () => {
-            handleLocalTrackEnded("video", currentTrack);
-          };
+        currentTrack.onended = () => {
+          handleLocalTrackEnded("video", currentTrack);
+        };
+        try {
+          rollbackTrackConstraints = currentTrack.getConstraints();
+          await currentTrack.applyConstraints(constraints);
+          constrainedExistingTrack = currentTrack;
+        } catch (err) {
+          let currentSettings: MediaTrackSettings | null = null;
           try {
-            rollbackTrackConstraints = currentTrack.getConstraints();
-            await currentTrack.applyConstraints(constraints);
-            constrainedExistingTrack = currentTrack;
-          } catch (err) {
-            let currentSettings: MediaTrackSettings | null = null;
-            try {
-              currentSettings = currentTrack.getSettings();
-            } catch {}
-            shouldReopenVideoTrack =
-              shouldReopenCameraAfterConstraintFailure({
-                trackReadyState: currentTrack.readyState,
-                currentSettings,
-                targetConstraints: constraints,
-              });
-            console.warn(
-              shouldReopenVideoTrack
-                ? "[Meets] Camera constraints update failed during a capture upgrade; reopening the camera:"
-                : "[Meets] Camera constraints update failed during a downshift; preserving the live track and enforcing sender caps:",
-              err,
-            );
-          }
-          if (!claimHolds(claim)) return;
+            currentSettings = currentTrack.getSettings();
+          } catch {}
+          shouldReopenVideoTrack =
+            shouldReopenCameraAfterConstraintFailure({
+              trackReadyState: currentTrack.readyState,
+              currentSettings,
+              targetConstraints: constraints,
+            });
+          console.warn(
+            shouldReopenVideoTrack
+              ? "[Meets] Camera constraints update failed during a capture upgrade; reopening the camera:"
+              : "[Meets] Camera constraints update failed during a downshift; preserving the live track and enforcing sender caps:",
+            err,
+          );
         }
+        if (!claimHolds(claim) || currentTrack.readyState !== "live") return;
 
-        let nextVideoTrack = getFirstLiveTrack(currentStream.getVideoTracks());
+        let nextVideoTrack = currentTrack;
         let publishStream = currentStream;
 
-        if (
-          !nextVideoTrack ||
-          nextVideoTrack.readyState !== "live" ||
-          shouldReopenVideoTrack
-        ) {
-          const currentDeviceId =
-            currentTrack?.readyState === "live"
-              ? currentTrack.getSettings().deviceId
-              : undefined;
+        if (shouldReopenVideoTrack) {
+          const currentDeviceId = currentTrack.getSettings().deviceId;
           let newStream: MediaStream;
           const { generation } = claim;
           try {
@@ -2907,10 +2913,6 @@ export function useMeetMedia({
           localStreamRef.current = publishStream;
           setLocalStream(publishStream);
           nextVideoTrack = newVideoTrack;
-        }
-
-        if (!nextVideoTrack) {
-          return;
         }
 
         applyCameraContentHint(nextVideoTrack);
@@ -3159,7 +3161,8 @@ export function useMeetMedia({
     ): Promise<void> => {
       const requestedIn = captureGeneration();
       return runCameraTrackOperation(async () => {
-        if (isCameraHeldBackRef.current || isAwaitingBackgroundRef.current) {
+        const isCameraThere = getFirstLiveTrack(localStreamRef.current?.getVideoTracks() ?? []) !== null;
+        if (!isCameraThere || isCameraHeldBackRef.current || isAwaitingBackgroundRef.current) {
           hasDeferredCameraUpdateRef.current = true;
           return;
         }
@@ -3171,7 +3174,7 @@ export function useMeetMedia({
         );
       });
     },
-    [performVideoQualityUpdate, runCameraTrackOperation],
+    [localStreamRef, performVideoQualityUpdate, runCameraTrackOperation],
   );
 
   useEffect(() => {
@@ -3186,10 +3189,10 @@ export function useMeetMedia({
   useEffect(() => {
     isCameraHeldBackRef.current = isCameraHeldBack;
     isAwaitingBackgroundRef.current = isAwaitingBackground;
-    if (isCameraHeldBack || isAwaitingBackground || !hasDeferredCameraUpdateRef.current) return;
+    if (stoppedCamera.isStopped || isCameraHeldBack || isAwaitingBackground || !hasDeferredCameraUpdateRef.current) return;
     hasDeferredCameraUpdateRef.current = false;
     void cameraQualitySettingsQueueRef.current?.request("deferred");
-  }, [isCameraHeldBack, isAwaitingBackground]);
+  }, [stoppedCamera.isStopped, isCameraHeldBack, isAwaitingBackground]);
 
   applyLatestScreenShareQualitySettingsRef.current = async () => {
     const producer = screenProducerRef.current;

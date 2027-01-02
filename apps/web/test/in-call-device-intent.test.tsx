@@ -153,7 +153,6 @@ const CAMERA_REQUESTERS: Array<[string, () => Promise<Handover>]> = [
     await act(async () => { requesting = rig.rig().socket.joinRoom(); });
     return { rig, requesting };
   }],
-  ["a reconnect", () => reconnectWhile("noiseSetup", { noiseCancellation: true })],
 ];
 
 const HANDOVER_ROWS = CAMERA_REQUESTERS.flatMap(([requester, request]) =>
@@ -1958,7 +1957,7 @@ describe("ADR 0031: a result that arrives after a newer press", () => {
     expect(unwanted(world, rig.rig())).toEqual([]);
   });
 
-  it("muting while a reconnect reopens only the camera keeps the microphone that was still live", async () => {
+  it("muting while a camera lost during a reconnect is opened again keeps the microphone that was still live", async () => {
     const rig = await join();
     const microphone = liveMicrophoneSource()!;
     world.holds.add("capture");
@@ -1966,7 +1965,9 @@ describe("ADR 0031: a result that arrives after a newer press", () => {
     await act(async () => {
       requesting = reconnectAfterDrop(rig, false);
       liveCameraTrack(rig).lose();
+      await requesting;
     });
+    await rig.tick(500);
     await until("the camera request", () => pendingOf("capture") === 1);
     await act(async () => { await rig.rig().media.toggleMute(); });
     await releaseAll(rig, requesting);

@@ -11,9 +11,11 @@ import {
   type FakeTrack,
   type InCallRig,
 } from "./in-call-rig";
+import { applyCameraQualityPreset, DEFAULT_MEDIA_QUALITY_SETTINGS } from "../src/app/lib/media-quality-settings";
 
 let world: World;
 let rig: InCallRig;
+let getUserMedia: ReturnType<typeof installMediaWorld>["getUserMedia"];
 
 const call = () => rig.rig();
 const camera = () => call().refs.localStreamRef.current?.getVideoTracks()[0] as unknown as FakeTrack | undefined;
@@ -25,18 +27,28 @@ const pass = async (ms: number) => {
 const wait = async (ms: number) => {
   for (let left = ms; left > 0; left -= 2_500) await rig.tick(2_500);
 };
+const cameraRequests = () =>
+  getUserMedia.mock.calls.flatMap(([asked]) => (asked?.video ? [asked.video as MediaTrackConstraints] : []));
+const reconnect = async () => {
+  rig.socket.connected = false;
+  await act(async () => {
+    void (call().refs.handleReconnectRef.current as (options: { immediate: boolean }) => void)({ immediate: true });
+  });
+};
 const closedForOthers = () => world.socketEvents.filter(({ event }) => event === "closeProducer").length;
 
 beforeEach(async () => {
   world = new World();
-  const { enumerateDevices } = installMediaWorld(world);
+  const devices = installMediaWorld(world);
+  ({ getUserMedia } = devices);
   rig = await createInCallRig(world, {});
   await act(async () => call().refs.deviceIntents.dispatch({ type: "set", audio: false, video: true }));
   await act(async () => call().socket.joinRoom());
   await rig.settle();
   await pass(2_000);
   expect(sentCameras()).toHaveLength(1);
-  enumerateDevices.mockClear();
+  devices.enumerateDevices.mockClear();
+  getUserMedia.mockClear();
 });
 
 afterEach(() => {
@@ -140,6 +152,122 @@ describe("a camera that stops giving pictures in a call", () => {
     await act(async () => world.deviceListeners.forEach((listener) => listener()));
     await act(async () => new Promise((resolve) => setTimeout(resolve, 450)));
     await pass(1_000);
+    expect(notLive(world, call())).toEqual([]);
+  });
+});
+
+describe("a stopped camera has one owner", () => {
+  const chooseDataSaver = () =>
+    act(async () => call().setCameraSettings(applyCameraQualityPreset(DEFAULT_MEDIA_QUALITY_SETTINGS.camera, "data-saver")));
+
+  it("is not opened by a change of quality or an effect, which the next open uses", async () => {
+    world.failCaptures = ["video"];
+    await act(async () => camera()?.lose());
+    await wait(100_000);
+    const before = cameraRequests().length;
+    await chooseDataSaver();
+    await act(async () => call().setVideoEffects(1));
+    await pass(5_000);
+    expect(cameraRequests()).toHaveLength(before);
+    expect(call().media.stoppedCamera).toMatchObject({ isStopped: true, isShown: true });
+    world.failCaptures = [];
+    await act(async () => call().media.stoppedCamera.tryAgain());
+    await pass(1_000);
+    expect(cameraRequests().slice(before).map(({ width }) => (width as ConstrainULongRange).ideal)).toEqual([640]);
+    expect(notLive(world, call())).toEqual([]);
+  });
+
+  it("gets a quality that was chosen while it was proving itself", async () => {
+    world.deadCameras.add("default");
+    await pass(5_500);
+    const opened = openedCameras().at(-1)!;
+    const applied = vi.spyOn(opened, "applyConstraints");
+    await chooseDataSaver();
+    expect(applied).not.toHaveBeenCalled();
+    world.deadCameras.clear();
+    await pass(1_000);
+    expect(camera()).toBe(opened);
+    expect(applied).toHaveBeenCalledWith(expect.objectContaining({ width: expect.objectContaining({ ideal: 640 }) }));
+  });
+
+  it("does not come back in the place of another camera the person chose, even when that one fails", async () => {
+    world.deadCameras.add("default");
+    world.holds.add("capture");
+    await pass(8_000);
+    world.holds.clear();
+    world.refusals.set("getUserMedia", 1);
+    await act(async () => call().switchDevice("video", "cam-2"));
+    world.deadCameras.clear();
+    await act(async () => world.releaseAll());
+    await pass(1_000);
+    expect(openedCameras().at(-1)).toMatchObject({ deviceId: "default", readyState: "ended" });
+    await pass(10_000);
+    expect(camera()?.deviceId).toBe("cam-2");
+    expect([notLive(world, call()), unwanted(world, call())]).toEqual([[], []]);
+  });
+
+  it("does not turn off the other camera the person chose when its own refusal comes late", async () => {
+    world.deadCameras.add("default");
+    world.holds.add("capture");
+    await pass(8_000);
+    let choosing: Promise<void> = Promise.resolve();
+    await act(async () => {
+      choosing = call().switchDevice("video", "cam-2");
+    });
+    expect(world.pending.map(({ hold }) => hold)).toEqual(["capture", "capture"]);
+    world.captureRefusalName = "NotAllowedError";
+    world.refusals.set("getUserMedia", 1);
+    await act(async () => world.releaseOne(0));
+    await rig.settle();
+    await act(async () => world.releaseAll());
+    await act(async () => choosing);
+    await pass(1_000);
+    expect(call().state).toMatchObject({ isCameraOff: false, mediaError: null });
+    expect(camera()?.deviceId).toBe("cam-2");
+    expect([notLive(world, call()), unwanted(world, call())]).toEqual([[], []]);
+  });
+
+  it("is not opened a second time by a reconnect", async () => {
+    world.deadCameras.add("default");
+    await pass(5_500);
+    const before = openedCameras().length;
+    await reconnect();
+    await rig.settle();
+    expect(call().state.connectionState).toBe("joined");
+    expect(openedCameras()).toHaveLength(before);
+    expect(call().media.stoppedCamera.isStopped).toBe(true);
+    world.deadCameras.clear();
+    await pass(1_000);
+    expect([notLive(world, call()), unwanted(world, call())]).toEqual([[], []]);
+  });
+
+  it.each(["reconnecting", "connecting", "connected", "joining"] as const)(
+    "stays on when it ends while the call comes back (%s)",
+    async (state) => {
+      call().refs.reconnectInFlightRef.current = true;
+      await act(async () => call().state.setConnectionState(state));
+      await act(async () => camera()?.lose());
+      expect(call().state.isCameraOff).toBe(false);
+      call().refs.reconnectInFlightRef.current = false;
+      await act(async () => call().state.setConnectionState("joined"));
+      await pass(1_000);
+      expect(notLive(world, call())).toEqual([]);
+    },
+  );
+
+  it("stays on when another app has it while the call comes back", async () => {
+    world.failCaptures = ["video"];
+    await act(async () => {
+      const coming = reconnect();
+      camera()?.lose();
+      await coming;
+    });
+    await rig.settle();
+    await pass(6_000);
+    expect(call().state).toMatchObject({ connectionState: "joined", isCameraOff: false, mediaError: null });
+    expect(call().media.stoppedCamera.isShown).toBe(true);
+    world.failCaptures = [];
+    await pass(10_000);
     expect(notLive(world, call())).toEqual([]);
   });
 });

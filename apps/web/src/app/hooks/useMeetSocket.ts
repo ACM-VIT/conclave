@@ -2748,9 +2748,9 @@ export function useMeetSocket({
     async (
       candidateStream: MediaStream | null,
       joinOptions: { isRecorder?: boolean; joinMode: JoinMode },
+      mediaNeeds: JoinMediaNeeds,
       reason: string,
     ) => {
-      const mediaNeeds = getJoinMediaNeeds();
       const shouldRequestMedia =
         !joinOptions.isRecorder &&
         joinOptions.joinMode !== "webinar_attendee" &&
@@ -2820,7 +2820,6 @@ export function useMeetSocket({
     [
       isCameraOff,
       isMuted,
-      getJoinMediaNeeds,
       intentionalDisconnectRef,
       localStreamRef,
       requestMediaPermissions,
@@ -9705,6 +9704,7 @@ export function useMeetSocket({
                 const mediaRequest = ensureLiveLocalMediaForJoin(
                   stream,
                   joinOptions,
+                  mediaNeeds,
                   "join approval",
                 );
                 if (mediaNeeds.requiredAudio || mediaNeeds.requiredVideo) {
@@ -10572,10 +10572,11 @@ export function useMeetSocket({
           applyRequestedRelayPolicy("renew");
 
           const joinOptions = joinOptionsRef.current;
-          const mediaNeeds = getJoinMediaNeeds();
+          const mediaNeeds = { ...getJoinMediaNeeds(), needsVideo: false, requiredVideo: false };
           const stream = await ensureLiveLocalMediaForJoin(
             localStreamRef.current || localStream,
             joinOptions,
+            mediaNeeds,
             "reconnect",
           );
           if (
@@ -10587,7 +10588,7 @@ export function useMeetSocket({
             !joinOptions.isRecorder &&
             !bypassMediaPermissions &&
             joinOptions.joinMode !== "webinar_attendee" &&
-            (mediaNeeds.needsAudio || mediaNeeds.needsVideo);
+            mediaNeeds.needsAudio;
           if (shouldSurfaceReconnectState) {
             updateReconnectPhase("joining");
           }
@@ -10618,14 +10619,7 @@ export function useMeetSocket({
             updateReconnectPhase(null);
             return;
           }
-          if (shouldRetryLocalMediaAfterJoin) {
-            if (mediaNeeds.needsAudio) {
-              requestAudioProducerRecovery();
-            }
-            if (mediaNeeds.needsVideo) {
-              requestCameraProducerRecovery();
-            }
-          }
+          if (shouldRetryLocalMediaAfterJoin) requestAudioProducerRecovery();
           if (reconnectGeneration !== reconnectGenerationRef.current) return;
           telemetry.capture("meet_reconnect_success", {
             attempt,
@@ -10987,6 +10981,7 @@ export function useMeetSocket({
             ? ensureLiveLocalMediaForJoin(
                 candidateStream,
                 joinOptions,
+                mediaNeeds,
                 "initial join",
               )
             : Promise.resolve(candidateStream);
