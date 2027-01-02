@@ -143,3 +143,11 @@ it("does not ask for a picture that fails to load again on every frame", async (
   await choose({ background: "deep-sea" });
   expect(requests).toEqual(Array(2).fill("/effects/backgrounds/deep-sea.webp"));
 });
+
+it("does not go back to the room when a background chosen in the call never gets to cut the person out", async () => {
+  await choose({ studioLighting: true });
+  expect(lastDrawn.get(outgoing)).toBeInstanceOf(HTMLVideoElement);
+  await choose({ studioLighting: true, background: "blur-strong" });
+  await wait(6000);
+  expect(lastDrawn.get(outgoing)).not.toBeInstanceOf(HTMLVideoElement);
+});

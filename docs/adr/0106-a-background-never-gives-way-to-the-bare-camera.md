@@ -9,7 +9,7 @@ A background needs a moment before its first picture: the browser loads the mode
 
 So people who had blur on showed the room behind them for the first second of a call, or for the whole call when the effects did not load. Rejoin made it easy to see, because it joins at once.
 
-The processed track could show the room too. An uploaded picture is stored by id and read from the browser a moment later, and the effects took "no picture yet" for "no background". A picture that failed to load held the person back for good without a word, and was asked for again on every frame.
+The processed track could show the room too. An uploaded picture is stored by id and read from the browser a moment later, and the effects took "no picture yet" for "no background". A picture that failed to load held the person back for good without a word, and was asked for again on every frame. And when the person was not cut out within five seconds, the effects drew the room as it is.
 
 Hiding a room is a promise ([ADR 0085](0085-a-background-that-is-gone-becomes-blur.md)).
 
@@ -20,10 +20,11 @@ While a background is on, only the processed track is sent. `getVideoPublishTrac
 - **The join does not wait.** The person is in the call at once with the camera on. The camera is published when the first processed picture is there.
 - **The own tile says it.** After a second without a processed track it shows "Others can't see you", the same notice as for an upload that is too weak ([ADR 0038](0038-the-camera-pauses-when-the-upload-cannot-carry-speech.md)).
 - **A picture that is not there runs as strong blur.** That is an upload that is not read yet, a picture that failed to load, and one that takes longer than five seconds. `useEffectsToRun` decides it in one place, for the call and the join card. The chosen picture stays chosen and replaces the blur when it is there. A failed picture or read is asked for again after 2, 4, 8 seconds and so on, up to a minute.
+- **Until the person is cut out, the whole picture is blurred.** The effects never draw the room itself while a background is on.
 - **When the effects fail** the camera turns off and a notice says why. "Try again" turns it on again.
 - **Filters, lighting and framing still fall back to the camera.** They change how somebody looks and hide nothing.
 
-A camera that is already being sent keeps going while a background somebody just picked is loading. The others saw that room a moment ago.
+A camera that is already being sent keeps going while a background somebody just picked is loading. The others saw that room a moment ago. After five seconds without a background it is blurred.
 
 ## Consequences
 

@@ -9295,6 +9295,8 @@ const renderFrame = (
       drawReplacementBackground();
       ctx.restore();
     }
+  } else if (needsSegmentation) {
+    drawReplacementBackground();
   } else {
     drawVideo(ctx, source, crop, width, height, sourceFilter);
   }
