@@ -1,6 +1,6 @@
 import { runDetached } from "../runDetached.js";
 import type { MediaKind, Worker } from "mediasoup/types";
-import type { Server as SocketIOServer } from "socket.io";
+import type { Server as SocketIOServer, Socket } from "socket.io";
 import { Admin } from "../../config/classes/Admin.js";
 import type {
   Client,
@@ -29,6 +29,7 @@ import {
 import { getSocketContext, type ConnectionContext } from "../socket/context.js";
 import { emitChatHistorySnapshot } from "../socket/handlers/chatHistory.js";
 import { bindAdminListenersOncePerSocket } from "../socket/handlers/adminHandlers.js";
+import { stageChannelOf } from "../socket/stageChannel.js";
 import { tellRejected, tellWaitingWhoHosts } from "../waitingRoom.js";
 import { emitToHost, emitToHosts } from "./hostOnlyEvents.js";
 import { DECISION_RECORD_FULL, isSuperAdminClient } from "./moderation.js";
@@ -262,6 +263,7 @@ const promoteNextAdmin = (room: Room): Admin[] | null => {
 export const NO_HOST_LEFT_MESSAGE = "The meeting ended because no one who can host it is left.";
 
 type Peers = { emit: (event: string, payload: unknown) => unknown };
+type Sender = { to: (channel: string) => Peers };
 
 export const ensureHost = (
   io: SocketIOServer,
@@ -1254,13 +1256,13 @@ export const vacateSeat = (options: {
   state: SfuState;
   room: Room;
   userId: string;
-  peers: Peers;
+  sender: Sender;
   replacedBy?: string;
 }): void => {
-  const { state, room, userId, peers, replacedBy } = options;
+  const { state, room, userId, sender, replacedBy } = options;
   const roomKey = room.channelId;
   for (const removal of room.apps.clearUserAwareness(userId)) {
-    peers.emit("apps:awareness", {
+    sender.to(stageChannelOf(roomKey)).emit("apps:awareness", {
       appId: removal.appId,
       awarenessUpdate: removal.awarenessUpdate,
     } satisfies AppsAwarenessData);
@@ -1301,22 +1303,23 @@ export const teardownClient = (options: {
   state: SfuState;
   room: Room;
   userId: string;
-  // Who is told the seat left: the room, or everyone in it but the leaving
-  // socket when it is moving to another room.
-  peers?: Peers;
+  // The socket of a seat that is moving to another room. It is not told that
+  // the seat left.
+  leaving?: Socket;
   replacedBy?: string;
 }): { removed: boolean; wasAdmin: boolean } => {
-  const { io, state, room, userId } = options;
+  const { io, state, room, userId, leaving, replacedBy } = options;
   const target = room.getClient(userId);
   room.regainLine(userId);
   if (!target) return { removed: false, wasAdmin: false };
 
   const wasAdmin = target instanceof Admin && !target.isObserver;
-  const peers = options.peers ?? io.to(room.channelId);
+  const sender = leaving ?? io;
+  const peers: Peers = sender.to(room.channelId);
 
-  vacateSeat({ state, room, userId, peers, replacedBy: options.replacedBy });
+  vacateSeat({ state, room, userId, sender, replacedBy });
   runDetached("Syncing the room's transcript relay", () => state.transcriptRelays.syncRoom(room));
-  tellWhoLeft({ room, seat: target, peers, replacedBy: options.replacedBy });
+  tellWhoLeft({ room, seat: target, peers, replacedBy });
   emitWebinarAttendeeCountChanged(io, state, room);
   emitWebinarFeedChanged(io, state, room);
   const quality = room.updateVideoQuality();

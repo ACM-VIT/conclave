@@ -25,7 +25,7 @@ No host setting limits this, and a meeting's messages are forgotten when it clos
 
 - A guest who is let in reads up to 100 earlier messages, photos and links included. A host who wants something kept from people who come later must send it privately.
 - A private message whose receipt was lost keeps its warning, because the history cannot prove that it arrived.
-- Live messages still go to every socket in the room, webinar viewers included, and the apps hide them. Viewers do hear `/tts` messages that way. Limiting live delivery by role would have to keep those.
+- Live messages go to the people on stage. A webinar viewer only gets the part of a `/tts` message that is spoken (ADR 0111).
 
 ## Alternatives considered
 

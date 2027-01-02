@@ -4,7 +4,7 @@ import { Room } from "../config/classes/Room.js";
 import type { NextMeetingLobby } from "./nextMeetingLobby.js";
 import { unscheduledCodeOf, type WebinarLinkTarget, type WebinarRoomConfig } from "./webinar.js";
 import { createWebinarCodeGuesses, type WebinarCodeGuesses } from "./webinarCodeGuesses.js";
-import { RoomEndings, WebinarLinks } from "./roomEndings.js";
+import { PutOutViewers, RoomEndings, WebinarLinks } from "./roomEndings.js";
 import { createMemoryBackend } from "./controlPlane/backends/memory.js";
 import { controlPlaneStore, type ControlPlaneStore } from "./controlPlane/store.js";
 import type { LeasedRoom } from "./roomLease.js";
@@ -50,6 +50,7 @@ export type SfuState = {
   nextMeetingLobbies: Map<string, NextMeetingLobby>;
   workerRoomReservations: Map<number, number>;
   roomEndings: RoomEndings;
+  putOutViewers: PutOutViewers;
   webinarConfigs: Map<string, WebinarRoomConfig>;
   webinarPublicationEpoch: number;
   webinarLinks: Map<string, WebinarLinkTarget>;
@@ -96,6 +97,7 @@ export const createSfuState = (options?: {
     nextMeetingLobbies: new Map(),
     workerRoomReservations: new Map(),
     roomEndings,
+    putOutViewers: new PutOutViewers(),
     webinarConfigs,
     webinarPublicationEpoch: 0,
     webinarLinks: new WebinarLinks(roomEndings),

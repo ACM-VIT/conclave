@@ -26,7 +26,7 @@ The phone app 1.0.11 has no handler for `roomEnded`. It only knows `roomClosed`,
 - The ended screen no longer depends on the socket surviving the end.
 - A web app that was never in the meeting is refused as before, with the same text.
 - The goodbye index is local to the SFU and lives in memory. When the index no longer has the notice, the recovery ledger still decides which passes the next call accepts.
-- The phone apps on staging recognise the end by the text of the refusal. An operator's own message, or a webinar audience link, does not match, and they retry until they give up.
+- The phone apps recognise the end by the notice in the refusal when they rejoin. Until ADR 0111 they went by its text, so an operator's own message or a webinar audience link did not match, and they retried until they gave up.
 
 ## Alternatives considered
 

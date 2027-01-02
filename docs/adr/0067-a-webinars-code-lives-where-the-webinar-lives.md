@@ -38,9 +38,9 @@ Wrong codes are counted per webinar on the SFU that has the room. A person, by a
 
 ## Code
 
-- `packages/sfu/server/scheduledWebinarScheduler.ts`: `saveLiveWebinarCode`, `applyScheduledRoomControls`
-- `packages/sfu/server/controlPlane/webinarCommands.ts`: `setWebinarInviteCode`
-- `packages/sfu/server/socket/handlers/webinarHandlers.ts`: `saveCode`
+- `packages/sfu/server/scheduledWebinarScheduler.ts`: `saveLiveWebinarChange`, `applyScheduledRoomControls`
+- `packages/sfu/server/controlPlane/webinarCommands.ts`: `saveLiveWebinarSettings`
+- `packages/sfu/server/socket/handlers/webinarHandlers.ts`: `commitChange`
 - `packages/sfu/server/rooms.ts`: `saveBeforePublishing`
 - `packages/sfu/server/webinar.ts`: `UNREADABLE_INVITE_CODE_HASH`, `unscheduledCodeOf`, `holdWebinarLinkSlug`
 - `packages/sfu/server/webinarCodeGuesses.ts`: `createWebinarCodeGuesses`, `networkOf`

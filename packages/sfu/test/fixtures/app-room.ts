@@ -9,6 +9,7 @@ import type { StagingBudget } from "../../server/apps/documents/staging.js";
 import { LocalRoomRegistry } from "../../server/roomRegistry.js";
 import { createConnectionContext, type ConnectionContext } from "../../server/socket/context.js";
 import { registerAppsHandlers } from "../../server/socket/handlers/appsHandlers.js";
+import { joinRoomChannels, leaveRoomChannels } from "../../server/socket/stageChannel.js";
 import { createSfuState, type SfuState } from "../../server/state.js";
 import type { AppsRefusedData, AppsSyncError, AppsSyncResponse } from "../../types.js";
 
@@ -70,7 +71,7 @@ const enter = (state: SfuState, room: Room, joiner: ReturnType<typeof fakeSocket
   const io = { to: () => ({ emit: vi.fn() }) } as unknown as SocketIOServer;
   const client = new Admin({ id: clientId, socket: joiner.socket });
   room.addClient(client);
-  void joiner.socket.join(room.channelId);
+  void joinRoomChannels(joiner.socket, client, room.channelId);
   const context = createConnectionContext(io, joiner.socket, state);
   context.currentRoom = room;
   context.currentClient = client;
@@ -156,13 +157,13 @@ export const inAppRoom = (pool: AppDocumentPool, id: string, options: { appChang
   const finishMove = async (otherId: string) => {
     const previous = context.currentRoom!;
     previous.removeClient(context.currentClient!.id);
-    void self.socket.leave(previous.channelId);
+    void leaveRoomChannels(self.socket, previous.channelId);
     context.currentRoom = null;
     context.currentClient = null;
     const other = newRoom(state, otherId);
     const moved = new Admin({ id: `a#${id}`, socket: self.socket });
     other.addClient(moved);
-    void self.socket.join(other.channelId);
+    void joinRoomChannels(self.socket, moved, other.channelId);
     context.currentRoom = other;
     context.currentClient = moved;
     await call("apps:open", { appId });

@@ -41,6 +41,7 @@ import { Logger } from "../../../utilities/loggers.js";
 import type { Server as SocketIOServer, Socket } from "socket.io";
 import type { ConnectionContext } from "../context.js";
 import { RATE_LIMITS, takeToken } from "../rateLimit.js";
+import { isOnStage, stageChannelOf } from "../stageChannel.js";
 import { respond } from "./ack.js";
 import {
   captureGameEvent,
@@ -216,10 +217,10 @@ const broadcastGame = (io: SocketIOServer, room: Room): void => {
   const session = syncGameSessionRoomMembership(room);
   if (!session) return;
   const now = Date.now();
-  io.to(room.channelId).emit("game:state", publicGameState(room, session, now));
+  io.to(stageChannelOf(room.channelId)).emit("game:state", publicGameState(room, session, now));
   for (const player of session.getPlayers()) {
     const client = room.clients.get(player.id);
-    if (!client) continue;
+    if (!client || !isOnStage(client)) continue;
     client.socket.emit("game:view", {
       gameId: session.gameId,
       view: session.getPlayerView(player.id, now),
@@ -227,7 +228,7 @@ const broadcastGame = (io: SocketIOServer, room: Room): void => {
   }
   if (session.spectatable) {
     for (const client of room.clients.values()) {
-      if (session.hasPlayer(client.id)) continue;
+      if (session.hasPlayer(client.id) || !isOnStage(client)) continue;
       client.socket.emit("game:view", {
         gameId: session.gameId,
         view: session.getPlayerView(client.id, now),
@@ -272,7 +273,7 @@ const buildVoteState = (room: Room): GameVoteState | null => {
 };
 
 const broadcastVote = (io: SocketIOServer, room: Room): void => {
-  io.to(room.channelId).emit("game:vote", buildVoteState(room));
+  io.to(stageChannelOf(room.channelId)).emit("game:vote", buildVoteState(room));
 };
 
 const buildGameStateResponse = (
@@ -280,7 +281,8 @@ const buildGameStateResponse = (
   playerId: string | null | undefined,
 ): GameStateResponse => {
   const selfId = playerId || undefined;
-  if (!room) {
+  const seat = playerId ? room?.getClient(playerId) : undefined;
+  if (!room || (seat && !isOnStage(seat))) {
     return { active: false, vote: null, selfId };
   }
 
@@ -801,7 +803,7 @@ export const registerGameHandlers = (context: ConnectionContext): void => {
 
     room.clearGame();
     if (gameId) {
-      io.to(room.channelId).emit("game:ended", { gameId });
+      io.to(stageChannelOf(room.channelId)).emit("game:ended", { gameId });
     }
     respond(callback, { success: true });
   });

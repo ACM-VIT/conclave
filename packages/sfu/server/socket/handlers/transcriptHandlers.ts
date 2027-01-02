@@ -1,3 +1,4 @@
+import { UNNAMED_PARTICIPANT } from "@conclave/meeting-core/public-name";
 import jwt from "jsonwebtoken";
 import { Admin } from "../../../config/classes/Admin.js";
 import { config } from "../../../config/config.js";
@@ -183,7 +184,7 @@ export const registerTranscriptHandlers = (
         stop: isAdmin || isHost,
         ask: true,
       };
-      const displayName = room.getDisplayNameForUser(client.id) || client.id;
+      const displayName = room.getDisplayNameForUser(client.id) || UNNAMED_PARTICIPANT;
       const payload = {
         iss: "conclave-sfu",
         aud: "conclave-transcript-worker",
@@ -276,7 +277,7 @@ export const registerTranscriptHandlers = (
         return;
       }
 
-      const displayName = room.getDisplayNameForUser(client.id) || client.id;
+      const displayName = room.getDisplayNameForUser(client.id) || UNNAMED_PARTICIPANT;
       const isAdmin = client instanceof Admin && !client.isObserver;
       const isHost = room.getHostUserId() === client.id;
       const workerToken = createTranscriptRelayToken({

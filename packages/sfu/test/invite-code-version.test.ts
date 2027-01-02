@@ -38,7 +38,7 @@ describe("invite code version", () => {
 
   it("changes with the webinar code but not with other webinar settings", () => {
     const config = getOrCreateWebinarRoomConfig(new Map(), "conclave:room");
-    updateWebinarRoomConfig(config, { enabled: true, inviteCode: "WATCH7" });
+    updateWebinarRoomConfig(config, { inviteCode: "WATCH7" });
     const first = toWebinarConfigSnapshot(config, 0).inviteCodeVersion;
     expect(first).not.toBe("");
     updateWebinarRoomConfig(config, { locked: true, maxAttendees: 40 });

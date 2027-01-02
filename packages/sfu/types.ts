@@ -280,6 +280,7 @@ export interface WebinarConfigSnapshot {
   requiresInviteCode: boolean;
   inviteCodeVersion: string;
   linkSlug: string | null;
+  link: string | null;
   feedMode: WebinarFeedMode;
   qaEnabled: boolean;
 }
@@ -401,6 +402,7 @@ export interface ScheduledWebinar {
   coHostInviteTokenHash: string | null;
   coHostInviteTokenCreatedAt: number | null;
   inviteCodeHash?: string | null;
+  isTurnedOff?: boolean;
 }
 
 export interface CreateScheduledWebinarRequest {

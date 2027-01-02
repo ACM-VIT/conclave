@@ -1045,6 +1045,7 @@ interface UseMeetSocketOptions {
   adoptJoinIdentity?: (token: string, roomId: string) => boolean;
   getJoinInfo: AskForJoinInfo;
   joinMode?: JoinMode;
+  isIdentityReady?: boolean;
   requestInviteCode?: (asked: { wasWrong: boolean }) => Promise<string | null>;
   displayNameInput: string;
   localStream: MediaStream | null;
@@ -1181,6 +1182,7 @@ export function useMeetSocket({
   adoptJoinIdentity,
   getJoinInfo,
   joinMode = "meeting",
+  isIdentityReady = true,
   requestInviteCode,
   displayNameInput,
   localStream,
@@ -7995,6 +7997,7 @@ export function useMeetSocket({
                   previous?.requiresInviteCode ??
                   false,
                 linkSlug: previous?.linkSlug ?? null,
+                link: previous?.link ?? null,
                 feedMode: previous?.feedMode ?? "active-speaker",
                 qaEnabled:
                   response.webinarQaEnabled ?? previous?.qaEnabled ?? true,
@@ -8093,6 +8096,7 @@ export function useMeetSocket({
                   previous?.requiresInviteCode ??
                   false,
                 linkSlug: previous?.linkSlug ?? null,
+                link: previous?.link ?? null,
                 feedMode: previous?.feedMode ?? "active-speaker",
                 qaEnabled:
                   response.webinarQaEnabled ?? previous?.qaEnabled ?? true,
@@ -9956,6 +9960,7 @@ export function useMeetSocket({
                   requiresInviteCode: previous?.requiresInviteCode ?? false,
                   inviteCodeVersion: previous?.inviteCodeVersion,
                   linkSlug: previous?.linkSlug ?? null,
+                  link: previous?.link ?? null,
                   feedMode: previous?.feedMode ?? "active-speaker",
                   qaEnabled: previous?.qaEnabled ?? true,
                 }));
@@ -11215,12 +11220,12 @@ export function useMeetSocket({
   }, [retryReconnect]);
 
   useEffect(() => {
-    if (shouldAutoJoinRef.current) {
+    if (isIdentityReady && shouldAutoJoinRef.current) {
       console.info("[Meets] Auto-joining new room...");
       shouldAutoJoinRef.current = false;
       void joinRoom();
     }
-  }, [joinRoom, shouldAutoJoinRef]);
+  }, [isIdentityReady, joinRoom, shouldAutoJoinRef]);
 
   const toggleRoomLock = useCallback(
     (locked: boolean): Promise<boolean> => {

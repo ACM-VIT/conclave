@@ -32,6 +32,7 @@ import type { ConnectionContext } from "../context.js";
 import { trackConclaveAnswerPacket } from "../conclaveRelayLifecycle.js";
 import { respond } from "./ack.js";
 import { RATE_LIMITS, takeToken } from "../rateLimit.js";
+import { stageChannelOf } from "../stageChannel.js";
 import { createChatImageUploadToken, resolveChatImageCheck } from "../../chatImages.js";
 import { CONCLAVE_BOT_USER_ID } from "../../constants.js";
 
@@ -60,6 +61,16 @@ const TTS_VOICE_TOKEN_PATTERN = /^[A-Za-z0-9._~-]+$/;
 const KLIPY_MEDIA_HOSTS = new Set(["static.klipy.com"]);
 const KLIPY_PAGE_HOSTS = new Set(["klipy.com", "www.klipy.com"]);
 const sendIdSchema = z.string().min(1).max(64).optional();
+
+const spokenPartOf = ({ id, userId, displayName, content, timestamp, ttsVoiceToken }: ChatMessage): ChatMessage => ({
+  id,
+  userId,
+  displayName,
+  content,
+  timestamp,
+  ttsVoiceToken,
+  isDirect: false,
+});
 
 const normalizeTtsVoiceToken = (value: unknown): string | undefined => {
   if (typeof value !== "string") return undefined;
@@ -771,7 +782,11 @@ export const registerChatHandlers = (context: ConnectionContext): void => {
         if (dmTarget) {
           targetClient!.socket.emit("chatMessage", message);
         } else {
-          socket.to(room.channelId).emit("chatMessage", message);
+          const stage = stageChannelOf(room.channelId);
+          socket.to(stage).emit("chatMessage", message);
+          if (isTtsMessage) {
+            socket.to(room.channelId).except(stage).emit("chatMessage", spokenPartOf(message));
+          }
         }
         Logger.info(
           `${dmTarget ? "Direct message" : "Message"} ${message.id} in room ${room.id}`,
@@ -907,7 +922,7 @@ export const registerChatHandlers = (context: ConnectionContext): void => {
         timestamp: packet.timestamp,
       };
 
-      socket.to(room.channelId).emit("conclaveMessage", {
+      socket.to(stageChannelOf(room.channelId)).emit("conclaveMessage", {
         ...message,
         done: packet.done,
         ...(packet.reasoning ? { reasoning: packet.reasoning } : {}),

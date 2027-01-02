@@ -11,11 +11,9 @@ import {
 
 export function useMeetingPolls({
   hold,
-  isWebinarAttendee,
   onPollStarted,
 }: {
   hold: ReconnectHold;
-  isWebinarAttendee: boolean;
   onPollStarted?: (poll: PollCard) => void;
 }) {
   const polls = usePolls({ onPollStarted });
@@ -43,6 +41,6 @@ export function useMeetingPolls({
     endPoll: viewComing ? waitForView : polls.endPoll,
     shareResults: viewComing ? waitForView : polls.shareResults,
     exportCsv: viewComing ? waitForView : polls.exportCsv,
-    isAvailable: offered && hold.connectionLive && !isWebinarAttendee,
+    isAvailable: offered && hold.connectionLive,
   };
 }

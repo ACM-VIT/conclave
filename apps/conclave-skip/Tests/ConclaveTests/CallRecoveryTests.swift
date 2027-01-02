@@ -375,9 +375,9 @@ struct CallRecoveryTests {
     }
 
     @Test(arguments: [
-        (JoinRefusal(message: "You are not allowed to join this meeting.", hasEnded: false), MeetingTerminalOutcomeKind.removed),
-        (JoinRefusal(message: "Thanks for coming", hasEnded: true), .endedByHost),
-        (JoinRefusal(message: "Webinar is locked.", hasEnded: false), .connectionLost)
+        (JoinRefusal(message: "You are not allowed to join this meeting.", endNotice: nil), MeetingTerminalOutcomeKind.removed),
+        (JoinRefusal(message: "Thanks for coming", endNotice: "Thanks for coming"), .endedByHost),
+        (JoinRefusal(message: "Webinar is locked.", endNotice: nil), .connectionLost)
     ])
     func aFinalAnswerEndsTheCallAtOnce(refusal: JoinRefusal, outcome: MeetingTerminalOutcomeKind) async {
         let rig = Rig()
@@ -394,7 +394,7 @@ struct CallRecoveryTests {
     @Test func aFullRoomIsAskedAFewTimesAndNotForFiveMinutes() async {
         let rig = Rig()
         #expect(await rig.join())
-        #expect(await rig.lose(.answers(JoinRefusal(message: "This meeting is full.", hasEnded: false))))
+        #expect(await rig.lose(.answers(JoinRefusal(message: "This meeting is full.", endNotice: nil))))
         #expect(await rig.wait(40))
         #expect(rig.viewModel.state.terminalOutcome?.kind == .connectionLost)
         #expect(rig.tries == CallRecovery.refusalLimit)

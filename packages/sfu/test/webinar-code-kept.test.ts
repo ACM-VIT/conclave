@@ -9,6 +9,7 @@ import {
   account,
   CODE,
   drain,
+  holdable,
   hostOf,
   loseConnection,
   moveToAudience,
@@ -36,30 +37,6 @@ const operator = { email: null, isAdmin: true };
 const editSchedule = async (stores: Durable, id: string, patch: Parameters<typeof updateWebinar>[1]) => {
   const saved = await stores.schedule.commit(updateWebinar(id, patch, operator));
   if (!saved.ok) throw new Error(saved.message);
-};
-
-const holdable = () => {
-  let gate: { opened: Promise<unknown>; reached: () => void } | null = null;
-  return {
-    through: async <T>(write: () => Promise<T>): Promise<T> => {
-      const held = gate;
-      held?.reached();
-      await held?.opened;
-      return write();
-    },
-    hold: () => {
-      let open!: () => void;
-      let fail!: (reason: Error) => void;
-      let reached!: () => void;
-      const waiting = new Promise<void>((resolve) => (reached = resolve));
-      const opened = new Promise<void>((resolve, reject) => {
-        open = () => ((gate = null), resolve());
-        fail = (reason) => ((gate = null), reject(reason));
-      });
-      gate = { opened, reached };
-      return { waiting, open, fail };
-    },
-  };
 };
 
 const slowToSave = async () => {
@@ -437,6 +414,10 @@ describe("Stop new attendees", () => {
     await loseConnection(first, ben.seat, roomId);
     await editSchedule(stores, id, { status: "ended" });
 
-    expect((await watch(first, slug, "Ben")).answer).toEqual(LOCKED);
+    expect((await watch(first, slug, "Ben")).answer).toMatchObject({
+      error: "Webinar is not live.",
+      roomEnded: { message: "This meeting has been ended by the host." },
+    });
+    expect((await watch(first, slug, "Eve")).answer).toEqual({ error: "Webinar is not live." });
   });
 });

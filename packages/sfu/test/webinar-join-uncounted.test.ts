@@ -12,7 +12,7 @@ import { registerJoinRoomHandler } from "../server/socket/handlers/joinRoom.js";
 import { createSfuState } from "../server/state.js";
 
 describe("a webinar join whose count the store does not take", () => {
-  const io = { to: () => ({ emit: vi.fn() }), in: () => ({ disconnectSockets: vi.fn() }) } as unknown as SocketIOServer;
+  const io = { to: () => ({ emit: vi.fn(), except: () => ({ emit: vi.fn() }) }), in: () => ({ disconnectSockets: vi.fn() }) } as unknown as SocketIOServer;
   const viewer: SfuAuthPayload = {
     userId: "viewer@example.test",
     clientId: "conclave",

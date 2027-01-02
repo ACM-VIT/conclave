@@ -53,8 +53,8 @@ enum MeetingErrorClassifier {
             return typed(ScreenShareFailurePolicy.category(shareError.failure), context: context,
                          code: ScreenShareFailurePolicy.diagnosticCode(shareError.failure))
         }
-        if let refusal = error as? JoinRefusal, refusal.hasEnded {
-            return ClassifiedError(category: .roomEnded, context: context, serverText: cleanServerText(refusal.message),
+        if let refusal = error as? JoinRefusal, let notice = refusal.endNotice, context == .rejoin || notice == refusal.message {
+            return ClassifiedError(category: .roomEnded, context: context, serverText: cleanServerText(notice),
                                    diagnosticCode: "join.roomEnded", retryAfterSeconds: 0)
         }
         if let http = error as? MeetingHTTPStatusError {

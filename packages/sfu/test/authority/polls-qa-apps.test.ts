@@ -491,25 +491,37 @@ describe("result visibility", () => {
     expect(Math.max(...exported.answerBytes)).toBeLessThanOrEqual(DEFAULT_AUTHORITY_LIMITS.snapshotBytes);
   });
 
-  it("leaves webinar attendees out", async () => {
+  it("lets webinar attendees vote, with the totals and the names kept as they are for members", async () => {
     const room = new Harness([pollsAuthority]);
+    room.setWebinar(true);
     const hostTab = await room.open(host, pollsContract);
     const pollId = await createPoll(room, hostTab);
     const attendee = await room.open(viewer, pollsContract);
+    const guest = await room.open(person("guest-v", "Vi", "attendee"), pollsContract);
 
-    const subscribe = await attendee.raw<AuthorityResult<null>>(AUTHORITY_EVENTS.subscribe, {
-      roomEpoch: room.authority.roomEpoch,
-      instance: hostTab.client.entryFor(pollsContract)!.instance,
-      app: "polls",
-      major: 1,
-      subscription: "attendee",
-    });
-    await hostTab.act("share", { pollId, shared: true });
+    const voted = await attendee.act("vote", { pollId, optionIds: ["o1"] });
+    const again = await attendee.act("vote", { pollId, optionIds: ["o2"] });
+    const unverified = await guest.act("vote", { pollId, optionIds: ["o2"] });
+    const exported = await attendee.query("exportBallots", { pollId });
     await room.deliver();
 
-    expect(attendee.state.kind).toBe("unsupported");
-    expect(subscribe).toEqual({ ok: false, code: "forbidden" });
-    expect(attendee.frames).toEqual([]);
+    expect([voted, again]).toMatchObject([{ ok: true }, rejected("already-voted")]);
+    expect([unverified, exported]).toMatchObject([{ code: "identity-required" }, { code: "forbidden" }]);
+    expect(attendee.row("myVotes", pollId)).toEqual({ optionIds: ["o1"] });
+    expect(guest.row("myVotes", pollId)).toBeNull();
+    expect(attendee.row("results", pollId)).toBeNull();
+    expect(JSON.stringify(guest.frames)).not.toContain("Vik");
+
+    await hostTab.act("share", { pollId, shared: true });
+    await room.deliver();
+    expect(guest.row("results", pollId)).toEqual({ voterCount: 1, votes: { o1: 1 } });
+  });
+
+  it("keeps an attendee out while webinar mode is off", async () => {
+    const room = new Harness([pollsAuthority]);
+    await room.open(host, pollsContract);
+
+    expect((await room.open(viewer, pollsContract)).state.kind).toBe("unsupported");
   });
 });
 

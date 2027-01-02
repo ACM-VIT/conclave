@@ -1,12 +1,11 @@
 import type { Socket } from "socket.io";
-import { UNNAMED_PARTICIPANT } from "@conclave/meeting-core/public-name";
+import { UNNAMED_GUEST, UNNAMED_PARTICIPANT } from "@conclave/meeting-core/public-name";
 import {
   hostNameSchema,
   type JoinRejected,
   type WaitingRoomStatus,
 } from "@conclave/meeting-core/waiting-room";
 import type { Room } from "../config/classes/Room.js";
-import { isGuestUserKey } from "./identity.js";
 
 const HOST_AVAILABLE = "A host is available to let you in.";
 const NO_HOST = "No one to let you in.";
@@ -20,7 +19,7 @@ const lastTold = new WeakMap<Socket, string>();
 const shownNameOf = (room: Room, userId: string): string | null => {
   const seat = room.getClient(userId);
   const name = room.getDisplayNameForUser(userId);
-  if (!seat || seat.isObserver || name === UNNAMED_PARTICIPANT || isGuestUserKey(name)) return null;
+  if (!seat || seat.isObserver || name === UNNAMED_PARTICIPANT || name === UNNAMED_GUEST) return null;
   return hostNameSchema.safeParse(name).data ?? null;
 };
 

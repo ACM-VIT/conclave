@@ -109,7 +109,7 @@ struct CallRecovery: Equatable {
 
 struct JoinRefusal: LocalizedError, Equatable {
     let message: String
-    let hasEnded: Bool
+    let endNotice: String?
 
     var errorDescription: String? { message }
 }
