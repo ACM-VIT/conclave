@@ -21,6 +21,8 @@ iPadOS reports an open inspector as a trailing safe area of the stage. The stage
 
 **The space for the row is room inside each page, and the stage colour is drawn over it.** A view placed below the navigation view is not enough. While the old keyboard height is kept, the navigation view stretches to the edge of the window and lies under that view, with the message field on it. One value, `panelFoot`, carries the height to the pages. It is empty while a keyboard covers the row, and always in a sheet. A keyboard that was folded away with its own key leaves a low bar of 81 points, which is lower than the row and the home bar, so the space for the row stays.
 
+**On a narrow iPad the panel gives way first.** iPadOS lays an inspector over the stage when less than 448 points would be left for it, and on an upright iPad mini that hid half the people. The panel may narrow to 296 points, which is what 744 points leave. A window narrower than that gets the panel as a sheet.
+
 **The stage reaches the sides of the window only when the height is compact.** `StageViewportPolicy.iOSStageReachesSides` decides this for the pictures and for the notice lanes, so an inspector is never mistaken for a notch.
 
 ## Consequences

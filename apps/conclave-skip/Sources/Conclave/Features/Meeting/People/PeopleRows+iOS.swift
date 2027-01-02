@@ -398,7 +398,7 @@ private struct PeopleSectionHeaderWithActions: View {
                         }
                     }
                 } else {
-                    HStack(spacing: 8) {
+                    HStack(spacing: 0) {
                         PeopleHeaderTitle(section: section)
                         Spacer(minLength: 8)
                         PeopleHeaderButtons(people: people, sectionId: section.id, actions: actions)
@@ -512,6 +512,7 @@ private struct PeopleHeaderButtons: View {
         .accessibilityLabel(title)
         .accessibilityValue(PeopleText.headerValue(pending: pending, reason: actions.reason))
         .accessibilityIdentifier(identifier)
+        .layoutPriority(1)
     }
 }
 

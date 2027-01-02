@@ -48,6 +48,9 @@ enum PanelPresentationPolicy {
     static let regularMinHeight = 480.0
     static let paneWidth = 360.0
 
+    static let paneMinWidth = 296.0
+    static let stageMinWidth = 448.0
+
     static let sideStylesEnabled = true
 
     static let androidAccessibilityFontScale = 1.5
@@ -68,12 +71,12 @@ enum PanelPresentationPolicy {
 
     static func style(window: PanelWindow, platform: PanelPlatform, panel: MeetingPanel,
                       sideStylesEnabled: Bool = PanelPresentationPolicy.sideStylesEnabled) -> PanelHostStyle {
-        if sideStylesEnabled && window.horizontalRegular && window.verticalRegular {
-            return platform == PanelPlatform.iOS ? PanelHostStyle.inspector : PanelHostStyle.sidePane
-        }
+        let hasRoomBeside = sideStylesEnabled && window.horizontalRegular && window.verticalRegular
         if platform == PanelPlatform.iOS {
-            return PanelHostStyle.sheet
+            let fits = window.width >= PanelPresentationPolicy.stageMinWidth + PanelPresentationPolicy.paneMinWidth
+            return hasRoomBeside && fits ? PanelHostStyle.inspector : PanelHostStyle.sheet
         }
+        if hasRoomBeside { return PanelHostStyle.sidePane }
         return PanelPresentationPolicy.usesAndroidBottomSheet(panel) ? PanelHostStyle.bottomSheet : PanelHostStyle.overlay
     }
 

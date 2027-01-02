@@ -102,7 +102,8 @@ struct NativePanelInspectorHost<PanelContent: View>: ViewModifier {
                         .environment(\.panelFoot, freeFoot)
                         .overlay { PanelFoot(height: freeFoot ?? 0) }
                         .ignoresSafeArea(freeFoot == nil ? [] : .keyboard)
-                        .inspectorColumnWidth(min: 320, ideal: CGFloat(PanelPresentationPolicy.paneWidth), max: 440)
+                        .inspectorColumnWidth(min: CGFloat(PanelPresentationPolicy.paneMinWidth),
+                                              ideal: CGFloat(PanelPresentationPolicy.paneWidth), max: 440)
                 }
             }
     }
