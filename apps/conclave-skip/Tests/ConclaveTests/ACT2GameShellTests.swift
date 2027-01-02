@@ -253,6 +253,17 @@ struct ACT2GameShellTests {
         #expect(imposter.scene.lobby.minPlayers == 3)
     }
 
+    @Test func lobbyKeepsItsBarWhileTheCallReconnects() {
+        #expect(GameStagePresenter.lobby(isHost: true, isSeated: true, seat: .player, isRecovering: false, minPlayers: 2, playerCount: 4).canStart)
+        let host = GameStagePresenter.lobby(isHost: true, isSeated: true, seat: .player, isRecovering: true, minPlayers: 2, playerCount: 4)
+        #expect(!host.canStart && host.reason == GameLobbyReason.none)
+        for isHost in [true, false] {
+            let steady = GameStagePresenter.lobby(isHost: isHost, isSeated: false, seat: .canJoin, isRecovering: false, minPlayers: 2, playerCount: 4)
+            let away = GameStagePresenter.lobby(isHost: isHost, isSeated: false, seat: .canJoin, isRecovering: true, minPlayers: 2, playerCount: 4)
+            #expect(steady == away && away.showsJoin)
+        }
+    }
+
     @Test func seatsPrivateViewsAndUnsupportedGames() {
         #expect(GameStagePresenter.seat(isSeated: false, isQueued: true, canJoinLate: true, isFinished: false) == SeatState.joiningNextRound)
         #expect(GameStagePresenter.seat(isSeated: false, isQueued: false, canJoinLate: false, isFinished: false) == SeatState.watching)

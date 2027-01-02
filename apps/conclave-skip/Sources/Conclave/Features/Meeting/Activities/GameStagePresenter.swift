@@ -450,7 +450,7 @@ final class GameStagePresenter {
         let nextChrome = GameChromeModel(
             revision: chrome.revision, gameId: inputs.gameId, name: inputs.name, phase: phase, roundIndex: common.roundNumber,
             roundTotal: common.roundTotal, seat: seat, isHost: inputs.isHost, playerCount: inputs.players.count,
-            pendingCount: inputs.pendingJoiners.count, isReconnecting: inputs.isRecovering,
+            pendingCount: inputs.pendingJoiners.count,
             canEnd: inputs.isActive && inputs.isHost && !inputs.isRecovering, endPending: endPending, endFailed: endFailed,
             isKnownGame: known)
         if nextChrome != chrome { chrome = nextChrome.withRevision(chrome.revision + 1) }
@@ -594,10 +594,6 @@ final class GameStagePresenter {
     }
 
     static func lobby(isHost: Bool, isSeated: Bool, seat: SeatState, isRecovering: Bool, minPlayers: Int, playerCount: Int) -> GameLobbyModel {
-        if isRecovering {
-            return GameLobbyModel(canStart: false, reason: GameLobbyReason.reconnecting, minPlayers: minPlayers, playerCount: playerCount,
-                                  showsJoin: false)
-        }
         if !isHost {
             return GameLobbyModel(canStart: false, reason: GameLobbyReason.hostStarts, minPlayers: minPlayers, playerCount: playerCount,
                                   showsJoin: seat == SeatState.canJoin)
@@ -611,7 +607,7 @@ final class GameStagePresenter {
             return GameLobbyModel(canStart: false, reason: GameLobbyReason.needsPlayers, minPlayers: minPlayers, playerCount: playerCount,
                                   showsJoin: false)
         }
-        return GameLobbyModel(canStart: true, reason: GameLobbyReason.none, minPlayers: minPlayers, playerCount: playerCount, showsJoin: false)
+        return GameLobbyModel(canStart: !isRecovering, reason: GameLobbyReason.none, minPlayers: minPlayers, playerCount: playerCount, showsJoin: false)
     }
 
     static func optionSummary(config: [ActivityOptionValue], options: [ActivityOptionInput]) -> [GameOptionSummaryModel] {

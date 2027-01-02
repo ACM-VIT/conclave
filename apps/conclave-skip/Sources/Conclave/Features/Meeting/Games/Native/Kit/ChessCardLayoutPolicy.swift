@@ -94,8 +94,8 @@ enum GameShellInsetPolicy {
 enum GameNoticeRevealPolicy {
     static let maxPinnedFraction = 0.4
 
-    static func hasNotices(isReconnecting: Bool, failure: GameFailure, endFailed: Bool) -> Bool {
-        isReconnecting || failure != GameFailure.none || endFailed
+    static func hasNotices(failure: GameFailure, endFailed: Bool) -> Bool {
+        failure != GameFailure.none || endFailed
     }
 
     static func pinnedMaxHeight(bodyHeight: Double) -> Double? {

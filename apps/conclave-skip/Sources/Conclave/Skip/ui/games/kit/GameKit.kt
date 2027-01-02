@@ -101,7 +101,7 @@ internal fun GameKitNotice(kind: GameKitNoticeKind, message: String, buttonTitle
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
                 when (kind) {
-                    GameKitNoticeKind.privateView, GameKitNoticeKind.reconnecting ->
+                    GameKitNoticeKind.privateView ->
                         CircularProgressIndicator(Modifier.size(18.dp), color = scheme.onSurface, strokeWidth = 2.dp)
                     GameKitNoticeKind.failure -> Icon(ConclaveIcons.WarningFill1, contentDescription = null, tint = ext.warning)
                     GameKitNoticeKind.unsupported -> Icon(ConclaveIcons.ErrorFill1, contentDescription = null, tint = scheme.onSurface)

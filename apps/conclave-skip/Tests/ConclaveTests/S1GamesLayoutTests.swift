@@ -103,11 +103,10 @@ struct S1GamesLayoutTests {
     }
 
     @Test func noticesArePinnedWhenAnyNoticeIsShowing() {
-        #expect(!GameNoticeRevealPolicy.hasNotices(isReconnecting: false, failure: .none, endFailed: false))
-        #expect(GameNoticeRevealPolicy.hasNotices(isReconnecting: true, failure: .none, endFailed: false))
-        #expect(GameNoticeRevealPolicy.hasNotices(isReconnecting: false, failure: .none, endFailed: true))
+        #expect(!GameNoticeRevealPolicy.hasNotices(failure: .none, endFailed: false))
+        #expect(GameNoticeRevealPolicy.hasNotices(failure: .none, endFailed: true))
         for failure in GameFailure.allCases where failure != .none {
-            #expect(GameNoticeRevealPolicy.hasNotices(isReconnecting: false, failure: failure, endFailed: false), "\(failure)")
+            #expect(GameNoticeRevealPolicy.hasNotices(failure: failure, endFailed: false), "\(failure)")
         }
         #expect(GameNoticeRevealPolicy.pinnedMaxHeight(bodyHeight: 500) == 200)
         for value in [0.0, -1.0, Double.nan, Double.infinity] {

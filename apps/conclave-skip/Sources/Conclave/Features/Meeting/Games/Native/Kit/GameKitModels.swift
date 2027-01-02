@@ -60,7 +60,7 @@ struct GameKitRoundRow: Equatable, Identifiable {
 }
 
 enum GameKitNoticeKind: String, CaseIterable, Equatable {
-    case failure, spectator, privateView, unsupported, reconnecting, info
+    case failure, spectator, privateView, unsupported, info
 }
 
 enum GameKitBarPolicy {
