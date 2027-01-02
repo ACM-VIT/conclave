@@ -19,17 +19,27 @@ enum StageViewportPolicy {
     static func iOS(contentWidth: Double, contentHeight: Double, safeArea: StageChromeInsets,
                     regularWidth: Bool, compactHeight: Bool, topReserve: Double, barReserve: Double,
                     trailingReserve: Double) -> StageViewport {
-        StageViewport(
-            width: contentWidth + safeArea.leading + safeArea.trailing,
+        let sides = iOSSideInsets(safeArea: safeArea, compactHeight: compactHeight)
+        return StageViewport(
+            width: contentWidth + sides.leading + sides.trailing,
             height: contentHeight + safeArea.top + safeArea.bottom,
             insetTop: safeArea.top + topReserve,
             insetBottom: safeArea.bottom + (compactHeight ? 12.0 : barReserve),
-            insetLeading: safeArea.leading,
-            insetTrailing: safeArea.trailing + (compactHeight ? trailingReserve : 0.0),
+            insetLeading: sides.leading,
+            insetTrailing: sides.trailing + (compactHeight ? trailingReserve : 0.0),
             widthClass: regularWidth ? StageSizeClass.regular : StageSizeClass.compact,
             heightClass: compactHeight ? StageSizeClass.compact : StageSizeClass.regular,
             placement: compactHeight ? StageChromePlacement.trailingStack : StageChromePlacement.bottomBar
         )
+    }
+
+    static func iOSStageReachesSides(compactHeight: Bool) -> Bool {
+        compactHeight
+    }
+
+    static func iOSSideInsets(safeArea: StageChromeInsets, compactHeight: Bool) -> StageChromeInsets {
+        if !iOSStageReachesSides(compactHeight: compactHeight) { return StageChromeInsets.zero }
+        return StageChromeInsets(top: 0, bottom: 0, leading: safeArea.leading, trailing: safeArea.trailing)
     }
 
     static func tileInsets(kind: StageKind, role: StageSlotRole, viewport: StageViewport) -> StageChromeInsets {
