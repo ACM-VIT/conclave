@@ -20,7 +20,7 @@ What a browser can know, measured in Chrome on real calls:
 ## Decision
 
 1. **A media path is silent on two pieces of evidence together.** At least five connectivity checks are unanswered, and nothing at all, no answer and no byte, was heard for 2.5 seconds plus two round trips. Or the browser itself says `disconnected` or `failed`. Only a path that had been open is judged. Missing sound or picture is never evidence, because people mute, tiles are hidden and shares stand still.
-2. **A late look starts the measurement over.** When the page looks more than 2.5 seconds after its last look, it was hung or asleep, and what it missed does not count.
+2. **A late look starts the measurement over.** When the page looks more than 2.5 seconds after its last look, it was hung or asleep, and what it missed does not count. Statistics that are refused or not there after 2 seconds are no reading: they change no verdict, and each path is read on its own, so one that stalls holds up neither the other path nor the transport that replaces it. If an ICE restart can never be measured, the browser's `connected` decides.
 3. **The verdict stays until something is heard**, also across a rebuilt transport. A notice that comes and goes while nothing changed would be worse than none.
 4. **The person reads "Reconnecting…", the words the app already uses**, as soon as one open path is silent. A person without any media path reads it when the server leaves a question unanswered for 3 seconds. The question is asked when the server's ping is overdue.
 5. **A path that went silent gets its ICE restart at once.** It no longer waits for the browser's word or for a grace period. The restart is asked for once and has no time limit of its own: while the line is dead too, the question simply stays open and is answered when the network returns.
@@ -59,7 +59,7 @@ What a browser can know, measured in Chrome on real calls:
 
 ## Code
 
-- `apps/web/src/app/lib/call-hearing.ts`: `listenToPath`, `isCutOff`, `shouldAskLine`, `shouldGiveUpLine`, `askLineAfterWaking`
+- `apps/web/src/app/lib/call-hearing.ts`: `readTransport`, `listenToPath`, `isCutOff`, `shouldAskLine`, `shouldGiveUpLine`, `askLineAfterWaking`
 - `apps/web/src/app/hooks/useCallHearing.ts`: `useCallHearing`
 - `apps/web/src/app/lib/media-path-recovery.ts`: `advanceArrivalWatch`, `packetsGoMissing`, `streamShouldFlow`
 - `apps/web/src/app/lib/reconnect-request-policy.ts`: `reconnectPauseMs`, `resolveInFlightReconnectRequest`

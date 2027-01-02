@@ -9,7 +9,7 @@ import {
   hearLine,
   isCutOff,
   listenToPath,
-  readPathCounters,
+  readTransport,
   shouldAskLine,
   shouldGiveUpLine,
   WAKE_GAP_MS,
@@ -63,67 +63,62 @@ export function useCallHearing(options: CallHearingOptions) {
       producer: null,
       consumer: null,
     };
+    const isReading: Record<MediaDirection, boolean> = {
+      producer: false,
+      consumer: false,
+    };
     let tickedAt = Date.now();
-    let isReading = false;
 
-    const readPath = async (direction: MediaDirection) => {
+    const listenTo = async (direction: MediaDirection) => {
       const ref = transportRefs[direction];
       const transport = ref.current;
       if (!transport || transport.closed || transport.connectionState === "new") {
         if (!optionsRef.current.isRebuilding()) paths[direction] = null;
         return;
       }
-      const stats = await transport.getStats().catch(() => null);
-      if (!stats || ref.current !== transport) return;
+      const counters = await readTransport(transport);
+      const { isInCall, isRebuilding, onSilentPath, onPathHeardAgain } = optionsRef.current;
+      if (!counters || ref.current !== transport || !isInCall()) return;
       const before = paths[direction];
       const after = listenToPath(before, {
         transportId: transport.id,
         at: Date.now(),
-        counters: readPathCounters(stats.values()),
+        counters,
         connectionState: transport.connectionState,
       });
       paths[direction] = after;
-      if (before?.isSilent && !after.isSilent) {
-        optionsRef.current.onPathHeardAgain();
+      if (before?.isSilent && !after.isSilent) onPathHeardAgain();
+      if (after.isSilent && after.wasOpen && socketRef.current?.connected && !isRebuilding()) {
+        onSilentPath(direction, transport);
       }
     };
 
-    const listen = async () => {
-      if (!optionsRef.current.isInCall()) {
-        paths.producer = null;
-        paths.consumer = null;
-        setIsCallCutOff(false);
-        return;
-      }
-      await Promise.all(directions.map(readPath));
-      const { isInCall, isRebuilding, onSilentPath, onLineLost } = optionsRef.current;
+    const judge = () => {
+      const { isInCall, isRebuilding, onLineLost } = optionsRef.current;
       if (!isInCall()) return;
-
       const now = Date.now();
-      const hearing = (): CallHearing => ({
+      const call: CallHearing = {
         paths: directions.flatMap((direction) => paths[direction] ?? []),
         line: lineRef.current,
-      });
+      };
+      setIsCallCutOff(isCutOff(call, now));
       const socket = socketRef.current;
-      setIsCallCutOff(isCutOff(hearing(), now));
       if (!socket?.connected) return;
-      if (shouldGiveUpLine(hearing(), now)) {
+      if (shouldGiveUpLine(call, now)) {
         onLineLost(socket);
-        return;
-      }
-      if (isRebuilding()) return;
-
-      for (const direction of directions) {
-        const path = paths[direction];
-        const transport = transportRefs[direction].current;
-        if (transport && path?.isSilent && path.wasOpen && path.transportId === transport.id) {
-          onSilentPath(direction, transport);
-        }
-      }
-      if (shouldAskLine(hearing(), now)) {
+      } else if (!isRebuilding() && shouldAskLine(call, now)) {
         noteLineQuestion();
         socket.emit("getProducers", () => {});
       }
+    };
+
+    const listen = (direction: MediaDirection) => {
+      if (isReading[direction]) return;
+      isReading[direction] = true;
+      void listenTo(direction).finally(() => {
+        isReading[direction] = false;
+        judge();
+      });
     };
 
     const wakeUp = (now: number) => {
@@ -138,11 +133,13 @@ export function useCallHearing(options: CallHearingOptions) {
       const gap = now - tickedAt;
       tickedAt = now;
       if (gap >= WAKE_GAP_MS) wakeUp(now);
-      if (isReading) return;
-      isReading = true;
-      void listen().finally(() => {
-        isReading = false;
-      });
+      if (optionsRef.current.isInCall()) {
+        directions.forEach(listen);
+        return;
+      }
+      paths.producer = null;
+      paths.consumer = null;
+      setIsCallCutOff(false);
     }, HEARING_TICK_MS);
     return () => window.clearInterval(interval);
   }, [producerTransportRef, consumerTransportRef, socketRef, noteLineQuestion]);

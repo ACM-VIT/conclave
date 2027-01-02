@@ -129,6 +129,63 @@ describe("a path that dies while the server still answers", () => {
   });
 });
 
+describe("a path whose statistics cannot be read", () => {
+  const noAnswer = () => new Promise<never>(() => {});
+  const refused = () => Promise.reject(new Error("no statistics"));
+  const unreadable = [["never settle", noAnswer], ["are refused", refused]] as const;
+
+  it("does not keep the transport that replaces it from being judged", async () => {
+    const call = await inCall();
+    const first = call.recv!;
+    first.getStats = noAnswer;
+    await call.advance(3_000);
+    await call.dropSocket();
+    await call.advance(10_000);
+    expect(call.recv).not.toBe(first);
+
+    call.cut();
+    expect(await secondsUntil(call, () => call.api.isCallCutOff, 20_000)).toBeLessThanOrEqual(5);
+  });
+
+  it("does not delay the verdict on the other path", async () => {
+    const call = await inCall();
+    call.send!.getStats = noAnswer;
+    call.cut();
+    expect(await secondsUntil(call, () => call.api.isCallCutOff, 20_000)).toBeLessThanOrEqual(5);
+  });
+
+  it.each(unreadable)("is never called silent when they %s", async (_name, getStats) => {
+    const call = await inCall();
+    const transports = [call.send!, call.recv!];
+    for (const transport of transports) transport.getStats = getStats;
+    for (let passed = 0; passed < 60_000; passed += 1_000) {
+      await call.advance(1_000);
+      expect(call.api.isCallCutOff).toBe(false);
+    }
+    expect(transports.map(({ restartIceCalls }) => restartIceCalls)).toEqual([0, 0]);
+    expect([call.send, call.recv]).toEqual(transports);
+  });
+
+  it.each(unreadable)("keeps its transport after an ICE restart when they %s, and can be restarted again", async (_name, getStats) => {
+    const call = await inCall();
+    const transport = call.recv!;
+    const readAgain = transport.getStats;
+    call.cut({ line: false });
+    await secondsUntil(call, () => transport.restartIceCalls > 0, 15_000);
+    transport.getStats = getStats;
+    await restoreNetwork(call);
+    await call.advance(12_000);
+    transport.getStats = readAgain;
+    await call.advance(8_000);
+    expect(call.recv).toBe(transport);
+    expect(call.api.isCallCutOff).toBe(false);
+
+    const restarts = transport.restartIceCalls;
+    call.cut({ line: false });
+    expect(await secondsUntil(call, () => transport.restartIceCalls > restarts, 15_000)).toBeLessThanOrEqual(5);
+  });
+});
+
 describe("a server line that stops answering", () => {
   it("is given up while the seat is kept, and dialled again", async () => {
     const call = await inCall();

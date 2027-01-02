@@ -13,6 +13,7 @@ import {
 export const MEDIA_PATH_STALL_MS = 15_000;
 /** How long an ICE restart gets to bring a transport back. */
 export const MEDIA_PATH_VERIFY_MS = 10_000;
+export const MEDIA_PATH_STATS_DEADLINE_MS = 2_000;
 /** How long media gets to move again after an ICE restart on a silent path. */
 export const MEDIA_PATH_FLOW_CHECK_MS = 4_000;
 

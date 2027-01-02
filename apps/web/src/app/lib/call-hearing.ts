@@ -1,3 +1,6 @@
+import { MEDIA_PATH_STATS_DEADLINE_MS } from "./media-path-recovery";
+import { withDeadline } from "./with-deadline";
+
 export const HEARING_TICK_MS = 1_000;
 export const LATE_TICK_MS = 2_500;
 export const PATH_SILENCE_MS = 2_500;
@@ -29,6 +32,17 @@ export const readPathCounters = (stats: Iterable<ConnectivityStat>): PathCounter
     );
   }
   return counters;
+};
+
+export const readTransport = async (transport: {
+  getStats: () => Promise<RTCStatsReport>;
+}): Promise<PathCounters | null> => {
+  try {
+    const stats = await withDeadline(transport.getStats(), MEDIA_PATH_STATS_DEADLINE_MS);
+    return readPathCounters(stats.values());
+  } catch {
+    return null;
+  }
 };
 
 export type PathHearing = {

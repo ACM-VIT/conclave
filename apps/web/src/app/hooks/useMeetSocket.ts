@@ -163,7 +163,8 @@ import {
   reconnectErrorMessage,
   reconnectFailureKind,
 } from "../lib/reconnect-failure";
-import { readPathCounters } from "../lib/call-hearing";
+import { readTransport } from "../lib/call-hearing";
+import { withDeadline } from "../lib/with-deadline";
 import { presentingNow, ScreenShareTakenError } from "../lib/screen-share-taken";
 import { ServerError } from "../lib/server-error";
 import { telemetry } from "../lib/telemetry";
@@ -246,6 +247,7 @@ import {
   type DirectionRebuildResult,
   type ProducerListResult,
   MEDIA_PATH_STALL_MS,
+  MEDIA_PATH_STATS_DEADLINE_MS,
   MEDIA_PATH_VERIFY_MS,
   advanceMediaPathWatch,
   hasCarriedMedia,
@@ -418,26 +420,10 @@ const CALL_NOT_ENDED_MESSAGE = "The call hasn't ended. Try again.";
 const MEDIA_PATH_SAMPLE_INTERVAL_MS = 2500;
 const SENDER_PACKET_COUNT_TIMEOUT_MS = 2000;
 const MEDIA_PATH_PROOF_INTERVAL_MS = 1500;
-const MEDIA_PATH_STATS_DEADLINE_MS = 2000;
 const MEDIA_PATH_PROOF_SAMPLE_DEADLINE_MS = Math.max(
   SENDER_PACKET_COUNT_TIMEOUT_MS,
   MEDIA_PATH_STATS_DEADLINE_MS,
 );
-
-const withDeadline = <T,>(promise: Promise<T>, ms: number): Promise<T> =>
-  new Promise<T>((resolve, reject) => {
-    const timer = window.setTimeout(() => reject(new Error("timed out")), ms);
-    promise.then(
-      (value) => {
-        window.clearTimeout(timer);
-        resolve(value);
-      },
-      (error: unknown) => {
-        window.clearTimeout(timer);
-        reject(error instanceof Error ? error : new Error(String(error)));
-      },
-    );
-  });
 
 const NOT_ASKED: SenderPacketsReading = { asked: false };
 const PATH_NOT_CARRYING: PathProbeResult = { probe: "not-carrying", evidence: null };
@@ -816,19 +802,21 @@ const waitUntilHeard = async (
   timeoutMs: number,
 ): Promise<boolean> => {
   const deadline = Date.now() + timeoutMs;
-  const readHeard = async () =>
-    readPathCounters((await transport.getStats()).values()).heard;
-  let heardBefore = await readHeard();
+  let before = await readTransport(transport);
+  let wasCompared = false;
   while (!transport.closed && Date.now() < deadline) {
     await new Promise<void>((resolve) => {
       window.setTimeout(resolve, PATH_HEARD_CHECK_MS);
     });
     if (transport.closed) return false;
-    const heard = await readHeard();
-    if (transport.connectionState === "connected" && heard > heardBefore) return true;
-    heardBefore = heard;
+    const now = await readTransport(transport);
+    if (now && before) {
+      wasCompared = true;
+      if (transport.connectionState === "connected" && now.heard > before.heard) return true;
+    }
+    before = now ?? before;
   }
-  return false;
+  return !wasCompared && !transport.closed && transport.connectionState === "connected";
 };
 
 type IceRestartOutcome = "reconnected" | "not-reconnected" | "line-silent";
