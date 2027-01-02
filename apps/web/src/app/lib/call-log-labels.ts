@@ -10,6 +10,7 @@ export const CALL_LOG_LABELS = [
   "[Meets] Audio play error",
   "[Meets] Audio producer recovery failed",
   "[Meets] Browser video play error",
+  "[Meets] A stopped camera did not open again",
   "[Meets] Camera producer recovery failed",
   "[Meets] Cannot re-join: missing room ID or local stream",
   "[Meets] Chat error",

@@ -1315,6 +1315,7 @@ export default function MeetsClient({
     connectedDeviceOffer,
     switchToConnectedDevice,
     dismissConnectedDevice,
+    stoppedCamera,
     updateVideoQualityRef,
     runCameraTrackOperation,
     replaceWebcamProducerTopology,
@@ -1391,6 +1392,7 @@ export default function MeetsClient({
     mediaRecoveryBlockedRef: refs.reconnectInFlightRef,
     isPublishingJoinMedia,
   });
+  const isCameraUnseen = isCameraHeldBack || stoppedCamera.isStopped;
 
   const handleVideoInputDeviceSelect = useCallback(
     (deviceId: string) => {
@@ -2996,7 +2998,7 @@ export default function MeetsClient({
       activeSpeakerId: effectiveActiveSpeakerId,
       currentUserId: userId,
       isCameraOff,
-      isCameraHeldBack,
+      isCameraHeldBack: isCameraUnseen,
       isMuted,
       isMicrophoneUnmuteDisabled: isParticipantMicrophoneActivationBlocked,
       isCameraEnableDisabled: isParticipantCameraActivationBlocked,
@@ -3478,11 +3480,12 @@ export default function MeetsClient({
         onDevCameraStreamChange={setDevCameraStream}
         onPrejoinMediaCommit={handlePrejoinMediaCommit}
         isCameraOff={isCameraOff}
-        isCameraHeldBack={isCameraHeldBack}
+        isCameraHeldBack={isCameraUnseen}
         isMuted={isMuted}
         isMicrophoneStarting={isMicrophoneStarting}
         mutedTalkNote={mutedTalkNote}
         silentMicrophone={silentMicrophone}
+        stoppedCamera={stoppedCamera}
         isHandRaised={isHandRaised}
         participants={participants}
         isMirrorCamera={isMirrorCamera}

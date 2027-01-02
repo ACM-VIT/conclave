@@ -570,7 +570,7 @@ describe("a chosen device ends up sending", () => {
       if (publishRefused) world.refusals.set("produce", 1);
       await releaseAll(rig);
 
-      expect(notLive(world, rig.rig())).toEqual([]);
+      expect(await sendingWithin(rig)).toEqual([]);
       expect(unwanted(world, rig.rig())).toEqual([]);
     },
   );
@@ -2372,6 +2372,10 @@ const runSeed = async (seed: number, steps: number, produceRoundTripMs = world.p
       const refusedAttempts = [...world.refusals.values()].reduce((sum, count) => sum + count, 0);
       for (let tick = 0; tick < LIVENESS_TICKS + refusedAttempts && notLive(world, current.rig()).length > 0; tick += 1) {
         await current.tick(WATCHDOG_MS);
+        await quiesce(model);
+      }
+      for (let look = 0; look <= LIVENESS_TICKS + refusedAttempts && notLive(world, current.rig()).length > 0; look += 1) {
+        await act(async () => window.dispatchEvent(new Event("focus")));
         await quiesce(model);
       }
       const waitedFrom = Date.now();

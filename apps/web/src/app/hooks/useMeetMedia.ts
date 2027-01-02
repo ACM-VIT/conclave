@@ -36,6 +36,7 @@ import {
   MEDIA_CAPTURE_RECOVERY_TIMEOUT_MS,
 } from "../lib/media-capture-timeout";
 import {
+  CaptureReleasedError,
   captureDisplayMedia,
   captureGeneration,
   holdClone,
@@ -44,6 +45,7 @@ import {
   wasReturnedSince,
 } from "../lib/media-captures";
 import { createCameraSession, type CameraCaptureHolder, type CameraSession } from "../lib/camera-session";
+import type { CameraWatch } from "../lib/camera-watch";
 import { captureOrDefault } from "../lib/picked-device";
 import { detectBrowserFamily } from "../lib/blocked-media";
 import {
@@ -140,6 +142,7 @@ import {
   type WebcamTopologyReplacementTarget,
 } from "../lib/webcam-topology-transition";
 import type { ConnectionQualityStats } from "./useConnectionQuality";
+import { useStoppedCamera } from "./useStoppedCamera";
 import { logCallError } from "../lib/call-error-capture";
 
 interface UseMeetMediaOptions {
@@ -372,8 +375,6 @@ const MIN_OUTBOUND_VIDEO_BYTE_DELTA_FOR_PROGRESS = 1200;
 const MIN_SCREEN_SHARE_OUTBOUND_BYTE_DELTA_FOR_STALL = 8000;
 const LOCAL_AUDIO_MUTED_RECOVERY_DELAY_MS = 4000;
 const LOCAL_AUDIO_MUTED_RECOVERY_COOLDOWN_MS = 15000;
-const LOCAL_VIDEO_MUTED_RECOVERY_DELAY_MS = 5000;
-const LOCAL_VIDEO_MUTED_RECOVERY_COOLDOWN_MS = 15000;
 const SCREEN_SHARE_MUTED_WARNING_DELAY_MS = 5000;
 const SCREEN_SHARE_SOURCE_STALLED_MESSAGE =
   "Screen sharing is not sending frames. Bring the shared window back into view, or stop sharing and share again.";
@@ -669,16 +670,10 @@ export function useMeetMedia({
       }
     >
   >(new WeakMap());
-  const localVideoTrackHandlersRef = useRef<WeakSet<MediaStreamTrack>>(
-    new WeakSet(),
-  );
   const screenShareTrackHandlersRef = useRef<WeakSet<MediaStreamTrack>>(
     new WeakSet(),
   );
   const localAudioMutedRecoveryTimeoutsRef = useRef<Map<string, number>>(
-    new Map(),
-  );
-  const localVideoMutedRecoveryTimeoutsRef = useRef<Map<string, number>>(
     new Map(),
   );
   const screenShareMutedWarningTimeoutsRef = useRef<Map<string, number>>(
@@ -686,7 +681,6 @@ export function useMeetMedia({
   );
   const screenShareMutedWarningErrorTrackIdRef = useRef<string | null>(null);
   const lastLocalAudioMutedRecoveryAtRef = useRef(0);
-  const lastLocalVideoMutedRecoveryAtRef = useRef(0);
   const isMediaRecoveryBlocked = useCallback(
     () => isPublishingJoinMedia || mediaRecoveryBlockedRef?.current === true,
     [isPublishingJoinMedia, mediaRecoveryBlockedRef],
@@ -713,7 +707,6 @@ export function useMeetMedia({
 
   useEffect(() => {
     const audioRecoveryTimeouts = localAudioMutedRecoveryTimeoutsRef.current;
-    const videoRecoveryTimeouts = localVideoMutedRecoveryTimeoutsRef.current;
     const screenShareWarningTimeouts =
       screenShareMutedWarningTimeoutsRef.current;
     return () => {
@@ -721,10 +714,6 @@ export function useMeetMedia({
         window.clearTimeout(timeoutId);
       });
       audioRecoveryTimeouts.clear();
-      videoRecoveryTimeouts.forEach((timeoutId) => {
-        window.clearTimeout(timeoutId);
-      });
-      videoRecoveryTimeouts.clear();
       screenShareWarningTimeouts.forEach((timeoutId) => {
         window.clearTimeout(timeoutId);
       });
@@ -900,6 +889,7 @@ export function useMeetMedia({
     micTrackOperationRef.current = run.catch(() => {});
     return run;
   }, []);
+  const cameraWatchRef = useRef<CameraWatch | null>(null);
   const stopCameraTrackRef = useRef<(track: MediaStreamTrack) => void>(() => {});
   const reconcileCameraRef = useRef<() => Promise<void>>(async () => {});
   if (!cameraSessionRef.current) {
@@ -1785,14 +1775,7 @@ export function useMeetMedia({
         if (producer) {
           closeLocalVideoProducerForReplacement(producer);
         }
-        if (connectionStateRef.current === "joined") {
-          console.warn(
-            "[Meets] Local video track ended unexpectedly; recovering camera producer.",
-          );
-          requestCameraProducerRecovery();
-        } else {
-          setIsCameraOff(true);
-        }
+        if (!["joined", "reconnecting"].includes(connectionStateRef.current)) setIsCameraOff(true);
       }
 
       if (hasCurrentLocalTrack && currentStream) {
@@ -1804,6 +1787,7 @@ export function useMeetMedia({
           );
         commitLocalStream(new MediaStream(remaining));
       }
+      if (kind === "video") cameraWatchRef.current?.check();
     },
     [
       consumeIntentionalStop,
@@ -1816,9 +1800,66 @@ export function useMeetMedia({
       audioProducerRef,
       videoProducerRef,
       requestAudioProducerRecovery,
-      requestCameraProducerRecovery,
     ]
   );
+
+  const stoppedCameraIdRef = useRef<string | undefined>(undefined);
+  const commitCamera = (camera: MediaStreamTrack | null) => {
+    const others = localStreamRef.current?.getTracks().filter((track) => track.kind !== "video") ?? [];
+    commitLocalStream(new MediaStream(camera ? [...others, camera] : others));
+  };
+  const stoppedCamera = useStoppedCamera({
+    watchRef: cameraWatchRef,
+    isCameraOn: !isObserverMode && !isCameraOff && connectionState !== "disconnected",
+    mayLook: () =>
+      connectionStateRef.current === "joined" &&
+      cameraChosen() &&
+      !cameraPublishingDisabledRef.current &&
+      !isMediaRecoveryBlocked(),
+    camera: () => getFirstLiveTrack(localStreamRef.current?.getVideoTracks() ?? []),
+    isOpeningElsewhere: () => deviceIntents.get().video.capturing,
+    letGo: (stopped) => {
+      console.warn("[Meets] The camera gives no pictures; opening it again.", {
+        trackId: stopped?.id ?? null,
+        trackState: stopped?.readyState ?? null,
+      });
+      stoppedCameraIdRef.current = stopped?.getSettings().deviceId;
+      const producer = videoProducerRef.current;
+      if (producer) closeLocalVideoProducerForReplacement(producer);
+      commitCamera(null);
+      stopLocalTrack(stopped);
+    },
+    open: async () => {
+      const claim = claimDevice("video");
+      await runCameraTrackOperation(async () => {});
+      if (!claimHolds(claim)) throw new CaptureReleasedError();
+      const stream = await openDevices(
+        "requester",
+        { video: buildVideoConstraints(selectedVideoInputDeviceId ?? stoppedCameraIdRef.current) },
+        { label: "stopped camera", timeoutMs: null, generation: claim.generation },
+        () => claimHolds(claim),
+      );
+      const [camera] = stream.getVideoTracks();
+      if (!camera) throw new Error("No video track obtained");
+      return camera;
+    },
+    discard: stopLocalTrack,
+    take: (camera) => {
+      applyCameraContentHint(camera);
+      camera.onended = () => handleLocalTrackEnded("video", camera);
+      commitCamera(camera);
+      setMediaError((current) => clearMediaDeviceError(current, "camera"));
+      requestCameraProducerRecovery();
+    },
+    onOpenFailed: (error) => {
+      if (isCaptureReleased(error)) return;
+      logCallError("[Meets] A stopped camera did not open again", error);
+      const meetErr = createMeetError(error, "MEDIA_ERROR", "camera");
+      if (meetErr.code !== "PERMISSION_DENIED") return;
+      setIsCameraOff(true);
+      setMediaError((current) => mergeMediaDeviceError(current, meetErr));
+    },
+  });
 
   const clearLocalAudioMutedRecoveryTimer = useCallback(
     (trackId: string) => {
@@ -2025,150 +2066,6 @@ export function useMeetMedia({
     ],
   );
 
-  const clearLocalVideoMutedRecoveryTimer = useCallback(
-    (trackId: string) => {
-      const timeoutId = localVideoMutedRecoveryTimeoutsRef.current.get(trackId);
-      if (timeoutId === undefined) return;
-      window.clearTimeout(timeoutId);
-      localVideoMutedRecoveryTimeoutsRef.current.delete(trackId);
-    },
-    [],
-  );
-
-  const scheduleLocalVideoMutedRecovery = useCallback(
-    (track: MediaStreamTrack) => {
-      if (
-        !cameraChosen() ||
-        connectionStateRef.current !== "joined" ||
-        track.readyState !== "live" ||
-        !track.enabled ||
-        !track.muted ||
-        localVideoMutedRecoveryTimeoutsRef.current.has(track.id)
-      ) {
-        return;
-      }
-
-      const timeoutId = window.setTimeout(() => {
-        localVideoMutedRecoveryTimeoutsRef.current.delete(track.id);
-        if (
-          !cameraChosen() ||
-          connectionStateRef.current !== "joined" ||
-          isMediaRecoveryBlocked() ||
-          !isDocumentVisibleForMediaRecovery() ||
-          cameraRecoveryInFlightRef.current ||
-          track.readyState !== "live" ||
-          !track.enabled ||
-          !track.muted
-        ) {
-          return;
-        }
-
-        const currentProducer = videoProducerRef.current;
-        const producerTrack = currentProducer?.track ?? null;
-        const producerUsesTrack =
-          producerTrack === track || producerTrack?.id === track.id;
-        const currentStream = localStreamRef.current;
-        const streamUsesTrack =
-          currentStream
-            ?.getVideoTracks()
-            .some(
-              (currentTrack) =>
-                currentTrack === track || currentTrack.id === track.id,
-            ) === true;
-
-        if (!producerUsesTrack && !streamUsesTrack) {
-          return;
-        }
-
-        const now = performance.now();
-        if (
-          now - lastLocalVideoMutedRecoveryAtRef.current <
-          LOCAL_VIDEO_MUTED_RECOVERY_COOLDOWN_MS
-        ) {
-          return;
-        }
-        lastLocalVideoMutedRecoveryAtRef.current = now;
-
-        console.warn(
-          "[Meets] Local camera stopped sending data; refreshing camera producer.",
-          {
-            producerId: currentProducer?.id ?? null,
-            trackId: track.id,
-            producerUsesTrack,
-            streamUsesTrack,
-          },
-        );
-
-        if (currentProducer && (producerUsesTrack || streamUsesTrack)) {
-          closeLocalVideoProducerForReplacement(currentProducer);
-        }
-        if (streamUsesTrack && currentStream) {
-          const remainingTracks = currentStream
-            .getTracks()
-            .filter(
-              (currentTrack) =>
-                currentTrack !== track && currentTrack.id !== track.id,
-            );
-          commitLocalStream(new MediaStream(remainingTracks));
-        }
-        stopLocalTrack(track);
-        requestCameraProducerRecovery();
-      }, LOCAL_VIDEO_MUTED_RECOVERY_DELAY_MS);
-
-      localVideoMutedRecoveryTimeoutsRef.current.set(track.id, timeoutId);
-    },
-    [
-      closeLocalVideoProducerForReplacement,
-      commitLocalStream,
-      isMediaRecoveryBlocked,
-      localStreamRef,
-      requestCameraProducerRecovery,
-      stopLocalTrack,
-      videoProducerRef,
-    ],
-  );
-
-  const attachLocalVideoTrackHandlers = useCallback(
-    (track: MediaStreamTrack) => {
-      if (!localVideoTrackHandlersRef.current.has(track)) {
-        localVideoTrackHandlersRef.current.add(track);
-        track.addEventListener("mute", () => {
-          scheduleLocalVideoMutedRecovery(track);
-        });
-        track.addEventListener("unmute", () => {
-          clearLocalVideoMutedRecoveryTimer(track.id);
-        });
-      }
-
-      if (track.muted) {
-        scheduleLocalVideoMutedRecovery(track);
-      }
-    },
-    [
-      clearLocalVideoMutedRecoveryTimer,
-      scheduleLocalVideoMutedRecovery,
-    ],
-  );
-
-  const scheduleCurrentLocalVideoMutedRecovery = useCallback(() => {
-    if (!isDocumentVisibleForMediaRecovery()) return;
-    const seenTrackIds = new Set<string>();
-    const tracks = [
-      ...((localStreamRef.current ?? localStream)?.getVideoTracks() ?? []),
-      videoProducerRef.current?.track ?? null,
-    ];
-    for (const track of tracks) {
-      if (!track || seenTrackIds.has(track.id)) continue;
-      seenTrackIds.add(track.id);
-      attachLocalVideoTrackHandlers(track);
-    }
-  }, [
-    attachLocalVideoTrackHandlers,
-    localStream,
-    localStreamRef,
-    videoProducerRef,
-  ]);
-
   useEffect(() => {
     if (isObserverMode) return;
     if (connectionState !== "joined") return;
@@ -2186,28 +2083,6 @@ export function useMeetMedia({
     isObserverMode,
     localStream,
     localStreamRef,
-  ]);
-
-  useEffect(() => {
-    if (isObserverMode) return;
-    if (connectionState !== "joined") return;
-    if (isCameraOff) return;
-
-    scheduleCurrentLocalVideoMutedRecovery();
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === "visible") {
-        scheduleCurrentLocalVideoMutedRecovery();
-      }
-    };
-    document.addEventListener("visibilitychange", handleVisibilityChange);
-    return () => {
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
-    };
-  }, [
-    connectionState,
-    isCameraOff,
-    isObserverMode,
-    scheduleCurrentLocalVideoMutedRecovery,
   ]);
 
   const requestMediaPermissions = useCallback(async (
@@ -2356,9 +2231,6 @@ export function useMeetMedia({
         };
       });
       applyCameraContentHint(nextVideoTrack);
-      if (nextVideoTrack) {
-        attachLocalVideoTrackHandlers(nextVideoTrack);
-      }
 
       return liveTracks.length > 0 ? new MediaStream(liveTracks) : null;
     } catch (err) {
@@ -2384,7 +2256,6 @@ export function useMeetMedia({
     claimHolds,
     settleClaim,
     attachLocalAudioTrackHandlers,
-    attachLocalVideoTrackHandlers,
     buildAudioConstraints,
     buildVideoConstraints,
     openDevices,
@@ -2552,7 +2423,6 @@ export function useMeetMedia({
           }
           if (newVideoTrack) {
             applyCameraContentHint(newVideoTrack);
-            attachLocalVideoTrackHandlers(newVideoTrack);
             newVideoTrack.onended = () => {
               handleLocalTrackEnded("video", newVideoTrack);
             };
@@ -2578,7 +2448,6 @@ export function useMeetMedia({
                 stopTracksExcept([...acquiredVideoTracks, publishTrack], []);
                 return;
               }
-              attachLocalVideoTrackHandlers(publishTrack);
               try {
                 await replaceCameraProducerTrack(videoProducer, publishTrack);
               } catch (err) {
@@ -2634,7 +2503,6 @@ export function useMeetMedia({
       claimDevice,
       claimHolds,
       settleClaim,
-      attachLocalVideoTrackHandlers,
       localStream,
       handleLocalTrackEnded,
       videoProducerRef,
@@ -2749,9 +2617,9 @@ export function useMeetMedia({
       });
       if (isCameraOff) return;
       if (nextDeviceId) await handleVideoInputDeviceChange(nextDeviceId);
-      else requestCameraProducerRecovery();
       return;
     }
+    cameraWatchRef.current?.wake();
     const videoProducer = videoProducerRef.current;
     if (!isCameraOff && (!videoProducer || videoProducer.closed || videoProducer.track?.readyState !== "live")) {
       requestCameraProducerRecovery();
@@ -2901,7 +2769,6 @@ export function useMeetMedia({
           currentTrack &&
           currentTrack.readyState === "live"
         ) {
-          attachLocalVideoTrackHandlers(currentTrack);
           currentTrack.onended = () => {
             handleLocalTrackEnded("video", currentTrack);
           };
@@ -2985,7 +2852,6 @@ export function useMeetMedia({
             throw new Error("No video track obtained");
           }
           applyCameraContentHint(newVideoTrack);
-          attachLocalVideoTrackHandlers(newVideoTrack);
           newVideoTrack.onended = () => {
             handleLocalTrackEnded("video", newVideoTrack);
           };
@@ -3016,7 +2882,6 @@ export function useMeetMedia({
           return;
         }
         applyCameraContentHint(publishTrack);
-        attachLocalVideoTrackHandlers(publishTrack);
         const preferredWebcamCodec = getPreferredWebcamCodec(
           deviceRef.current,
           webcamCodecPolicyRef.current,
@@ -3211,7 +3076,6 @@ export function useMeetMedia({
     },
     [
       cameraChosen,
-      attachLocalVideoTrackHandlers,
       localStream,
       handleLocalTrackEnded,
       stopLocalTrack,
@@ -4528,7 +4392,6 @@ export function useMeetMedia({
           return;
         }
         applyCameraContentHint(videoTrack);
-        attachLocalVideoTrackHandlers(videoTrack);
         videoTrack.onended = () => {
           handleLocalTrackEnded("video", videoTrack);
         };
@@ -4552,7 +4415,6 @@ export function useMeetMedia({
           discardCreatedTrack();
           return;
         }
-        attachLocalVideoTrackHandlers(publishTrack);
         if (cameraPublishingDisabledRef.current) {
           refuse();
           return;
@@ -4642,7 +4504,6 @@ export function useMeetMedia({
     claimHolds,
     settleClaim,
     activeVideoEffectsCount,
-    attachLocalVideoTrackHandlers,
     handleLocalTrackEnded,
     stopLocalTrack,
     stopOwnTrack,
@@ -4695,10 +4556,10 @@ export function useMeetMedia({
       const rawCameraTrack = getFirstLiveTrack(
         localStreamRef.current?.getVideoTracks() ?? [],
       );
+      if (!rawCameraTrack) return;
       if (
         producer &&
         !producer.closed &&
-        rawCameraTrack &&
         producerTrack?.readyState !== "live"
       ) {
         if (cameraProducerTrackRepairInFlightRef.current) return;
@@ -4717,7 +4578,6 @@ export function useMeetMedia({
               return;
             }
             applyCameraContentHint(rawCameraTrack);
-            attachLocalVideoTrackHandlers(rawCameraTrack);
             rawCameraTrack.onended = () => {
               handleLocalTrackEnded("video", rawCameraTrack);
             };
@@ -4805,7 +4665,6 @@ export function useMeetMedia({
     onPreferredVideoPublishTrackRejected,
     closeLocalVideoProducerForReplacement,
     requestCameraProducerRecovery,
-    attachLocalVideoTrackHandlers,
     replaceCameraProducerTrack,
     claimDevice,
     claimHolds,
@@ -4895,13 +4754,7 @@ export function useMeetMedia({
       const rawCameraTrack = getFirstLiveTrack(
         localStreamRef.current?.getVideoTracks() ?? [],
       );
-      if (
-        !rawCameraTrack ||
-        rawCameraTrack.readyState !== "live" ||
-        rawCameraTrack.muted
-      ) {
-        return;
-      }
+      if (!rawCameraTrack || cameraWatchRef.current?.givesPictures() === false) return;
 
       const claim = claimDevice("video");
       const repairHolds = () =>
@@ -4987,8 +4840,6 @@ export function useMeetMedia({
             return;
           }
           applyCameraContentHint(rawCameraTrack);
-          attachLocalVideoTrackHandlers(rawCameraTrack);
-          if (!diagnosticTrack) attachLocalVideoTrackHandlers(publishTrack);
           rawCameraTrack.onended = () => {
             handleLocalTrackEnded("video", rawCameraTrack);
           };
@@ -5266,7 +5117,6 @@ export function useMeetMedia({
     localStreamRef,
     videoQualityRef,
     handleLocalTrackEnded,
-    attachLocalVideoTrackHandlers,
     getPublishNetworkProfile,
     onPreferredVideoPublishTrackRejected,
     closeLocalVideoProducerForReplacement,
@@ -5685,8 +5535,8 @@ export function useMeetMedia({
       return;
     }
     if (cameraRecoveryInFlightRef.current) return;
+    if (!getFirstLiveTrack(localStreamRef.current?.getVideoTracks() ?? [])) return;
 
-    let createdTrack: MediaStreamTrack | null = null;
     const disableBlockedCameraIntent = () => {
       const currentStream = localStreamRef.current;
       currentStream?.getVideoTracks().forEach((track) => {
@@ -5696,25 +5546,7 @@ export function useMeetMedia({
         currentStream?.getTracks().filter((track) => track.kind !== "video") ??
         [];
       commitLocalStream(new MediaStream(remainingTracks));
-      createdTrack = null;
       setIsCameraOff(true);
-    };
-    const removeCreatedTrackFromLocalStream = () => {
-      if (!createdTrack) return;
-      if (!stopOwnTrack(createdTrack, claim.generation)) {
-        createdTrack = null;
-        return;
-      }
-      const currentStream = localStreamRef.current;
-      if (currentStream?.getTracks().includes(createdTrack)) {
-        const remaining = currentStream
-          .getTracks()
-          .filter((track) => track !== createdTrack);
-        const nextStream = new MediaStream(remaining);
-        localStreamRef.current = nextStream;
-        setLocalStream(nextStream);
-      }
-      createdTrack = null;
     };
     cameraRecoveryInFlightRef.current = true;
 
@@ -5727,10 +5559,6 @@ export function useMeetMedia({
       let consumedRecoveryPublishOverride: WebcamCodecRecoveryOverride<
         ReturnType<typeof getPreferredWebcamCodec>
       > | null = null;
-      const hadLiveCameraTrackBeforeRecovery =
-        localStreamRef.current
-          ?.getVideoTracks()
-          .some((track) => track.readyState === "live") === true;
 
       try {
         const existingProducer = videoProducerRef.current;
@@ -5753,56 +5581,15 @@ export function useMeetMedia({
         }
         if (!recoveryHolds()) return;
 
-        let videoTrack = getFirstLiveTrack(
+        const videoTrack = getFirstLiveTrack(
           localStreamRef.current?.getVideoTracks() ?? [],
         );
-
-        if (!videoTrack || videoTrack.readyState !== "live") {
-          const stream = await openDevices(
-            "queue",
-            { video: buildVideoConstraints() },
-            {
-              label: "camera producer recovery",
-              timeoutMs: MEDIA_CAPTURE_RECOVERY_TIMEOUT_MS,
-              generation: claim.generation,
-            },
-            recoveryHolds,
-          );
-          videoTrack = stream.getVideoTracks()[0] ?? null;
-          createdTrack = videoTrack;
-        }
-
-        if (!videoTrack) {
-          throw new Error("No video track available for recovery");
-        }
-        if (isMediaRecoveryBlocked() || !recoveryHolds()) {
-          removeCreatedTrackFromLocalStream();
-          return;
-        }
+        if (!videoTrack || isMediaRecoveryBlocked()) return;
 
         applyCameraContentHint(videoTrack);
-        attachLocalVideoTrackHandlers(videoTrack);
         videoTrack.onended = () => {
           handleLocalTrackEnded("video", videoTrack);
         };
-
-        if (createdTrack) {
-          const previousStream = localStreamRef.current;
-          previousStream?.getVideoTracks().forEach((track) => {
-            stopLocalTrack(track);
-          });
-          const remainingTracks =
-            previousStream
-              ?.getTracks()
-              .filter((track) => track.kind !== "video") ?? [];
-          const nextStream = new MediaStream([...remainingTracks, videoTrack]);
-          localStreamRef.current = nextStream;
-          setLocalStream(nextStream);
-        }
-        if (isMediaRecoveryBlocked()) {
-          removeCreatedTrackFromLocalStream();
-          return;
-        }
 
         const publishStream =
           localStreamRef.current ?? new MediaStream([videoTrack]);
@@ -5810,11 +5597,7 @@ export function useMeetMedia({
           publishStream,
           videoTrack,
         );
-        if (!recoveryHolds()) {
-          removeCreatedTrackFromLocalStream();
-          return;
-        }
-        attachLocalVideoTrackHandlers(publishTrack);
+        if (!recoveryHolds()) return;
         const quality = videoQualityRef.current;
         const networkProfile = getPublishNetworkProfile();
         const pendingRecoveryPublishOverride =
@@ -5867,8 +5650,6 @@ export function useMeetMedia({
           } catch {}
           if (cameraPublishingDisabledRef.current && claimHolds(claim)) {
             disableBlockedCameraIntent();
-          } else {
-            removeCreatedTrackFromLocalStream();
           }
           return;
         }
@@ -5881,7 +5662,6 @@ export function useMeetMedia({
             closeLocalVideoProducerForReplacement,
           )
         ) {
-          removeCreatedTrackFromLocalStream();
           return;
         }
         vp9ZeroFrameProofRef.current = attachVp9ZeroFrameReproducer(
@@ -5891,7 +5671,6 @@ export function useMeetMedia({
             producerId: recoveredProducer.id,
           },
         );
-        createdTrack = null;
         recoveredProducer.on("transportclose", () => {
           if (videoProducerRef.current?.id === recoveredProducer.id) {
             videoProducerRef.current = null;
@@ -5900,24 +5679,14 @@ export function useMeetMedia({
         });
         setMediaError((current) => clearMediaDeviceError(current, "camera"));
       } catch (err) {
-        if (isCaptureReleased(err) || !claimHolds(claim)) {
-          removeCreatedTrackFromLocalStream();
-          return;
-        }
+        if (isCaptureReleased(err) || !claimHolds(claim)) return;
         logCallError("[Meets] Camera producer recovery failed", err);
         if (cameraPublishingDisabledRef.current) {
           disableBlockedCameraIntent();
           return;
         }
-        removeCreatedTrackFromLocalStream();
         if (recoveryHolds()) {
           const meetErr = createMeetError(err, "MEDIA_ERROR", "camera");
-          if (
-            !hadLiveCameraTrackBeforeRecovery &&
-            shouldDisableMediaIntentAfterRecoveryFailure(err, meetErr)
-          ) {
-            settleClaim(claim, false);
-          }
           setMediaError((current) => mergeMediaDeviceError(current, meetErr));
         }
       } finally {
@@ -5941,12 +5710,9 @@ export function useMeetMedia({
     cameraProducerRecoveryPulse,
     isCameraOff,
     isMediaRecoveryBlocked,
-    attachLocalVideoTrackHandlers,
     handleLocalTrackEnded,
     stopLocalTrack,
-    stopOwnTrack,
     commitLocalStream,
-    setLocalStream,
     setIsCameraOff,
     setMeetError,
     setMediaError,
@@ -5958,8 +5724,6 @@ export function useMeetMedia({
     localStreamRef,
     videoQualityRef,
     waitForPreferredVideoPublishTrack,
-    openDevices,
-    buildVideoConstraints,
     getPublishNetworkProfile,
     produceCameraTrackWithRawFallback,
     closeLocalVideoProducerForReplacement,
@@ -5967,7 +5731,6 @@ export function useMeetMedia({
     finishCameraRecovery,
     claimDevice,
     claimHolds,
-    settleClaim,
   ]);
 
   const stopScreenShareStream = useCallback(
@@ -6698,6 +6461,7 @@ export function useMeetMedia({
   }, [localStream, localStreamRef]);
 
   return {
+    stoppedCamera,
     mediaState,
     showPermissionHint,
     screenShareControlState,

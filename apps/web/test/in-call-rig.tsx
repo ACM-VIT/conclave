@@ -8,6 +8,7 @@ import { useMeetSocket } from "../src/app/hooks/useMeetSocket";
 import { useMeetState } from "../src/app/hooks/useMeetState";
 import { EARLY_CONNECTION_REFUSED } from "@conclave/meeting-core/early-connection";
 import { createEarlyConnections } from "../src/app/lib/early-connection";
+import { CAMERA_CHECK_MS } from "../src/app/lib/camera-watch";
 import { captureGeneration, captureHeldCanvas } from "../src/app/lib/media-captures";
 import { DEFAULT_MEDIA_QUALITY_SETTINGS, type MediaQualitySettings } from "../src/app/lib/media-quality-settings";
 import { getNoiseCancellationSourceTrack } from "../src/app/lib/noise-cancellation";
@@ -46,11 +47,15 @@ export class World {
   unconnectedTransports = new Set<string>();
   onProduce = () => {};
   captureRefusalName = "NotReadableError";
+  deadCameras = new Set<string>();
   cameraRefusesConstraints = false;
   contextsStartSuspended = false;
   deviceListeners = new Set<() => void>();
   socketEvents: Array<{ event: string; payload: unknown }> = [];
   framesSent = new Map<string, number>();
+  senderLimit = "none";
+  sentPictures = 0;
+  isSentTrackStuck = false;
   sfuJoined = false;
   sendsTransportsWithJoin = true;
   refusalMessages = new Map<string, string>();
@@ -125,6 +130,14 @@ export class FakeTrack {
 
   stop() {
     this.readyState = "ended";
+  }
+
+  private pictures = 0;
+
+  get stats() {
+    if (this.kind !== "video" || this.source !== "device") return null;
+    if (this.readyState === "live" && !this.world.deadCameras.has(this.deviceId)) this.pictures += 1;
+    return { totalFrames: this.pictures };
   }
 
   lose() {
@@ -420,7 +433,9 @@ export class FakeProducer {
 
   async getStats() {
     const frames = this.world.framesSent.get(this.id) ?? 0;
-    return new Map([
+    if (!this.world.isSentTrackStuck) this.world.sentPictures += 60;
+    return new Map<string, object>([
+      ["source", { type: "media-source", kind: this.kind, frames: this.world.sentPictures }],
       [
         "out",
         {
@@ -430,7 +445,7 @@ export class FakeProducer {
           framesSent: frames,
           bytesSent: frames * 1000,
           framesPerSecond: 0,
-          qualityLimitationReason: "none",
+          qualityLimitationReason: this.world.senderLimit,
         },
       ],
     ]);
@@ -866,6 +881,9 @@ export const createInCallRig = async (
   const Device = makeDeviceClass(world);
   const intervals = new Map<number, { delay: number; callback: () => void }>();
   let intervalCount = 0;
+  let skippedMs = 0;
+  const realNow = performance.now.bind(performance);
+  const nowSpy = vi.spyOn(performance, "now").mockImplementation(() => realNow() + skippedMs);
   const setIntervalSpy = vi.spyOn(window, "setInterval").mockImplementation(((callback: () => void, delay?: number) => {
     intervalCount += 1;
     intervals.set(intervalCount, { delay: delay ?? 0, callback });
@@ -1054,13 +1072,16 @@ export const createInCallRig = async (
   };
 
   const tick = async (delay: number) => {
-    [...intervals.values()].filter((entry) => entry.delay === delay).forEach((entry) => entry.callback());
+    skippedMs += delay;
+    const isDue = (entry: { delay: number }) => entry.delay === delay || (entry.delay === CAMERA_CHECK_MS && delay > CAMERA_CHECK_MS);
+    [...intervals.values()].filter(isDue).forEach((entry) => entry.callback());
     await settle();
   };
 
   const unmount = () => {
     act(() => root.unmount());
     host.remove();
+    nowSpy.mockRestore();
     setIntervalSpy.mockRestore();
     clearIntervalSpy.mockRestore();
   };
