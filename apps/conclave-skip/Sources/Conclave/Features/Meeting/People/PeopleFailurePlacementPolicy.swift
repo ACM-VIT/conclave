@@ -48,6 +48,7 @@ enum PeopleFailureCopy {
     static let remove = "remove"
     static let coHost = "coHost"
     static let host = "host"
+    static let hostAway = "hostAway"
     static let audience = "audience"
     static let rename = "rename"
     static let lockMeeting = "lockMeeting"
@@ -98,6 +99,7 @@ enum PeopleFailureCopy {
         case .remove, .block: return remove
         case .makeCoHost: return coHost
         case .makeHost: return host
+        case .takeHostAway: return hostAway
         case .moveToAudience: return audience
         case .changeName: return rename
         case .setPolicy: return sourceKey == HostPolicyID.lockMeeting.rawValue ? lockMeeting : policy
@@ -135,7 +137,7 @@ enum PeopleFailureCopy {
     private static func isPersonAction(_ kind: PeopleCommandKind) -> Bool {
         switch kind {
         case .mute, .turnOffCamera, .stopScreenShare, .stopScreenAudio, .remove, .block, .makeCoHost, .makeHost,
-             .moveToAudience, .admit, .deny, .cancelStageInvite:
+             .takeHostAway, .moveToAudience, .admit, .deny, .cancelStageInvite:
             return true
         default:
             return false

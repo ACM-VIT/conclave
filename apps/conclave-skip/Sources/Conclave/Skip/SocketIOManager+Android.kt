@@ -86,6 +86,7 @@ internal object SocketEvent {
     val muteAll = SfuClientEvent.muteAll.rawValue
     val closeAllVideo = SfuClientEvent.closeAllVideo.rawValue
     val promoteHost = SfuClientEvent.promoteHost.rawValue
+    val demoteHost = SfuClientEvent.demoteHost.rawValue
     val redirectUser = SfuClientEvent.redirectUser.rawValue
     val adminTransferHost = SfuClientEvent.adminTransferHost.rawValue
     val adminMuteUser = SfuClientEvent.adminMuteUser.rawValue
@@ -1589,6 +1590,11 @@ internal class SocketIOManager {
         return JSONDecoder().decode(PromoteHostResponse::class, from = data)
     }
 
+    internal suspend fun demoteHost(userId: String): DemoteHostResponse {
+        val data = emit(SocketEvent.demoteHost, mapOf("userId" to userId))
+        return JSONDecoder().decode(DemoteHostResponse::class, from = data)
+    }
+
     internal suspend fun transferHost(userId: String): TransferHostResponse {
         val data = emit(SocketEvent.adminTransferHost, mapOf("userId" to userId))
         return JSONDecoder().decode(TransferHostResponse::class, from = data)
@@ -2713,7 +2719,8 @@ internal class SocketIOManager {
         }
         return AdminUsersChangedNotification(
             roomId = stringField(obj, "roomId"),
-            hostUserIds = stringArrayField(obj, "hostUserIds")
+            hostUserIds = stringArrayField(obj, "hostUserIds"),
+            ownerUserIds = stringArrayField(obj, "ownerUserIds")
         )
     }
 

@@ -34,6 +34,30 @@ struct HostPowersTests {
         #expect(viewModel.state.isParticipantUnmuteAllowed && viewModel.state.isParticipantVideoAllowed)
     }
 
+    @Test func takeHostAwayNamesThePersonAndNotWhoeverIsInCharge() async throws {
+        let viewModel = makeHostCall()
+        let people = viewModel.people
+        func offers() -> Bool {
+            people.rows.entry(for: helper).model.actions.contains { $0.action == .takeHostAway }
+        }
+        func hosts(inCharge: String) async {
+            viewModel.socketManager.onAdminUsersChanged?(AdminUsersChangedNotification(roomId: "room-a", hostUserIds: [me, helper],
+                                                                                       ownerUserIds: [inCharge]))
+            for _ in 0..<50 { await Task.yield() }
+        }
+        #expect(!offers())
+        await hosts(inCharge: helper)
+        #expect(!offers())
+        #expect(!people.rows.entry(for: helper).model.actions.contains { $0.action == .remove })
+
+        await hosts(inCharge: me)
+        #expect(offers())
+        people.perform(.takeHostAway, rowId: helper, source: PeopleActionSource.rowMenu)
+        people.confirm(id: try #require(people.confirmation).id, block: false)
+        for _ in 0..<200 where viewModel.socketManager.demotedUserIds.isEmpty { await Task.yield() }
+        #expect(viewModel.socketManager.demotedUserIds == [helper])
+    }
+
     @Test func aHostWhoArrivesLaterReadsTheSwitchFromTheRoom() async throws {
         let viewModel = makeHostCall()
         let room = try JSONDecoder().decode(AdminRoomStateChangedNotification.self, from: Data("""

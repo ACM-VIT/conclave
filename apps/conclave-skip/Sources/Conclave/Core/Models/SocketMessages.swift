@@ -1653,6 +1653,11 @@ struct PromoteHostResponse: Codable {
     let error: String?
 }
 
+struct DemoteHostResponse: Codable {
+    let success: Bool?
+    let error: String?
+}
+
 struct TransferHostResponse: Codable {
     let success: Bool?
     let hostUserId: String?
@@ -2217,6 +2222,7 @@ struct HostChangedNotification: Codable {
 struct AdminUsersChangedNotification: Codable {
     let roomId: String?
     let hostUserIds: [String]?
+    let ownerUserIds: [String]?
 }
 
 struct SetVideoQualityNotification: Codable {

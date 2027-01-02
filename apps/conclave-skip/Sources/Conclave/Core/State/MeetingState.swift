@@ -335,6 +335,9 @@ final class MeetingState {
     var hostUserIds: [String] = [] {
         didSet { onStageInputChanged?(); onPeopleInputChanged?() }
     }
+    var ownerUserIds: [String] = [] {
+        didSet { onPeopleInputChanged?() }
+    }
 
     var participants: [String: Participant] = [:] {
         didSet {

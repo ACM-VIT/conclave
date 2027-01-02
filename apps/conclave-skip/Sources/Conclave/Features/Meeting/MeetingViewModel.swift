@@ -1827,6 +1827,7 @@ final class MeetingViewModel {
             Task { @MainActor in
                 guard self.isCurrentSocketEvent(eventContext, roomId: notification.roomId) else { return }
                 let wasAdmin = self.state.isAdmin
+                self.state.ownerUserIds = (notification.ownerUserIds ?? []).compactMap { self.normalizedParticipantUserId($0) }
                 self.applyHostSnapshot(
                     hostUserId: nil,
                     hostUserIds: notification.hostUserIds ?? [],
@@ -8713,6 +8714,7 @@ final class MeetingViewModel {
             raisedAtMillis: state.isHandRaised ? (state.raisedAtByUserId[localId] ?? 0.0) : 0.0,
             userKey: state.userKey(for: localId)
         ))
+        let ownerIds = state.ownerUserIds.map { state.canonicalStageUserId($0) ?? $0 }
         for participant in state.mergedRemoteParticipants {
             guard !participant.isLeaving, let id = state.canonicalStageUserId(participant.id), id != localId else { continue }
             rows.append(PeopleParticipantInput.make(
@@ -8726,6 +8728,7 @@ final class MeetingViewModel {
                 hasScreenAudio: screenAudioUsers[id] == true,
                 isReconnecting: participant.connectionStatus?.state == .reconnecting,
                 isWebinarAttendee: participant.isWebinarAttendee,
+                isInCharge: ownerIds.contains(id),
                 joinSerial: state.participantJoinSerials[id] ?? 0,
 
                 raisedAtMillis: participant.isHandRaised ? (state.raisedAtByUserId[id] ?? 0.0) : 0.0,
@@ -8905,6 +8908,8 @@ final class MeetingViewModel {
             Task { await self.makeHost(userId: target, onResult: finish) }
         case .makeHost:
             Task { await self.transferHost(userId: target, onResult: finish) }
+        case .takeHostAway:
+            Task { await self.takeHostAway(userId: target, onResult: finish) }
         case .changeName:
             Task {
                 let result = await self.displayNameEditor.rename(command.text)
@@ -10720,6 +10725,7 @@ final class MeetingViewModel {
         state.sfuUserId = nil
         state.hostUserId = nil
         state.hostUserIds.removeAll()
+        state.ownerUserIds.removeAll()
 
         state.systemMessages.removeAll()
         state.isRoomLocked = false
@@ -14270,6 +14276,24 @@ final class MeetingViewModel {
             allowRoomCreation: context.allowRoomCreation,
             user: context.user
         )
+    }
+
+    func takeHostAway(userId: String, onResult: ((HostActionResult) -> Void)? = nil) async {
+        let actionKey = "takeHostAway:\(userId)"
+        guard let actionToken = beginAdminAction(actionKey) else { onResult?(HostActionResult.cancelled); return }
+        let actionContext = currentCallActionContext()
+        defer { finishAdminAction(actionKey, token: actionToken) }
+        guard isCurrentJoinedCall(actionContext) else { onResult?(HostActionResult.interrupted); return }
+        do {
+            let response = try await socketManager.demoteHost(userId: userId)
+            guard isCurrentJoinedCall(actionContext) else { onResult?(HostActionResult.interrupted); return }
+            if response.success != true {
+                throw MeetingActionResponseError(message: response.error ?? "Failed to take host away.")
+            }
+            onResult?(HostActionResult.completed)
+        } catch {
+            reportHostError(error, context: actionContext, onResult: onResult)
+        }
     }
 
     func transferHost(userId: String, onResult: ((HostActionResult) -> Void)? = nil) async {

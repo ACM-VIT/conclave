@@ -142,7 +142,7 @@ enum PeopleRolePolicy {
 
     static func keepsConfirmation(kind: PeopleConfirmationKind, targetShown: Bool, actionOffered: Bool, viewerIsHost: Bool) -> Bool {
         switch kind {
-        case .remove, .makeCoHost, .makeHost, .moveToAudience:
+        case .remove, .makeCoHost, .makeHost, .takeHostAway, .moveToAudience:
             return targetShown && actionOffered
         default:
             return viewerIsHost

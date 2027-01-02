@@ -287,6 +287,7 @@ final class SocketIOManager {
     func closeRoom(message: String?, delayMs: Int?) async throws -> AdminEndRoomResponse { fatalError() }
     func endRoomNow(message: String?) async throws -> AdminEndRoomResponse { fatalError() }
     func promoteHost(userId: String) async throws -> PromoteHostResponse { fatalError() }
+    func demoteHost(userId: String) async throws -> DemoteHostResponse { fatalError() }
     func transferHost(userId: String) async throws -> TransferHostResponse { fatalError() }
     func redirectUser(userId: String, newRoomId: String) async throws -> RedirectUserResponse { fatalError() }
 }

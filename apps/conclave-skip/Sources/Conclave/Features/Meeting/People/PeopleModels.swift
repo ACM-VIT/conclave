@@ -17,7 +17,7 @@ enum PersonDetail: String, CaseIterable, Equatable {
 
 enum PersonActionID: String, CaseIterable, Equatable {
     case pin, unpin, sendPrivateMessage, hideMessages, showMessages, report, changeName, lowerOwnHand
-    case mute, turnOffCamera, stopScreenShare, stopScreenAudio, makeCoHost, makeHost, moveToAudience
+    case mute, turnOffCamera, stopScreenShare, stopScreenAudio, makeCoHost, makeHost, takeHostAway, moveToAudience
     case remove, admit, deny, bringOnStage, cancelStageInvite
     case muteForMe, unmuteForMe, localVolume
 }
@@ -221,6 +221,8 @@ struct PeopleParticipantInput: Equatable {
 
     let isWebinarAttendee: Bool
 
+    let isInCharge: Bool
+
     let joinSerial: Int
 
     let raisedAtMillis: Double
@@ -232,13 +234,13 @@ struct PeopleParticipantInput: Equatable {
     static func make(userId: String, displayName: String = "", isLocal: Bool = false, isMuted: Bool = true,
                      isCameraOff: Bool = true, isHandRaised: Bool = false, isScreenSharing: Bool = false,
                      hasScreenAudio: Bool = false, isLeaving: Bool = false, isReconnecting: Bool = false,
-                     isWebinarAttendee: Bool = false, joinSerial: Int = 0, raisedAtMillis: Double = 0.0,
+                     isWebinarAttendee: Bool = false, isInCharge: Bool = false, joinSerial: Int = 0, raisedAtMillis: Double = 0.0,
                      messagesHidden: Bool = false, userKey: String = "") -> PeopleParticipantInput {
         PeopleParticipantInput(userId: userId, displayName: displayName, isLocal: isLocal, isMuted: isMuted,
                                isCameraOff: isCameraOff, isHandRaised: isHandRaised, isScreenSharing: isScreenSharing,
                                hasScreenAudio: hasScreenAudio, isLeaving: isLeaving, isReconnecting: isReconnecting,
-                               isWebinarAttendee: isWebinarAttendee, joinSerial: joinSerial, raisedAtMillis: raisedAtMillis,
-                               messagesHidden: messagesHidden, userKey: userKey)
+                               isWebinarAttendee: isWebinarAttendee, isInCharge: isInCharge, joinSerial: joinSerial,
+                               raisedAtMillis: raisedAtMillis, messagesHidden: messagesHidden, userKey: userKey)
     }
 
     func withMessagesHidden(_ hidden: Bool) -> PeopleParticipantInput {
@@ -246,7 +248,7 @@ struct PeopleParticipantInput: Equatable {
         return PeopleParticipantInput(userId: userId, displayName: displayName, isLocal: isLocal, isMuted: isMuted,
                                       isCameraOff: isCameraOff, isHandRaised: isHandRaised, isScreenSharing: isScreenSharing,
                                       hasScreenAudio: hasScreenAudio, isLeaving: isLeaving, isReconnecting: isReconnecting,
-                                      isWebinarAttendee: isWebinarAttendee, joinSerial: joinSerial,
+                                      isWebinarAttendee: isWebinarAttendee, isInCharge: isInCharge, joinSerial: joinSerial,
                                       raisedAtMillis: raisedAtMillis, messagesHidden: hidden, userKey: userKey)
     }
 }

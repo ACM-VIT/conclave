@@ -810,6 +810,7 @@
     <string name="ppl_stop_screen_audio">Stop screen audio</string>
     <string name="ppl_make_cohost">Make co-host…</string>
     <string name="ppl_make_host">Make host…</string>
+    <string name="ppl_take_host_away">Take host away…</string>
     <string name="ppl_move_to_audience">Move to audience…</string>
     <string name="ppl_remove_from_meeting">Remove from meeting…</string>
     <string name="ppl_remove_title">Remove %1$s?</string>
@@ -823,6 +824,9 @@
     <string name="ppl_host_title">Make %1$s the host?</string>
     <string name="ppl_host_message">%1$s becomes the host. You stay in the meeting as a co-host.</string>
     <string name="ppl_host_confirm">Make host</string>
+    <string name="ppl_host_away_title">Take host away from %1$s?</string>
+    <string name="ppl_host_away_message">They stay in the meeting as a participant.</string>
+    <string name="ppl_host_away_confirm">Take host away</string>
     <string name="ppl_demote_title">Move %1$s to the audience?</string>
     <string name="ppl_demote_message">%1$s leaves the stage and keeps watching as an attendee. They can’t rejoin as a panelist while webinar mode is on.</string>
     <string name="ppl_demote_confirm">Move to audience</string>
@@ -848,11 +852,13 @@
     <string name="ppl_fail_camera">Couldn’t turn off %1$s’s camera.</string>
     <string name="ppl_fail_share">Couldn’t stop %1$s’s screen share.</string>
     <string name="ppl_fail_remove">Couldn’t remove %1$s.</string>
+    <string name="ppl_fail_host_away">Couldn’t take host away from %1$s.</string>
     <string name="ppl_fail_cohost">Couldn’t make %1$s a co-host.</string>
     <string name="ppl_fail_host">Couldn’t make %1$s the host.</string>
     <string name="ppl_fail_audience">Couldn’t move %1$s to the audience.</string>
     <string name="ppl_announce_cohost">%1$s is now a co-host.</string>
     <string name="ppl_announce_host">%1$s is now the host.</string>
+    <string name="ppl_announce_host_away">%1$s is no longer a host.</string>
     <string name="ppl_announce_removed">%1$s was removed.</string>
 
     <string name="ppl_bring_on_stage">Bring on stage</string>

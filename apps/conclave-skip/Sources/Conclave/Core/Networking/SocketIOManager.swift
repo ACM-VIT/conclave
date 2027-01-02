@@ -126,6 +126,7 @@ private enum SocketEvent {
     static let muteAll = SfuClientEvent.muteAll.rawValue
     static let closeAllVideo = SfuClientEvent.closeAllVideo.rawValue
     static let promoteHost = SfuClientEvent.promoteHost.rawValue
+    static let demoteHost = SfuClientEvent.demoteHost.rawValue
     static let redirectUser = SfuClientEvent.redirectUser.rawValue
     static let adminTransferHost = SfuClientEvent.adminTransferHost.rawValue
     static let adminMuteUser = SfuClientEvent.adminMuteUser.rawValue
@@ -1499,6 +1500,11 @@ final class SocketIOManager {
     func promoteHost(userId: String) async throws -> PromoteHostResponse {
         let data = try await emit(event: SocketEvent.promoteHost, payload: ["userId": userId])
         return try JSONDecoder().decode(PromoteHostResponse.self, from: data)
+    }
+
+    func demoteHost(userId: String) async throws -> DemoteHostResponse {
+        let data = try await emit(event: SocketEvent.demoteHost, payload: ["userId": userId])
+        return try JSONDecoder().decode(DemoteHostResponse.self, from: data)
     }
 
     func transferHost(userId: String) async throws -> TransferHostResponse {

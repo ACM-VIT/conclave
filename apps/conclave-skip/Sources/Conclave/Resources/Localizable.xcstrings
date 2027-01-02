@@ -16,6 +16,9 @@
     "%@ is getting ready" : {
       "extractionState" : "manual"
     },
+    "%@ is no longer a host." : {
+      "extractionState" : "manual"
+    },
     "%@ Is Running" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -2153,6 +2156,9 @@
       "extractionState" : "manual"
     },
     "Couldn’t switch cameras. Try again." : {
+      "extractionState" : "manual"
+    },
+    "Couldn’t take host away from %@." : {
       "extractionState" : "manual"
     },
     "Couldn’t turn off %@’s camera." : {
@@ -5498,6 +5504,16 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "Take Host Away" : {
+      "extractionState" : "manual"
+    },
+    "Take Host Away from %@?" : {
+      "extractionState" : "manual"
+    },
+    "Take Host Away…" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "Take turns · %lld of %lld tries used" : {
       "extractionState" : "manual"
     },
@@ -5697,6 +5713,9 @@
       "extractionState" : "manual"
     },
     "They fill in as people talk." : {
+      "extractionState" : "manual"
+    },
+    "They stay in the meeting as a participant." : {
       "extractionState" : "manual"
     },
     "This is taking longer than usual" : {

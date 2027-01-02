@@ -563,6 +563,12 @@ final class SocketIOManager {
             error: nil
         )
     }
+    private(set) var demotedUserIds: [String] = []
+
+    func demoteHost(userId: String) async throws -> DemoteHostResponse {
+        demotedUserIds.append(userId)
+        return DemoteHostResponse(success: true, error: nil)
+    }
     func transferHost(userId: String) async throws -> TransferHostResponse {
         TransferHostResponse(
             success: true,

@@ -456,7 +456,7 @@ final class PeoplePresenter {
         clearConfirmation()
         record("confirm:" + current.kind.rawValue + (block ? ":block" : ""))
         switch current.kind {
-        case .remove, .makeCoHost, .makeHost, .moveToAudience:
+        case .remove, .makeCoHost, .makeHost, .takeHostAway, .moveToAudience:
             guard rows.contains(current.targetId) else { return }
             let model = rows.entry(for: current.targetId).model
             var kind = PeopleCommandKind.remove
@@ -468,6 +468,8 @@ final class PeoplePresenter {
                 kind = PeopleCommandKind.makeCoHost
             } else if current.kind == PeopleConfirmationKind.makeHost {
                 kind = PeopleCommandKind.makeHost
+            } else if current.kind == PeopleConfirmationKind.takeHostAway {
+                kind = PeopleCommandKind.takeHostAway
             } else if current.kind == PeopleConfirmationKind.moveToAudience {
                 kind = PeopleCommandKind.moveToAudience
             }
@@ -611,6 +613,9 @@ final class PeoplePresenter {
         case .makeHost:
             publishFeedback(FeedbackKind.hostMadeHost)
             stage.announce(kind: PeopleAnnouncementKind.madeHost, name: name)
+        case .takeHostAway:
+            publishFeedback(FeedbackKind.hostPolicyChanged)
+            stage.announce(kind: PeopleAnnouncementKind.tookHostAway, name: name)
         case .bulk:
             publishFeedback(FeedbackKind.hostBulkApplied)
         case .setPolicy:
@@ -733,6 +738,7 @@ final class PeoplePresenter {
         case .remove: return PersonActionID.remove
         case .makeCoHost: return PersonActionID.makeCoHost
         case .makeHost: return PersonActionID.makeHost
+        case .takeHostAway: return PersonActionID.takeHostAway
         case .moveToAudience: return PersonActionID.moveToAudience
         default: return nil
         }
