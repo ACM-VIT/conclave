@@ -14,6 +14,7 @@ import {
   shouldGiveUpLine,
   WAKE_GAP_MS,
   type CallHearing,
+  type LineHearing,
   type PathHearing,
 } from "../lib/call-hearing";
 import type { MediaDirection } from "../lib/media-path-recovery";
@@ -93,6 +94,11 @@ export function useCallHearing(options: CallHearingOptions) {
       }
     };
 
+    const askServer = (socket: Socket, line: LineHearing) => {
+      lineRef.current = line;
+      socket.emit("getProducers", () => {});
+    };
+
     const judge = () => {
       const { isInCall, isRebuilding, onLineLost } = optionsRef.current;
       if (!isInCall()) return;
@@ -107,8 +113,7 @@ export function useCallHearing(options: CallHearingOptions) {
       if (shouldGiveUpLine(call, now)) {
         onLineLost(socket);
       } else if (!isRebuilding() && shouldAskLine(call, now)) {
-        noteLineQuestion();
-        socket.emit("getProducers", () => {});
+        askServer(socket, askLine(call.line, now));
       }
     };
 
@@ -124,7 +129,8 @@ export function useCallHearing(options: CallHearingOptions) {
     const wakeUp = (now: number) => {
       lineRef.current = hearLine(now);
       if (!optionsRef.current.isInCall()) return;
-      if (socketRef.current?.connected) lineRef.current = askLineAfterWaking(now);
+      const socket = socketRef.current;
+      if (socket?.connected) askServer(socket, askLineAfterWaking(now));
       optionsRef.current.onWake();
     };
 
@@ -142,7 +148,7 @@ export function useCallHearing(options: CallHearingOptions) {
       setIsCallCutOff(false);
     }, HEARING_TICK_MS);
     return () => window.clearInterval(interval);
-  }, [producerTransportRef, consumerTransportRef, socketRef, noteLineQuestion]);
+  }, [producerTransportRef, consumerTransportRef, socketRef]);
 
   return { isCallCutOff, listenToLine, noteLineQuestion };
 }

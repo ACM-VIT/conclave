@@ -272,3 +272,21 @@ describe("a server line that breaks while sound and picture still work", () => {
     expect(transport.closed).toBe(true);
   });
 });
+
+describe("somebody who knocks", () => {
+  it("keeps the place in the waiting room when the laptop hung", async () => {
+    rig = await startRig({ publish: true });
+    rig.joinWaiting = true;
+    await rig.join();
+    const line = rig.socket!;
+    for (const hangMs of [6_000, 30_000, 600_000]) {
+      await letClockJump(rig, hangMs);
+      for (let second = 0; second < 10; second += 1) {
+        await rig.advance(1_000);
+        expect(rig.api.isCallCutOff).toBe(false);
+      }
+    }
+    expect(line.connected).toBe(true);
+    expect(dials(rig)).toBe(1);
+  });
+});
