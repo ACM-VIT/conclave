@@ -157,4 +157,13 @@ describe("a camera that gives pictures", () => {
     expect(openedCameras()).toHaveLength(1);
     expect(call().media.stoppedCamera.isStopped).toBe(false);
   });
+
+  it("is sent anew when what the background effect hands over got stuck, although the encoder blames the upload", async () => {
+    world.senderLimit = "bandwidth";
+    const before = world.sent.length;
+    world.isSentTrackStuck = true;
+    await sendNothingFor(10_000);
+    expect(world.sent.length).toBeGreaterThan(before);
+    expect(openedCameras()).toHaveLength(1);
+  });
 });

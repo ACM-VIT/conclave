@@ -351,6 +351,7 @@ const isDisplayMediaConstraintRetryableError = (error: unknown): boolean => {
 
 type OutboundVideoProgressSample = {
   frames: number | null;
+  sourceFrames: number | null;
   bytes: number | null;
   framesPerSecond: number | null;
   qualityLimitationReason: string | null;
@@ -360,6 +361,7 @@ type CameraOutboundStallState = {
   producerId: string | null;
   trackId: string | null;
   frames: number | null;
+  sourceFrames: number | null;
   bytes: number | null;
   stalledSamples: number;
   rawRepairAttempted: boolean;
@@ -386,6 +388,7 @@ const createCameraOutboundStallState = (
   producerId,
   trackId,
   frames: null,
+  sourceFrames: null,
   bytes: null,
   stalledSamples: 0,
   rawRepairAttempted: false,
@@ -406,6 +409,7 @@ const readOutboundVideoProgressSample = (
 ): OutboundVideoProgressSample => {
   let frames = 0;
   let hasFrames = false;
+  let sourceFrames: number | null = null;
   let bytes = 0;
   let hasBytes = false;
   let framesPerSecond: number | null = null;
@@ -413,9 +417,10 @@ const readOutboundVideoProgressSample = (
 
   report.forEach((entry) => {
     const stat = entry as unknown as Record<string, unknown>;
-    if (stat.type !== "outbound-rtp") return;
     const kind = stat.kind ?? stat.mediaType;
     if (kind !== "video") return;
+    if (stat.type === "media-source") sourceFrames = getRtcStatsNumber(stat, "frames");
+    if (stat.type !== "outbound-rtp") return;
     if (stat.isRemote === true) return;
 
     const frameCount =
@@ -448,6 +453,7 @@ const readOutboundVideoProgressSample = (
 
   return {
     frames: hasFrames ? frames : null,
+    sourceFrames,
     bytes: hasBytes ? bytes : null,
     framesPerSecond,
     qualityLimitationReason,
@@ -459,6 +465,15 @@ const isEncoderLimitedOutboundSample = (
 ): boolean =>
   sample.qualityLimitationReason === "bandwidth" ||
   sample.qualityLimitationReason === "cpu";
+
+const isCameraEncoderThrottled = (
+  previous: CameraOutboundStallState,
+  sample: OutboundVideoProgressSample,
+): boolean =>
+  isEncoderLimitedOutboundSample(sample) &&
+  (previous.sourceFrames === null ||
+    sample.sourceFrames === null ||
+    sample.sourceFrames > previous.sourceFrames);
 
 const isDocumentVisibleForMediaRecovery = (): boolean =>
   typeof document === "undefined" || document.visibilityState === "visible";
@@ -5063,6 +5078,7 @@ export function useMeetMedia({
             producerId: producer.id,
             trackId: producerTrack.id,
             frames: sample.frames,
+            sourceFrames: sample.sourceFrames,
             bytes: sample.bytes,
             stalledSamples,
           };
@@ -5070,7 +5086,7 @@ export function useMeetMedia({
 
           if (
             stalledSamples < CAMERA_OUTBOUND_STALL_SAMPLES_BEFORE_RECOVERY ||
-            isEncoderLimitedOutboundSample(sample)
+            isCameraEncoderThrottled(previous, sample)
           ) {
             return;
           }
@@ -5450,6 +5466,7 @@ export function useMeetMedia({
             producerId: producer.id,
             trackId: producerTrack.id,
             frames: sample.frames,
+            sourceFrames: sample.sourceFrames,
             bytes: sample.bytes,
             stalledSamples,
             trackRefreshAttemptsWithoutProgress:
