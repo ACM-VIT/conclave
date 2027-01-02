@@ -3,6 +3,7 @@ import { CAMERA_CHECK_MS, createCameraWatch, type CameraSight, type CameraWatch 
 
 class Camera {
   enabled = true;
+  muted = false;
   readyState = "live";
   stats = { totalFrames: 0 };
   picturesLeft = Number.POSITIVE_INFINITY;
@@ -226,6 +227,33 @@ describe("a camera that stops", () => {
     watch.check();
     await pass(500);
     expect(openedAt().slice(before)).toEqual([lostAt]);
+  });
+});
+
+describe("a camera opened while nobody can count its pictures", () => {
+  const giveUncounted = (isMuted: boolean) => (opening: Opening) => {
+    const camera = new Camera();
+    Object.assign(camera, { enabled: false, muted: isMuted });
+    cameras.push(camera);
+    opening.answer(camera);
+  };
+
+  it("is used after a second, so that a hidden page does not keep a good camera from the others", async () => {
+    onOpen = giveUncounted(false);
+    onStage!.stop();
+    await pass(2_000);
+    expect(onStage).toBe(cameras[0]);
+  });
+
+  it("is kept back while the browser says it gives nothing", async () => {
+    onOpen = giveUncounted(true);
+    onStage!.stop();
+    await pass(4_000);
+    expect(onStage?.readyState).not.toBe("live");
+    expect(sights.at(-1)?.[1]).toBe("stopped");
+    cameras.at(-1)!.muted = false;
+    await pass(500);
+    expect(onStage).toBe(cameras.at(-1));
   });
 });
 

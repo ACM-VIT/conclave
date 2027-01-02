@@ -147,7 +147,8 @@ export const createCameraWatch = (call: WatchedCall): CameraWatch => {
     const { opened } = current;
     if (opened) {
       look(opened, now);
-      if (opened.isJudged ? opened.frames > 0 : now - opened.openedAtMs >= UNJUDGED_MS) {
+      const mayBeGood = !opened.track.muted && now - opened.openedAtMs >= UNJUDGED_MS;
+      if (opened.isJudged ? opened.frames > 0 : mayBeGood) {
         resumeWith(opened);
         call.take(opened.track);
         return;
