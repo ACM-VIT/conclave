@@ -173,6 +173,24 @@ describe("a path whose statistics cannot be read", () => {
     expect([call.send, call.recv]).toEqual(transports);
   });
 
+  it("is judged by the browser's word alone when they count no connectivity checks, and keeps its transport", async () => {
+    const call = await inCall();
+    const transport = call.recv!;
+    const read = transport.getStats.bind(transport);
+    transport.getStats = async () =>
+      new Map([...(await read())].filter(([, { type }]) => type !== "candidate-pair"));
+    call.pauseRemoteProducers(true);
+    await call.advance(5_000);
+
+    call.cut({ line: false });
+    await secondsUntil(call, () => transport.restartIceCalls > 0, 15_000);
+    await restoreNetwork(call);
+    await call.advance(30_000);
+    expect(call.recv).toBe(transport);
+    expect(transport.restartIceCalls).toBe(1);
+    expect(call.api.isCallCutOff).toBe(false);
+  });
+
   it.each(unreadable)("keeps its transport after an ICE restart when they %s, and can be restarted again", async (_name, getStats) => {
     const call = await inCall();
     const transport = call.recv!;

@@ -811,7 +811,7 @@ const waitUntilHeard = async (
 ): Promise<boolean> => {
   const deadline = Date.now() + timeoutMs;
   let before = await readTransport(transport);
-  let wasCompared = false;
+  let countsChecks = false;
   while (!transport.closed && Date.now() < deadline) {
     await new Promise<void>((resolve) => {
       window.setTimeout(resolve, PATH_HEARD_CHECK_MS);
@@ -819,12 +819,12 @@ const waitUntilHeard = async (
     if (transport.closed) return false;
     const now = await readTransport(transport);
     if (now && before) {
-      wasCompared = true;
+      countsChecks ||= now.asked > 0;
       if (transport.connectionState === "connected" && now.heard > before.heard) return true;
     }
     before = now ?? before;
   }
-  return !wasCompared && !transport.closed && transport.connectionState === "connected";
+  return !countsChecks && !transport.closed && transport.connectionState === "connected";
 };
 
 type IceRestartOutcome = "reconnected" | "not-reconnected" | "line-silent";
