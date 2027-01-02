@@ -42,12 +42,11 @@ export interface StagePicture {
 const clamp = (value: number, min: number, max: number) =>
   Math.min(Math.max(value, min), max);
 
-const fittedWidth = ({ width, height }: StageSize) =>
-  Math.max(0, Math.min(width, (height * 16) / 9));
+const WIDE_PICTURE: StagePicture = { aspect: 16 / 9, headerHeight: 0 };
 
-const fittedArea = (size: StageSize) => {
-  const width = fittedWidth(size);
-  return width * ((width * 9) / 16);
+const fittedArea = ({ width, height }: StageSize, { aspect, headerHeight }: StagePicture) => {
+  const fittedWidth = Math.max(0, Math.min(width, (height - headerHeight) * aspect));
+  return (fittedWidth * fittedWidth) / aspect;
 };
 
 export function stageMainSize(size: StageSize, split: StageSplit): StageSize {
@@ -96,19 +95,12 @@ export function chooseStageSplit(
     return { mode: "side", railSize: rail.sideMin };
   }
   const candidates = stageSplitCandidates(size, rail, picture);
+  const pictureArea = (split: StageSplit) => fittedArea(stageMainSize(size, split), picture ?? WIDE_PICTURE);
   const side = candidates.find((split) => split.mode === "side");
-  if (
-    side &&
-    fittedWidth(stageMainSize(size, side)) >= SIDE_BY_SIDE_PREFERRED_MAIN.width
-  ) {
-    return side;
-  }
+  if (side && pictureArea(side) >= fittedArea(SIDE_BY_SIDE_PREFERRED_MAIN, WIDE_PICTURE)) return side;
   return candidates.reduce<StageSplit>(
     (best, split) =>
-      best.mode === "main-only" ||
-      fittedArea(stageMainSize(size, split)) > fittedArea(stageMainSize(size, best))
-        ? split
-        : best,
+      best.mode === "main-only" || pictureArea(split) > pictureArea(best) ? split : best,
     { mode: "main-only", railSize: 0 },
   );
 }

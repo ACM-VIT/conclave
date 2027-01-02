@@ -89,6 +89,12 @@ describe("chooseStageSplit", () => {
     }
   });
 
+  it("keeps people beside a phone's tall screen where stacking them would shrink it", () => {
+    const tallScreen = { aspect: 9 / 16, headerHeight: SHARE_HEADER_HEIGHT };
+    expect(chooseStageSplit({ width: 600, height: 500 }, PARTICIPANT_RAIL, tallScreen).mode).toBe("side");
+    expect(chooseStageSplit({ width: 326, height: 676 }, PARTICIPANT_RAIL, tallScreen).mode).toBe("stack");
+  });
+
   it("keeps a side rail before the stage is measured", () => {
     expect(chooseStageSplit(null, PARTICIPANT_RAIL)).toEqual({
       mode: "side",
