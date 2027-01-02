@@ -527,7 +527,7 @@ final class MeetingViewModel {
         }
     }
     private var recoveryTask: Task<Void, Never>?
-    @ObservationIgnored var recoveryClock: () -> Double = { DiagnosticsClock.monotonicMillis() / 1000.0 }
+    @ObservationIgnored var recoveryClock: () -> Double = { CallRecoveryClock.seconds() }
     @ObservationIgnored var recoveryPause: @MainActor (Double) async -> Void = { seconds in
         try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000.0))
     }
@@ -981,7 +981,7 @@ final class MeetingViewModel {
 
     private func persistMeetingResumeSnapshot() {
         guard !isIntentionalLeave, let context = lastJoinContext,
-              MeetingResumePolicy.persists(state.connectionState) else { return }
+              MeetingResumePolicy.persists(heldConnectionState) else { return }
         MeetingResumeStore.save(MeetingResumeSnapshot(
             joinContext: MeetingResumeJoinContext(
                 roomId: context.roomId,
@@ -1526,7 +1526,7 @@ final class MeetingViewModel {
                     self.networkPathRecoveryTask = nil
                     self.networkPathRecoveryToken = nil
                     self.networkPathRecoveryPending = false
-                    await self.recoverActiveMeetingFromForeground()
+                    self.recoverLostLine()
                     return
                 }
             }
@@ -2901,27 +2901,36 @@ final class MeetingViewModel {
                 self?.driveRecovery()
             }
         case .tryNow:
-            startRecoveryTry()
+            guard let context = lastJoinContext else {
+                giveUpRecovery()
+                return
+            }
+            startRecoveryTry(context)
             driveRecovery()
         case .dropTry:
             PerformanceDiagnostics.event("recovery_try_stalled")
             abandonJoinAttempt()
-            recovery.tryFailed(now: recoveryClock())
+            recovery.tryStalled(now: recoveryClock())
             state.connectionState = .reconnecting
             driveRecovery()
         case .giveUp:
-            PerformanceDiagnostics.event("recovery_gave_up", details: "tries=\(recovery.failedTries)")
-            Task { @MainActor [weak self] in
-                await self?.finishJoinFailure(
-                    "Couldn't reconnect to the meeting. Check your connection and try again.",
-                    outcome: .connectionLost
-                )
-            }
+            giveUpRecovery()
         }
     }
 
-    private func startRecoveryTry() {
-        guard let context = lastJoinContext else { return }
+    private func giveUpRecovery() {
+        PerformanceDiagnostics.event("recovery_gave_up", details: "tries=\(recovery.failedTries)")
+        recoveryTask = Task { @MainActor [weak self] in
+            guard !Task.isCancelled, let self else { return }
+            self.recoveryTask = nil
+            await self.finishJoinFailure(
+                "Couldn't reconnect to the meeting. Check your connection and try again.",
+                outcome: .connectionLost
+            )
+        }
+    }
+
+    private func startRecoveryTry(_ context: JoinContext) {
         cancelPendingMediaLifecycleWork()
         abandonJoinAttempt()
         recovery.tryStarted(now: recoveryClock())
@@ -6986,7 +6995,7 @@ final class MeetingViewModel {
         guard lastJoinContext != nil, !isIntentionalLeave else { return }
 
         if recovery.isActive {
-            retryRecoveryNow()
+            retryRecoveryAtOnce()
             return
         }
 
@@ -7037,6 +7046,7 @@ final class MeetingViewModel {
         let redirectGeneration = meetingLifecycleGeneration
         let keepsEntryMedia = endsBeforeTheCall
         if keepsEntryMedia { settlePendingEntryMediaIntent() }
+        activeJoinAttemptId = nil
         redirectContinuationPending = true
         isIntentionalLeave = true
         isIntentionalTeardownInProgress = true
@@ -10353,7 +10363,7 @@ final class MeetingViewModel {
         }
         appForegroundAllowsRemoteVideoReceive = true
 
-        switch state.connectionState {
+        switch heldConnectionState {
         case .waiting:
             let context = currentSocketEventContext()
             Task { @MainActor [weak self] in
@@ -10409,7 +10419,7 @@ final class MeetingViewModel {
         persistMeetingResumeSnapshot()
         foregroundResumePresentationTask?.cancel()
         foregroundResumePresentationTask = nil
-        switch state.connectionState {
+        switch heldConnectionState {
         case .joined, .reconnecting, .waiting:
             state.isResumingFromBackground = true
         default:
@@ -10432,8 +10442,12 @@ final class MeetingViewModel {
         scheduleRemoteConsumerBandwidthPolicyUpdate()
     }
 
+    private var heldConnectionState: ConnectionState {
+        recovery.isActive ? ConnectionState.reconnecting : state.connectionState
+    }
+
     private func runLightForegroundRefresh() {
-        switch state.connectionState {
+        switch heldConnectionState {
         case .joined, .reconnecting, .waiting:
             normalizeSelectedAudioDeviceState()
             requestShellRefresh()

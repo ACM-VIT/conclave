@@ -12,11 +12,22 @@ enum CallRecoveryStep: Equatable {
     case giveUp
 }
 
+enum CallRecoveryClock {
+    static func seconds() -> Double {
+        #if SKIP
+        return DiagnosticsClock.monotonicMillis() / 1000.0
+        #else
+        return Double(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)) / 1_000_000_000.0
+        #endif
+    }
+}
+
 struct CallRecovery: Equatable {
     static let limitSeconds = 300.0
     static let stalledTrySeconds = 25.0
     static let offlineTrySeconds = 20.0
     static let longestDelaySeconds = 8.0
+    static let longestRetryAfterSeconds = 60
     static let refusalLimit = 5
 
     private(set) var phase = CallRecoveryPhase.idle
@@ -61,8 +72,14 @@ struct CallRecovery: Equatable {
         failedTries += 1
         refusals = wasRefused ? refusals + 1 : 0
         lastMoveAt = now
-        nextTryAt = now + max(delaySeconds, Double(min(retryAfterSeconds, MeetingJoinRetryPolicy.maxDelaySeconds)))
+        nextTryAt = now + max(delaySeconds, Double(min(retryAfterSeconds, Self.longestRetryAfterSeconds)))
         delaySeconds = min(delaySeconds * 2.0, Self.longestDelaySeconds)
+    }
+
+    mutating func tryStalled(now: Double) {
+        let hasSlept = now - lastMoveAt >= Self.stalledTrySeconds * 2.0
+        tryFailed(now: now)
+        if hasSlept { isDueNow = true }
     }
 
     mutating func tryAtOnce() {

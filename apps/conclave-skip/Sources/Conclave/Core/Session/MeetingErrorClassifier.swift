@@ -186,7 +186,8 @@ enum MeetingErrorClassifier {
         } else if httpStatus == 404 {
             category = specific ? byMessage.category : .roomNotFound
         }
-        let retry = (category == .serverBusy || category == .serverRestarting) ? max(0, retryAfterSeconds) : 0
+        let waits = category == .serverBusy || category == .serverRestarting || category == .rateLimited
+        let retry = waits ? max(0, retryAfterSeconds) : 0
         return ClassifiedError(
             category: category,
             context: context,

@@ -261,14 +261,106 @@ struct CallRecoveryTests {
         await rig.finish()
     }
 
-    @Test func aPhoneThatSleptPastTheLimitStillTriesBeforeItGivesUp() async {
+    @Test func openingTheAppReplacesATryThatHangs() async {
         let rig = Rig()
         #expect(await rig.join())
-        #expect(await rig.lose(.away))
+        #expect(await rig.lose(.hanging))
+        rig.viewModel.handleAppEnteredBackground()
+        #expect(rig.viewModel.state.isResumingFromBackground)
+        rig.line = .open
+        rig.viewModel.handleAppBecameActive()
+        #expect(await rig.reaches(.joined))
+        rig.answerHangingTries()
+        #expect(await rig.wait(30))
+        #expect(rig.tries == 2)
+        #expect(rig.viewModel.state.connectionState == .joined)
+        await rig.finish()
+    }
+
+    @Test(arguments: [false, true])
+    func aPhoneThatSleptPastTheLimitStillTriesBeforeItGivesUp(hungWhenItSlept: Bool) async {
+        let rig = Rig()
+        #expect(await rig.join())
+        #expect(await rig.lose(hungWhenItSlept ? .hanging : .away))
         #expect(await rig.wait(5))
         rig.line = .open
         rig.clock.move(900)
         #expect(await rig.reaches(.joined))
+        await rig.finish()
+    }
+
+    @Test func leavingAtTheMomentTheAppGivesUpIsALeave() async {
+        let rig = Rig()
+        let viewModel = rig.viewModel
+        #expect(await rig.join())
+        #expect(await rig.lose(.away))
+        #expect(await rig.wait(299))
+        let clock = rig.clock
+        var hasLeft = false
+        viewModel.recoveryClock = {
+            if !hasLeft {
+                hasLeft = true
+                Task { @MainActor in viewModel.leaveRoom() }
+            }
+            return clock.now
+        }
+        clock.move(1)
+        #expect(await settle { viewModel.state.connectionState == .disconnected && viewModel.lastJoinContext == nil })
+        #expect(viewModel.state.terminalOutcome?.kind == .left)
+        await rig.finish()
+    }
+
+    @Test func withoutAMeetingToReturnToTheAppGivesUpOnce() async {
+        let rig = Rig()
+        #expect(await rig.join())
+        #expect(await rig.lose(.away))
+        #expect(await rig.wait(1))
+        rig.viewModel.lastJoinContext = nil
+        rig.viewModel.retryRecoveryNow()
+        #expect(await settle { rig.viewModel.state.terminalOutcome?.kind == .connectionLost })
+        #expect(!rig.viewModel.recovery.isActive)
+        await rig.finish()
+    }
+
+    @Test func aRateLimitIsWaitedOut() async {
+        let rig = Rig()
+        #expect(await rig.join())
+        #expect(await rig.lose(.answers(MeetingHTTPStatusError(statusCode: 429, retryAfterSeconds: 30, message: ""))))
+        #expect(await rig.wait(29))
+        #expect(rig.tries == 1)
+        rig.line = .open
+        #expect(await rig.wait(1))
+        #expect(await rig.reaches(.joined))
+        await rig.finish()
+    }
+
+    @Test func aChangeOfNetworkInTheWaitingRoomKnocksAgain() async {
+        let rig = Rig()
+        rig.line = .waitingRoom
+        rig.viewModel.joinRoom(roomId: "room-a", displayName: "Ana", clientId: "test-client")
+        #expect(await rig.reaches(.waiting))
+        await rig.loseTheNetwork()
+        #expect(rig.viewModel.socketManager.isConnected)
+        #expect(await rig.findANetwork())
+        #expect(await settle { rig.tries == 2 })
+        #expect(await rig.reaches(.waiting))
+        await rig.finish()
+    }
+
+    @Test func aMoveToAnotherRoomDropsTheJoinThatWasStillSettingUp() async {
+        let rig = Rig()
+        rig.viewModel.state.isMuted = false
+        rig.call.calls.hold("createTransports")
+        rig.viewModel.joinRoom(roomId: "room-a", displayName: "Ana", clientId: "test-client")
+        #expect(await settle { rig.call.calls.isHolding("createTransports") })
+        rig.call.calls.hold("cleanup(notifyLocalState: true)")
+        rig.viewModel.socketManager.onRedirect?(RedirectNotification(roomId: "room-a", userId: nil, newRoomId: "room-b"))
+        #expect(await settle { rig.call.calls.isHolding("cleanup(notifyLocalState: true)") })
+        rig.call.calls.release("createTransports")
+        #expect(await settle { rig.call.calls.count("cleanup(notifyLocalState: false)") == 1 })
+        #expect(rig.call.calls.count("startProducingAudio") == 0)
+        rig.call.calls.release("cleanup(notifyLocalState: true)")
+        #expect(await settle { rig.viewModel.lastJoinContext?.roomId == "room-b" && rig.viewModel.state.connectionState == .joined })
         await rig.finish()
     }
 
