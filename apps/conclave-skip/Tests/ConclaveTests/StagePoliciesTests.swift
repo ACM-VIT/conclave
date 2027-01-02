@@ -47,6 +47,18 @@ struct StagePoliciesTests {
         #expect(beside.width == 850 && frame.x + frame.width / 2 == 425)
     }
 
+    @Test func noticesStayInTheMiddleOfTheStageBesideAPanel() {
+        for (compactHeight, trailing) in [(false, 360.0), (true, 47.0)] {
+            let viewport = StageViewportPolicy.iOS(contentWidth: 600, contentHeight: 700,
+                                                   safeArea: StageChromeInsets(top: 24, bottom: 20, leading: 0, trailing: trailing),
+                                                   regularWidth: !compactHeight, compactHeight: compactHeight, topReserve: 56,
+                                                   barReserve: 64, trailingReserve: 0)
+            let lanes = NoticeLaneGeometryPolicy.geometry(viewport: viewport, frames: [], slots: [])
+            let laneWidth = 600 + (StageViewportPolicy.iOSStageReachesSides(compactHeight: compactHeight) ? trailing : 0)
+            #expect((lanes.toastLeading + laneWidth - lanes.toastTrailing) / 2 == 300)
+        }
+    }
+
     @Test func capsMatchTheWorkedSizes() {
         #expect(StageLayoutPolicy.gridCap(viewport: Self.iphoneSE, viewMaxTiles: 16) == 6)
         #expect(StageLayoutPolicy.gridCap(viewport: Self.iphone17e, viewMaxTiles: 16) == 8)

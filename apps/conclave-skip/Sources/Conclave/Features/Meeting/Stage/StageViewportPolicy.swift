@@ -33,8 +33,12 @@ enum StageViewportPolicy {
         )
     }
 
+    static func iOSStageReachesSides(compactHeight: Bool) -> Bool {
+        compactHeight
+    }
+
     static func iOSSideInsets(safeArea: StageChromeInsets, compactHeight: Bool) -> StageChromeInsets {
-        if !compactHeight { return StageChromeInsets.zero }
+        if !iOSStageReachesSides(compactHeight: compactHeight) { return StageChromeInsets.zero }
         return StageChromeInsets(top: 0, bottom: 0, leading: safeArea.leading, trailing: safeArea.trailing)
     }
 

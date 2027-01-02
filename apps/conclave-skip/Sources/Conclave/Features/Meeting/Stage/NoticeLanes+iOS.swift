@@ -12,6 +12,7 @@ struct NoticeLanesLayer: View {
     let stage: StagePresenter
     let forceScreenReader: Bool
     let installsSound: Bool
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     var body: some View {
         ZStack {
@@ -21,7 +22,7 @@ struct NoticeLanesLayer: View {
                 .accessibilitySortPriority(0.4)
         }
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
-        .ignoresSafeArea()
+        .ignoresSafeArea(edges: StageViewportPolicy.iOSStageReachesSides(compactHeight: verticalSizeClass == .compact) ? .all : .vertical)
         .environment(\.colorScheme, .dark)
         .onAppear {
             stage.setNoticePlatform(NoticePlatform.ios)
