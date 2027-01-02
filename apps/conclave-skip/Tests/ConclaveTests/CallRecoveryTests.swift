@@ -314,6 +314,31 @@ struct CallRecoveryTests {
         #expect(recovery.step(now: 4, isOffline: false) == .pause(seconds: 1))
     }
 
+    @Test func aLateSecondAnswerDoesNotCutATryOnALineThatAnsweredBefore() {
+        var recovery = CallRecovery()
+        recovery.lineLost(now: 0)
+        recovery.tryStarted(now: 0)
+        let first = recovery.lineAsked(now: 1)
+        let second = recovery.lineAsked(now: 3)
+        recovery.lineAnswered(first)
+        recovery.lineAnswered(second)
+        #expect(recovery.phase == .trying)
+        #expect(recovery.step(now: 6, isOffline: false) == .pause(seconds: 19))
+    }
+
+    @Test func anAnswerFromAnEarlierOutageSaysNothingAboutThisOne() {
+        var earlier = CallRecovery()
+        earlier.lineLost(now: 0)
+        earlier.tryStarted(now: 0)
+        _ = earlier.lineAsked(now: 1)
+        let second = earlier.lineAsked(now: 3)
+        var recovery = CallRecovery()
+        recovery.lineLost(now: 4)
+        recovery.tryStarted(now: 4)
+        recovery.lineAnswered(second)
+        #expect(recovery.phase == .trying)
+    }
+
     @Test func comingToTheFrontTriesAtOnceAndPressingTryNowTwiceTriesOnce() async {
         let rig = Rig()
         #expect(await rig.join())

@@ -14,7 +14,7 @@ enum CallRecoveryStep: Equatable {
 }
 
 struct LineQuestion: Equatable {
-    let move: Int
+    let movedAt: Double
     let isFirst: Bool
 }
 
@@ -46,7 +46,6 @@ struct CallRecovery: Equatable {
     private var lastMoveAt = 0.0
     private var nextTryAt = 0.0
     private var isDueNow = false
-    private var moves = 0
     private var questions = 0
     private var nextQuestionAt: Double? = nil
 
@@ -75,7 +74,6 @@ struct CallRecovery: Equatable {
     mutating func tryMoved(now: Double) {
         guard phase == .trying else { return }
         lastMoveAt = now
-        moves += 1
         questions = 0
         nextQuestionAt = now + Self.firstQuestionSeconds
     }
@@ -83,11 +81,11 @@ struct CallRecovery: Equatable {
     mutating func lineAsked(now: Double) -> LineQuestion {
         questions += 1
         nextQuestionAt = now + Self.nextQuestionSeconds
-        return LineQuestion(move: moves, isFirst: questions == 1)
+        return LineQuestion(movedAt: lastMoveAt, isFirst: questions == 1)
     }
 
     mutating func lineAnswered(_ question: LineQuestion) {
-        guard phase == .trying, question.move == moves else { return }
+        guard phase == .trying, question.movedAt == lastMoveAt, nextQuestionAt != nil else { return }
         if question.isFirst {
             nextQuestionAt = nil
         } else {
