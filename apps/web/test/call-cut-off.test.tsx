@@ -1,0 +1,217 @@
+// @vitest-environment happy-dom
+import { act } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { startRig, stopRig, type CallRig, type RigOptions } from "./call-rig";
+
+let rig: CallRig | null = null;
+afterEach(async () => {
+  await stopRig(rig);
+  rig = null;
+});
+
+const inCall = async (options: RigOptions = { publish: true }) => {
+  rig = await startRig(options);
+  await rig.join();
+  await rig.advance(10_000);
+  expect(rig.api.isCallCutOff).toBe(false);
+  return rig;
+};
+const secondsUntil = async (call: CallRig, happened: () => boolean, limitMs: number) => {
+  const start = Date.now();
+  while (Date.now() - start < limitMs) {
+    if (happened()) return (Date.now() - start) / 1_000;
+    await call.advance(250);
+  }
+  throw new Error(`not within ${limitMs} ms:\n${call.log.join("\n")}`);
+};
+const carriedBytes = (call: CallRig) =>
+  call.recvTransports.reduce((total, transport) => total + transport.carriedBytes, 0);
+const restoreNetwork = (call: CallRig) =>
+  act(async () => {
+    call.restoreNetwork();
+  });
+const msUntilHeardAfterRestore = async (call: CallRig) => {
+  await restoreNetwork(call);
+  const before = carriedBytes(call);
+  return (await secondsUntil(call, () => carriedBytes(call) > before, 30_000)) * 1_000;
+};
+const tellBrowser = (event: string, target: EventTarget = window) =>
+  act(async () => {
+    target.dispatchEvent(new Event(event));
+  });
+
+describe("a person whose internet dies while the laptop stays connected", () => {
+  it("is told within five seconds, until the call is heard again", async () => {
+    const call = await inCall();
+    call.cut();
+    expect(await secondsUntil(call, () => call.api.isCallCutOff, 10_000)).toBeLessThanOrEqual(5);
+    await call.advance(20_000);
+    expect(call.api.isCallCutOff).toBe(true);
+
+    await restoreNetwork(call);
+    expect(await secondsUntil(call, () => !call.api.isCallCutOff, 5_000)).toBeLessThanOrEqual(3);
+  });
+
+  it("is told just as soon when only sound and picture are blocked, and never that the seat is lost", async () => {
+    const call = await inCall();
+    call.cut({ line: false });
+    expect(await secondsUntil(call, () => call.api.isCallCutOff, 10_000)).toBeLessThanOrEqual(5);
+    expect(call.socket?.connected).toBe(true);
+    expect(call.sockets).toHaveLength(1);
+  });
+
+  it("is told although nobody is sending anything", async () => {
+    const call = await inCall({ remoteProducers: 0 });
+    expect(call.recv?.connectionState).not.toBe("connected");
+    call.cut();
+    expect(await secondsUntil(call, () => call.api.isCallCutOff, 20_000)).toBeLessThanOrEqual(12);
+  });
+
+  it("hears the call within three seconds of the network, after an outage of any length", async () => {
+    const call = await inCall();
+    for (const outageMs of [8_000, 40_000, 150_000]) {
+      call.cut();
+      await call.advance(outageMs);
+      expect(await msUntilHeardAfterRestore(call), `after ${outageMs} ms`).toBeLessThanOrEqual(3_000);
+      await call.advance(10_000);
+      expect(call.api.isCallCutOff).toBe(false);
+    }
+  });
+});
+
+describe("a healthy call never says it is cut off", () => {
+  const neverCutOff = async (call: CallRig, ms: number) => {
+    for (let passed = 0; passed < ms; passed += 1_000) {
+      await call.advance(1_000);
+      expect(call.api.isCallCutOff, `${passed} ms`).toBe(false);
+    }
+  };
+
+  it.each<[string, RigOptions, (call: CallRig) => void]>([
+    ["alone with everything off", { remoteProducers: 0 }, () => {}],
+    ["alone with a microphone", { remoteProducers: 0, publish: true }, () => {}],
+    ["while everybody else is muted", { publish: true, remoteProducers: 3 }, (call) => call.pauseRemoteProducers(true)],
+    ["watching a share that stands still", { remoteMedia: "screen" }, (call) => (call.screenChanging = false)],
+    ["while a colleague's line is dead", { publish: true }, (call) => call.silenceRemotes()],
+  ])("%s", async (_name, options, settleIn) => {
+    const call = await inCall(options);
+    settleIn(call);
+    await neverCutOff(call, 120_000);
+    expect(call.api.mediaPathHealth).toEqual({ producer: "healthy", consumer: "healthy" });
+    expect(call.transports.map(({ restartIceCalls }) => restartIceCalls)).toEqual(call.transports.map(() => 0));
+    expect(call.sockets).toHaveLength(1);
+  });
+
+  it("after the laptop hung for a few seconds", async () => {
+    const call = await inCall();
+    for (const hangMs of [2_000, 4_000, 30_000]) {
+      vi.setSystemTime(Date.now() + hangMs);
+      await neverCutOff(call, 10_000);
+    }
+    expect(call.sockets).toHaveLength(1);
+  });
+});
+
+describe("a path that dies while the server still answers", () => {
+  it("is tried again within five seconds, on the same transport", async () => {
+    const call = await inCall();
+    const transport = call.recv!;
+    call.cut({ line: false });
+    const restarted = await secondsUntil(call, () => transport.restartIceCalls > 0, 15_000);
+    expect(restarted).toBeLessThanOrEqual(5);
+  });
+
+  it("is heard again within three seconds of the network", async () => {
+    const call = await inCall();
+    call.cut({ line: false });
+    await call.advance(5_000);
+    expect(await msUntilHeardAfterRestore(call)).toBeLessThanOrEqual(3_000);
+  });
+});
+
+describe("a server line that stops answering", () => {
+  it("is given up while the seat is kept, and dialled again", async () => {
+    const call = await inCall();
+    const first = call.socket!;
+    const disconnects: string[] = [];
+    first.on("disconnect", (reason: string) => disconnects.push(reason));
+    call.cut();
+    await secondsUntil(call, () => !first.connected, 30_000);
+    expect(disconnects).toEqual(["forced close"]);
+    await call.advance(5_000);
+    expect(call.sockets.length).toBeGreaterThan(1);
+  });
+
+  it("is left alone for as long as sound and picture are heard", async () => {
+    const call = await inCall();
+    call.cut({ media: false });
+    await call.advance(60_000);
+    expect(call.socket?.connected).toBe(true);
+    expect(call.sockets).toHaveLength(1);
+    expect(call.api.isCallCutOff).toBe(false);
+  });
+});
+
+describe("evidence that the network is back", () => {
+  const attempts = (call: CallRig) => call.joinRequests.length + call.sockets.length;
+
+  it.each([
+    ["the browser says it is online", () => tellBrowser("online")],
+    ["the person comes back to the tab", () => tellBrowser("visibilitychange", document)],
+  ])("ends the pause after a refused attempt when %s", async (_name, hint) => {
+    const call = await inCall();
+    call.refusesDials = true;
+    call.route = "down";
+    await call.dropSocket();
+    await secondsUntil(call, () => call.sockets.length > 4, 60_000);
+    await secondsUntil(call, () => call.api.reconnectPhase === "waiting", 10_000);
+    const before = attempts(call);
+    await hint();
+    await call.advance(500);
+    expect(attempts(call)).toBeGreaterThan(before);
+  });
+
+  it("hangs up an attempt that is waiting for an answer from before, and dials again", async () => {
+    const call = await inCall();
+    call.cut();
+    await secondsUntil(call, () => call.sockets.length > 1, 60_000);
+    const before = call.sockets.length;
+    await restoreNetwork(call);
+    await tellBrowser("online");
+    await call.advance(500);
+    expect(call.sockets.length).toBeGreaterThan(before);
+    expect(call.socket?.connected).toBe(true);
+  });
+});
+
+describe("a join route that does not answer when the call server is back", () => {
+  it("does not hold the call up: the token in hand is used after two seconds", async () => {
+    const call = await inCall();
+    const token = call.sockets.at(-1)?.authToken;
+    call.refusesDials = true;
+    call.route = "hold";
+    await call.dropSocket();
+    await secondsUntil(call, () => call.heldRoutes.length > 0, 10_000);
+    call.refusesDials = false;
+    expect(await secondsUntil(call, () => Boolean(call.socket?.connected), 10_000)).toBeLessThanOrEqual(2.5);
+    expect(call.socket?.authToken).toBe(token);
+  });
+});
+
+describe("a server line that breaks while sound and picture still work", () => {
+  it("keeps them playing until the new line is open", async () => {
+    const call = await inCall();
+    const transport = call.recv!;
+    call.cut({ media: false });
+    await call.dropSocket();
+    await call.advance(6_000);
+    expect(transport.closed).toBe(false);
+    const before = transport.carriedBytes;
+    await call.advance(1_000);
+    expect(transport.carriedBytes).toBeGreaterThan(before);
+
+    await restoreNetwork(call);
+    await secondsUntil(call, () => call.recv !== transport, 5_000);
+    expect(transport.closed).toBe(true);
+  });
+});

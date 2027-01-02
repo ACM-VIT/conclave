@@ -156,8 +156,6 @@ export function useMeetRefs() {
   const processedVideoTrackRef = useRef<MediaStreamTrack | null>(null);
   const sessionIdRef = useRef<string>(getOrCreateSessionId());
   const isHandRaisedRef = useRef(false);
-  const producerTransportDisconnectTimeoutRef = useRef<number | null>(null);
-  const consumerTransportDisconnectTimeoutRef = useRef<number | null>(null);
   const pendingProducerRetryTimeoutRef = useRef<number | null>(null);
   const producerSyncIntervalRef = useRef<number | null>(null);
 
@@ -208,8 +206,6 @@ export function useMeetRefs() {
     processedVideoTrackRef,
     sessionIdRef,
     isHandRaisedRef,
-    producerTransportDisconnectTimeoutRef,
-    consumerTransportDisconnectTimeoutRef,
     pendingProducerRetryTimeoutRef,
     producerSyncIntervalRef,
   };

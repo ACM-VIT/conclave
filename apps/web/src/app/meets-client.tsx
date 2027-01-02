@@ -2834,6 +2834,7 @@ export default function MeetsClient({
   const inCallAlerts = deriveInCallAlerts({
     meetError,
     mediaPathHealth: socket.mediaPathHealth,
+    isCallCutOff: socket.isCallCutOff,
   });
   const reconnectPhase = socket.reconnectPhase;
   const getMeetingConfig = socket.getMeetingConfig;
@@ -3666,6 +3667,7 @@ export default function MeetsClient({
         hostUserId={hostUserId}
         hostUserIds={hostUserIds}
         isNetworkOffline={isNetworkOffline}
+        isReconnecting={inCallAlerts.isReconnecting}
         serverRestartNotice={serverRestartNotice}
         adminNotice={adminNotice}
         meetingConfig={meetingConfig}

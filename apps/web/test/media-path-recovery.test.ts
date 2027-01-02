@@ -9,20 +9,16 @@ import {
   blockedMediaDirections,
   judgeReceiveRebuild,
   planMediaPathFailure,
-  planSilentPathStep,
   planMediaPathEscalation,
   readMediaPathHealth,
-  describeConsumedStream,
-  receivePathExpectsMedia,
   streamShouldFlow,
-  INITIAL_SCREEN_SHARE_WATCH,
-  advanceScreenShareWatch,
-  screenPacketsGoMissing,
-  screenVideoAwaitingSenderCheck,
+  INITIAL_ARRIVAL_WATCH,
+  advanceArrivalWatch,
+  packetsGoMissing,
   readSenderPacketCounts,
   senderPacketCountsRequestFor,
   type ConsumedStream,
-  type ScreenShareWatch,
+  type ArrivalWatch,
   rtpBytesMoved,
   checkPath,
   hasCarriedMedia,
@@ -652,37 +648,7 @@ describe("a direction's media path recovery", () => {
   });
 });
 
-describe("a stall while the transport says connected", () => {
-  it("escalates the receive path when the remote side is still sending", () => {
-    expect(
-      planSilentPathStep({ direction: "consumer", expectedProducerScores: [10, null] }),
-    ).toBe("escalate");
-  });
-
-  it("escalates the send path", () => {
-    expect(planSilentPathStep({ direction: "producer", expectedProducerScores: [] })).toBe(
-      "escalate",
-    );
-  });
-
-  it("does not blame this network when every expected sender reports no media", () => {
-    expect(
-      planSilentPathStep({ direction: "consumer", expectedProducerScores: [0, 0] }),
-    ).toBe("remote-not-sending");
-  });
-});
-
 describe("verifying an ICE restart on a silent path", () => {
-  const lastCamera = (producerPaused: boolean) =>
-    describeConsumedStream({
-      kind: "video",
-      source: "webcam",
-      consumerPaused: false,
-      adaptivelyPaused: false,
-      producerPausedHere: false,
-      server: { producerPaused },
-    });
-
   const notAsked: SenderPacketsReading = { asked: false };
   const reply = (sent: Record<string, number> | null, ids = ["screen"]) =>
     ({ asked: true, ids, sent }) as const;
@@ -699,7 +665,7 @@ describe("verifying an ICE restart on a silent path", () => {
       judgeIceRestart({
         replaced: false,
         expectation: expectationAfterIceRestart({
-          expectsMedia: receivePathExpectsMedia([lastCamera(false)], true),
+          expectsMedia: true,
           senderBefore: notAsked,
           senderAfter: notAsked,
         }),
@@ -713,7 +679,7 @@ describe("verifying an ICE restart on a silent path", () => {
       judgeIceRestart({
         replaced: false,
         expectation: expectationAfterIceRestart({
-          expectsMedia: receivePathExpectsMedia([lastCamera(true)], true),
+          expectsMedia: false,
           senderBefore: notAsked,
           senderAfter: notAsked,
         }),
@@ -785,114 +751,23 @@ describe("knowing that media arrived on a receive path", () => {
 });
 
 describe("which received streams should keep media flowing", () => {
-  type Pause = "none" | "here" | "adaptive" | "server" | "producer" | "producer-on-server";
-  const stream = ({
-    kind,
-    source,
-    on,
-    pause = "none",
-  }: {
-    kind: "audio" | "video";
-    source: "webcam" | "screen";
-    on: boolean;
-    pause?: Pause;
-  }): ConsumedStream =>
-    describeConsumedStream({
-      kind,
-      source,
-      consumerPaused: pause === "here",
-      adaptivelyPaused: pause === "adaptive",
-      producerPausedHere: !on || pause === "producer",
-      server: {
-        paused: pause === "server",
-        producerPaused: pause === "producer-on-server",
-      },
-    });
-  const pauses: Pause[] = ["none", "here", "adaptive", "server", "producer", "producer-on-server"];
-  const table = [false, true].flatMap((micOn) =>
-    [false, true].flatMap((cameraOn) =>
-      [false, true].flatMap((screenOn) =>
-        pauses.map((cameraPause) => ({ micOn, cameraOn, screenOn, cameraPause })),
-      ),
-    ),
-  );
+  const playing: ConsumedStream = {
+    consumerPaused: false,
+    adaptivelyPaused: false,
+    producerPausedHere: false,
+    server: { paused: false, producerPaused: false },
+  };
 
-  it.each(table)(
-    "expects media on a connected path only from a live mic or an unpaused live camera: %o",
-    ({ micOn, cameraOn, screenOn, cameraPause }) => {
-      const streams = [
-        stream({ kind: "audio", source: "webcam", on: micOn }),
-        stream({ kind: "video", source: "webcam", on: cameraOn, pause: cameraPause }),
-        stream({ kind: "video", source: "screen", on: screenOn }),
-        stream({ kind: "audio", source: "screen", on: false }),
-      ];
-
-      expect(receivePathExpectsMedia(streams, true)).toBe(
-        micOn || (cameraOn && cameraPause === "none"),
-      );
-    },
-  );
-
-  it("does not expect cameras the receiver parked on the server during a quiet screen share", () => {
-    const streams = [
-      stream({ kind: "audio", source: "webcam", on: false }),
-      stream({ kind: "video", source: "webcam", on: true, pause: "adaptive" }),
-      stream({ kind: "video", source: "webcam", on: true, pause: "adaptive" }),
-      stream({ kind: "video", source: "screen", on: true }),
-    ];
-
-    expect(receivePathExpectsMedia(streams, true)).toBe(false);
-    expect(streams.filter(streamShouldFlow)).toEqual([]);
-  });
-
-  it("still expects a camera whose layers the server stopped forwarding", () => {
-    const forwardingNothing = {
-      paused: false,
-      producerPaused: false,
-      preferredLayers: { spatialLayer: 2 },
-      currentLayers: undefined,
-    };
-
-    expect(
-      streamShouldFlow(
-        describeConsumedStream({
-          kind: "video",
-          source: "webcam",
-          consumerPaused: false,
-          adaptivelyPaused: false,
-          producerPausedHere: false,
-          server: forwardingNothing,
-        }),
-      ),
-    ).toBe(true);
-  });
-
-  it("expects a stream whose server state has not arrived yet", () => {
-    expect(
-      streamShouldFlow(
-        describeConsumedStream({
-          kind: "video",
-          source: "webcam",
-          consumerPaused: false,
-          adaptivelyPaused: false,
-          producerPausedHere: false,
-          server: undefined,
-        }),
-      ),
-    ).toBe(true);
-  });
-
-  it("expects media on a path that is not connected whenever it carries any stream", () => {
-    expect(
-      receivePathExpectsMedia([stream({ kind: "video", source: "screen", on: false })], false),
-    ).toBe(true);
-    expect(receivePathExpectsMedia([], false)).toBe(false);
-  });
-
-  it("expects screen share audio, which keeps sending through silence", () => {
-    expect(
-      receivePathExpectsMedia([stream({ kind: "audio", source: "screen", on: true })], true),
-    ).toBe(true);
+  it.each<[string, Partial<ConsumedStream>, boolean]>([
+    ["a stream nobody paused", {}, true],
+    ["a stream whose server state has not arrived yet", { server: undefined }, true],
+    ["a stream paused here", { consumerPaused: true }, false],
+    ["a camera parked because its tile is hidden", { adaptivelyPaused: true }, false],
+    ["a muted microphone", { producerPausedHere: true }, false],
+    ["a stream the server holds back", { server: { paused: true } }, false],
+    ["a stream its sender paused on the server", { server: { producerPaused: true } }, false],
+  ])("reads %s", (_name, change, expected) => {
+    expect(streamShouldFlow({ ...playing, ...change })).toBe(expected);
   });
 });
 
@@ -961,52 +836,7 @@ describe("signs of life from a static screen share", () => {
   });
 });
 
-describe("telling a still screen share apart from one whose packets never arrive", () => {
-  const screen = (pause: "none" | "here" | "server" | "producer" = "none"): ConsumedStream =>
-    describeConsumedStream({
-      kind: "video",
-      source: "screen",
-      consumerPaused: pause === "here",
-      adaptivelyPaused: false,
-      producerPausedHere: pause === "producer",
-      server: { paused: pause === "server" },
-    });
-  const mic = (on: boolean): ConsumedStream =>
-    describeConsumedStream({
-      kind: "audio",
-      source: "webcam",
-      consumerPaused: false,
-      adaptivelyPaused: false,
-      producerPausedHere: !on,
-      server: undefined,
-    });
-
-  it("asks the SFU about a screen share only when nothing else on a connected path should flow", () => {
-    expect(screenVideoAwaitingSenderCheck([{ consumerId: "s", stream: screen() }], true)).toEqual(["s"]);
-    expect(
-      screenVideoAwaitingSenderCheck(
-        [
-          { consumerId: "s", stream: screen() },
-          { consumerId: "m", stream: mic(false) },
-        ],
-        true,
-      ),
-    ).toEqual(["s"]);
-    expect(
-      screenVideoAwaitingSenderCheck(
-        [
-          { consumerId: "s", stream: screen() },
-          { consumerId: "m", stream: mic(true) },
-        ],
-        true,
-      ),
-    ).toEqual([]);
-    expect(screenVideoAwaitingSenderCheck([{ consumerId: "s", stream: screen() }], false)).toEqual([]);
-    for (const pause of ["here", "server", "producer"] as const) {
-      expect(screenVideoAwaitingSenderCheck([{ consumerId: "s", stream: screen(pause) }], true)).toEqual([]);
-    }
-  });
-
+describe("telling a colleague who sends nothing apart from packets that never arrive", () => {
   it("asks for at most as many consumers as one request may name, and never for none", () => {
     const ids = Array.from({ length: 20 }, (_, index) => `consumer-${index}`);
 
@@ -1026,120 +856,100 @@ describe("telling a still screen share apart from one whose packets never arrive
     expect(readSenderPacketCounts(undefined)).toBeNull();
   });
 
-  type Step = { sent: Record<string, number> | null; received: boolean; ids?: string[] };
-  const run = (steps: Step[]): { watch: ScreenShareWatch; missing: boolean[] } => {
-    let watch = INITIAL_SCREEN_SHARE_WATCH;
+  type Step = { sent: Record<string, number> | null; ids?: string[] };
+  const SAMPLE_MS = 2_500;
+  const run = (steps: Step[]): { watch: ArrivalWatch; missing: boolean[] } => {
+    let watch = INITIAL_ARRIVAL_WATCH;
     let ids = ["s"];
-    const missing: boolean[] = [];
-    for (const step of steps) {
+    const missing = steps.map((step, index) => {
       ids = step.ids ?? ids;
-      watch = advanceScreenShareWatch(watch, { ...step, asked: true, ids });
-      missing.push(screenPacketsGoMissing(watch));
-    }
+      watch = advanceArrivalWatch(watch, { sent: step.sent, asked: true, ids, at: index * SAMPLE_MS });
+      return packetsGoMissing(watch);
+    });
     return { watch, missing };
   };
 
   it.each<[string, Step[], boolean[]]>([
     [
-      "a static share: the sharer sends nothing and nothing arrives",
-      Array.from({ length: 120 }, () => ({ sent: { s: 40 }, received: false })),
+      "a colleague whose line died: the server gets nothing from them for five minutes",
+      Array.from({ length: 120 }, () => ({ sent: { s: 40 } })),
       Array.from({ length: 120 }, () => false),
     ],
     [
-      "a changing share that arrives",
-      [1, 2, 3, 4].map((n) => ({ sent: { s: n * 25 }, received: true })),
-      [false, false, false, false],
-    ],
-    [
-      "a changing share whose packets stop arriving",
-      [
-        { sent: { s: 25 }, received: true },
-        { sent: { s: 50 }, received: false },
-        { sent: { s: 75 }, received: false },
-        { sent: { s: 100 }, received: false },
-      ],
+      "a colleague who keeps sending while nothing arrives",
+      [{ sent: { s: 25 } }, { sent: { s: 50 } }, { sent: { s: 75 } }, { sent: { s: 100 } }],
       [false, false, true, true],
     ],
     [
-      "a share that pauses between bursts that never arrive",
+      "one silent colleague beside one whose packets never arrive",
       [
-        { sent: { s: 25 }, received: true },
-        { sent: { s: 30 }, received: false },
-        { sent: { s: 30 }, received: false },
-        { sent: { s: 30 }, received: false },
-        { sent: { s: 31 }, received: false },
-        { sent: { s: 31 }, received: false },
+        { sent: { s: 40, t: 10 }, ids: ["s", "t"] },
+        { sent: { s: 40, t: 20 } },
+        { sent: { s: 40, t: 30 } },
+      ],
+      [false, false, true],
+    ],
+    [
+      "a still share with bursts that never arrive",
+      [
+        { sent: { s: 25 } },
+        { sent: { s: 30 } },
+        { sent: { s: 30 } },
+        { sent: { s: 30 } },
+        { sent: { s: 31 } },
+        { sent: { s: 31 } },
       ],
       [false, false, false, false, true, true],
     ],
     [
-      "one burst counted before it arrives, then a static share",
-      [
-        { sent: { s: 25 }, received: true },
-        { sent: { s: 27 }, received: false },
-        { sent: { s: 27 }, received: true },
-        ...Array.from({ length: 60 }, () => ({ sent: { s: 27 }, received: false })),
-      ],
-      Array.from({ length: 63 }, () => false),
+      "one lost burst, then silence",
+      [{ sent: { s: 25 } }, ...Array.from({ length: 60 }, () => ({ sent: { s: 27 } }))],
+      Array.from({ length: 61 }, () => false),
     ],
     [
-      "one lost burst, then a static share",
-      [
-        { sent: { s: 25 }, received: true },
-        { sent: { s: 27 }, received: false },
-        ...Array.from({ length: 60 }, () => ({ sent: { s: 27 }, received: false })),
-      ],
-      Array.from({ length: 62 }, () => false),
-    ],
-    [
-      "an SFU that never answers stays exempt",
-      Array.from({ length: 20 }, () => ({ sent: null, received: false })),
+      "a server that never answers",
+      Array.from({ length: 20 }, () => ({ sent: null })),
       Array.from({ length: 20 }, () => false),
     ],
     [
       "a lost answer keeps the watch where it was",
-      [
-        { sent: { s: 25 }, received: false },
-        { sent: { s: 50 }, received: false },
-        { sent: null, received: false },
-        { sent: { s: 75 }, received: false },
-        { sent: null, received: false },
-      ],
+      [{ sent: { s: 25 } }, { sent: { s: 50 } }, { sent: null }, { sent: { s: 75 } }, { sent: null }],
       [false, false, false, true, true],
-    ],
-    [
-      "bytes that arrive during a lost answer still clear the count",
-      [
-        { sent: { s: 25 }, received: false },
-        { sent: { s: 50 }, received: false },
-        { sent: null, received: true },
-        { sent: { s: 75 }, received: false },
-      ],
-      [false, false, false, false],
     ],
     [
       "a partial answer preserves each omitted consumer's last readable count",
       [
-        { sent: { s: 0, t: 7 }, received: false, ids: ["s", "t"] },
-        { sent: { t: 7 }, received: false },
-        { sent: { s: 1 }, received: false },
-        { sent: {}, received: false },
-        { sent: { t: 8 }, received: false },
+        { sent: { s: 0, t: 7 }, ids: ["s", "t"] },
+        { sent: { t: 7 } },
+        { sent: { s: 1 } },
+        { sent: {} },
+        { sent: { t: 8 } },
       ],
       [false, false, false, false, true],
     ],
     [
       "a replaced consumer starts from its own first count",
       [
-        { sent: { s: 25 }, received: false },
-        { sent: { t: 900 }, received: false, ids: ["t"] },
-        { sent: { t: 900 }, received: false },
-        { sent: { t: 950 }, received: false },
+        { sent: { s: 25 } },
+        { sent: { t: 900 }, ids: ["t"] },
+        { sent: { t: 900 } },
+        { sent: { t: 950 } },
       ],
       [false, false, false, false],
     ],
   ])("%s", (_name, steps, expected) => {
     expect(run(steps).missing).toEqual(expected);
+  });
+
+  it("dates the trouble from the last sample before packets went missing, not from the start of a quiet stretch", () => {
+    const { watch } = run([
+      ...Array.from({ length: 10 }, () => ({ sent: { s: 40 } })),
+      { sent: { s: 60 } },
+      { sent: { s: 80 } },
+    ]);
+
+    expect(packetsGoMissing(watch)).toBe(true);
+    expect(watch.quietSince).toBe(9 * SAMPLE_MS);
   });
 });
 

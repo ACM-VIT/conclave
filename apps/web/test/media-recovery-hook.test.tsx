@@ -264,8 +264,10 @@ describe("a viewer whose only incoming media is a screen share", () => {
     await rig.advance(5_000);
     const transport = rig.recv!;
     rig.dropSenderCountAnswers = 4;
+    rig.screenChanging = false;
     await rig.advance(20_000);
     expect(rig.dropSenderCountAnswers).toBe(0);
+    rig.screenChanging = true;
     rig.mediaFlows = false;
 
     expect(await waitFor(rig, () => transport.restartIceCalls > 0, 30_000)).toBe(true);
@@ -288,11 +290,13 @@ describe("a viewer whose only incoming media is a screen share", () => {
     await rig.advance(5_000);
     const transport = rig.recv!;
     rig.slowSenderCountAnswers = 1;
-    await rig.advance(5_000);
+    rig.screenChanging = false;
+    await rig.advance(10_000);
     expect(rig.slowSenderCountAnswers).toBe(0);
     const asked = rig.senderCountQueries;
     await rig.advance(5_000);
     expect(rig.senderCountQueries).toBeGreaterThan(asked);
+    rig.screenChanging = true;
     rig.mediaFlows = false;
 
     expect(await waitFor(rig, () => transport.restartIceCalls > 0, 30_000)).toBe(true);
@@ -302,8 +306,11 @@ describe("a viewer whose only incoming media is a screen share", () => {
     rig = await startRig({ remoteMedia: "screen" });
     rig.slowSenderCountAnswers = 4;
     await rig.join();
+    await rig.advance(5_000);
+    rig.screenChanging = false;
     await rig.advance(20_000);
     expect(rig.slowSenderCountAnswers).toBe(0);
+    rig.screenChanging = true;
     const transport = rig.recv!;
     rig.mediaFlows = false;
 

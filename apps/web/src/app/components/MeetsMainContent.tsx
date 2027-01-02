@@ -355,6 +355,7 @@ interface MeetsMainContentProps {
   hostUserId: string | null;
   hostUserIds: string[];
   isNetworkOffline: boolean;
+  isReconnecting: boolean;
   serverRestartNotice?: string | null;
   adminNotice?: AdminNoticeNotification | null;
   isTtsDisabled: boolean;
@@ -629,6 +630,7 @@ export default function MeetsMainContent({
   hostUserId,
   hostUserIds,
   isNetworkOffline,
+  isReconnecting,
   serverRestartNotice = null,
   adminNotice = null,
   isTtsDisabled,
@@ -2201,6 +2203,7 @@ export default function MeetsMainContent({
           <ConnectionBanner
             state={connectionState}
             isOffline={isNetworkOffline}
+            isReconnecting={isReconnecting}
             serverRestartNotice={serverRestartNotice}
           />
           <InCallNotice show={silentMicrophone.isShown && !isDeviceSettingsOpen}>
