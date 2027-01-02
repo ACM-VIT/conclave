@@ -44,7 +44,7 @@ const setup = (roomId: string) => {
     on: (event: string, handler: Handler) => handlers.set(event, handler),
     emit: vi.fn(),
   } as unknown as Socket;
-  const io = { to: () => ({ emit: vi.fn() }) } as unknown as SocketIOServer;
+  const io = { to: () => ({ emit: vi.fn(), except: () => ({ emit: vi.fn() }) }) } as unknown as SocketIOServer;
   const admin = new Admin({ id: "host#1", socket });
   room.addClient(admin);
   const context = createConnectionContext(io, socket, state);

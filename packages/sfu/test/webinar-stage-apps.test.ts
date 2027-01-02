@@ -9,6 +9,17 @@ vi.mock("../utilities/createWorkers.js", async (original) => ({
   getWorkerWebRtcServer: () => ({}),
 }));
 
+const CONTROLS = "http://vnc.example.test/session?password=pick-me";
+vi.mock("../server/browserServiceClient.js", () => ({
+  usesKitesurf: () => false,
+  getBrowserServiceCapabilities: async () => ({ audio: false, video: false, provider: "chromium" }),
+  describeBrowserServiceError: String,
+  callBrowserService: async () => ({
+    success: true,
+    session: { noVncUrl: CONTROLS, currentUrl: "https://example.org/plan", provider: "chromium" },
+  }),
+}));
+
 afterEach(closeRecordedCalls);
 
 const APP = "whiteboard";
@@ -50,4 +61,21 @@ it("keeps the app on stage and everybody's cursors from the viewers", async () =
   await vi.waitFor(() => expect(cursorNews(host)).toBe(5));
   await ben.seat.tell("apps:getState");
   expect(cursorNews(ben.seat)).toBe(0);
+});
+
+it("shows viewers that a page is shared, and not where to control it", async () => {
+  const { sfu, host, slug } = await webinar({ publicAccess: true });
+  const lee = await speak(sfu, host, account("Lee"));
+  const ben = await watch(sfu, slug, "Ben");
+
+  await host.ask("browser:launch", { url: "https://example.org/plan" });
+  await host.ask("browser:navigate", { url: "https://example.org/plan?page=2" });
+
+  expect(await lee.seat.heard("browser:state")).toMatchObject({ active: true, noVncUrl: CONTROLS });
+  expect(await lee.seat.tell("browser:getState")).toMatchObject({ active: true, noVncUrl: CONTROLS });
+  expect(await ben.seat.tell("browser:getState")).toMatchObject({ active: true, provider: "chromium" });
+  expect(ben.seat.events.filter(({ event }) => event === "browser:state")).toHaveLength(2);
+  const received = ben.seat.person.received.map(({ text }) => text).join();
+  expect(received).not.toContain("vnc.example.test");
+  expect(received).not.toContain("example.org/plan");
 });
