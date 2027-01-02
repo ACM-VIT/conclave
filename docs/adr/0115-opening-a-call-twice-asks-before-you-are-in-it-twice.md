@@ -34,7 +34,8 @@ What the seat holds moves or ends like this:
 
 ## Consequences
 
-- The others see one tile that stays in its place, with no sound. Its picture is missing until the new tab sends one.
+- The others see one tile that stays in its place. Its picture and sound are missing for about a second, until the new tab sends its own.
+- Nobody is told of a move, not by a sound and not by the announcements for screen readers. This now holds for a return after an absence too, which used to be read out as "Ann joined" although nobody had been told that Ann left.
 - The second action stands in the row of the room code, where "Start a new meeting" stands for an unknown code, so the card does not move when the answer arrives.
 - The phone apps do not send `ownSeats` and still join as another device. Their call ends cleanly when a web tab takes the seat, in the words of a lost connection, because they do not know `seatMoved`.
 - Volume zero also mutes the element. An iPhone ignores the volume a page sets.
@@ -59,4 +60,5 @@ What the seat holds moves or ends like this:
 - `apps/web/src/app/components/JoinScreen.tsx`: `enterMeeting`
 - `apps/web/src/app/meets-client.tsx`: `handleEntryStart`
 - `apps/web/src/app/components/SecondDeviceSoundNotice.tsx`: `SecondDeviceSoundNotice`
+- `apps/web/src/app/lib/meeting-announcements.ts`: `diffRoster`
 - `packages/sfu/test/own-seats.test.ts`: who may switch, and what the others hear
