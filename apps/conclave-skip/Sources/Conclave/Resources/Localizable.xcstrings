@@ -1056,9 +1056,6 @@
     "Assumed white system label on the accent: %@" : {
       "extractionState" : "manual"
     },
-    "Attempt %lld of %lld" : {
-      "extractionState" : "manual"
-    },
     "Attendee" : {
       "extractionState" : "manual"
     },

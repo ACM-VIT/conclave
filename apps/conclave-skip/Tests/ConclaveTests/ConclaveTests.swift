@@ -201,68 +201,6 @@ final class ConclaveTests: XCTestCase {
         XCTAssertNil(ordinaryObject["webcamReceiverCapacityTransition"])
     }
 
-    func testConnectionRecoveryWatchdogPolicyActions() {
-
-        XCTAssertEqual(
-            ConnectionRecoveryWatchdogPolicy.action(
-                secondsSinceRecoveryStarted: 10,
-                secondsSinceLastJoinActivity: 5,
-                connectionState: ConnectionState.reconnecting,
-                isIntentionalLeave: false
-            ),
-            ConnectionRecoveryWatchdogPolicy.Action.wait
-        )
-
-        XCTAssertEqual(
-            ConnectionRecoveryWatchdogPolicy.action(
-                secondsSinceRecoveryStarted: 40,
-                secondsSinceLastJoinActivity: 30,
-                connectionState: ConnectionState.joining,
-                isIntentionalLeave: false
-            ),
-            ConnectionRecoveryWatchdogPolicy.Action.forceRejoin
-        )
-
-        XCTAssertEqual(
-            ConnectionRecoveryWatchdogPolicy.action(
-                secondsSinceRecoveryStarted: 121,
-                secondsSinceLastJoinActivity: 26,
-                connectionState: ConnectionState.reconnecting,
-                isIntentionalLeave: false
-            ),
-            ConnectionRecoveryWatchdogPolicy.Action.fail
-        )
-
-        XCTAssertEqual(
-            ConnectionRecoveryWatchdogPolicy.action(
-                secondsSinceRecoveryStarted: 40,
-                secondsSinceLastJoinActivity: 40,
-                connectionState: ConnectionState.joined,
-                isIntentionalLeave: false
-            ),
-            ConnectionRecoveryWatchdogPolicy.Action.standDown
-        )
-        XCTAssertEqual(
-            ConnectionRecoveryWatchdogPolicy.action(
-                secondsSinceRecoveryStarted: 40,
-                secondsSinceLastJoinActivity: 40,
-                connectionState: ConnectionState.error,
-                isIntentionalLeave: false
-            ),
-            ConnectionRecoveryWatchdogPolicy.Action.standDown
-        )
-
-        XCTAssertEqual(
-            ConnectionRecoveryWatchdogPolicy.action(
-                secondsSinceRecoveryStarted: 500,
-                secondsSinceLastJoinActivity: 500,
-                connectionState: ConnectionState.reconnecting,
-                isIntentionalLeave: true
-            ),
-            ConnectionRecoveryWatchdogPolicy.Action.standDown
-        )
-    }
-
     func testTranscriptPresentationPolicyOrdersAndGroupsSegments() throws {
         let unordered = [
             TranscriptSegmentModel(itemId: "b", sequence: 2, speakerUserId: "alex", speakerDisplayName: "Alex", text: "later", startMs: 3_000, isFinal: true),
@@ -4328,41 +4266,16 @@ final class ConclaveTests: XCTestCase {
         ))
     }
 
-    func testReconnectRetryPolicyRequiresCurrentJoinAttemptAndReconnectIntent() throws {
-        XCTAssertTrue(ReconnectRetryPolicy.shouldRun(
-            isCurrentJoinAttempt: true,
-            shouldRejoinAfterReconnect: true,
-            isIntentionalLeave: false
-        ))
-        XCTAssertFalse(ReconnectRetryPolicy.shouldRun(
-            isCurrentJoinAttempt: false,
-            shouldRejoinAfterReconnect: true,
-            isIntentionalLeave: false
-        ))
-        XCTAssertFalse(ReconnectRetryPolicy.shouldRun(
-            isCurrentJoinAttempt: true,
-            shouldRejoinAfterReconnect: false,
-            isIntentionalLeave: false
-        ))
-        XCTAssertFalse(ReconnectRetryPolicy.shouldRun(
-            isCurrentJoinAttempt: true,
-            shouldRejoinAfterReconnect: true,
-            isIntentionalLeave: true
-        ))
-    }
-
     @MainActor
     func testIdleSocketDisconnectDoesNotEnterMeetingReconnectState() async throws {
         let viewModel = isolatedViewModel()
         viewModel.state = MeetingState(userId: "local@example.com#local-session", sessionId: "local-session")
         viewModel.state.connectionState = ConnectionState.connected
-        viewModel.shouldRejoinAfterReconnect = false
-
         viewModel.socketManager.onDisconnected?("transport close")
 
         try? await Task.sleep(nanoseconds: 50_000_000)
         XCTAssertEqual(viewModel.state.connectionState, ConnectionState.disconnected)
-        XCTAssertFalse(viewModel.shouldRejoinAfterReconnect)
+        XCTAssertFalse(viewModel.recovery.isActive)
     }
 
     func testMeetingSocketRoomEventPolicyRejectsUnknownRoomDuringJoin() throws {

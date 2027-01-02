@@ -591,7 +591,7 @@ enum StageFixtureScript {
         StageNoticeInputs.make(callSession: 1, isAttendee: isAttendee, isHost: !isAttendee, localUserId: localUserId,
                                participantCount: 4, hasInitialPresenceSnapshot: true, isOffline: isOffline,
                                isCaptivePortal: isCaptivePortal,
-                               isRecovering: isRecovering, reconnectAttempt: reconnectAttempt, reconnectAttemptLimit: 5,
+                               isRecovering: isRecovering, reconnectAttempt: reconnectAttempt,
                                isRecoveryAttemptInFlight: isRecoveryAttemptInFlight,
                                hasServerRestartNotice: hasServerRestartNotice, isOnHold: isOnHold, isAudioPaused: isAudioPaused,
                                pendingUserIds: pendingUserIds, pendingFirstName: pendingFirstName,

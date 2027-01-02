@@ -91,5 +91,5 @@ Several writers changed the mode. A change applied it before and after its save,
 - `packages/apps-sdk/src/apps/polls/server/index.ts`: `canView`, `vote`
 - `packages/sfu/config/classes/Room.ts`: `isHoldingWebinarSpeaker`
 - `apps/web/src/app/components/WebinarViewer.tsx`: `WebinarView`
-- `apps/conclave-skip/Sources/Conclave/Core/Session/MeetingErrorClassifier.swift`: `RoomEndedRefusal`
+- `apps/conclave-skip/Sources/Conclave/Core/Session/MeetingErrorClassifier.swift`: how a `JoinRefusal` with an `endNotice` is read
 - `packages/sfu/test/webinar-turned-off.test.ts`, `packages/sfu/test/webinar-stage-apps.test.ts`, `packages/sfu/test/webinar-stage-chat.test.ts`, `packages/sfu/test/webinar-audience-names.test.ts`, `packages/sfu/test/webinar-program-feed.test.ts`

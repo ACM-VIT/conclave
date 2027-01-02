@@ -6,7 +6,7 @@ import { VOICE_ASSISTANT_COMPANIES } from "@conclave/meeting-core/ai-consent";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useHotkey } from "@tanstack/react-hotkeys";
-import { AudioLines, NotebookText } from "lucide-react";
+import { AudioLines, Headphones, NotebookText } from "lucide-react";
 import { isDevicePublishing, retryFailedMediaDevices } from "./lib/media-retry";
 import { fillEmptySlots } from "./lib/media-acquisition";
 import { deviceClaims } from "./lib/device-claim";
@@ -122,6 +122,8 @@ import {
   PRODUCER_TRANSPORT_PROFILE_ACK_TIMEOUT_MS,
 } from "./lib/producer-transport-network-profile";
 import { useMirrorMyVideo } from "./hooks/useMirrorMyVideo";
+import { useMutedTalkNote } from "./hooks/useMutedTalkNote";
+import { useSilentMicrophone } from "./hooks/useSilentMicrophone";
 import { useScreenWakeLock } from "./hooks/useScreenWakeLock";
 import { useBackLeavesCall } from "./hooks/useBackLeavesCall";
 import { useMeetingAddress } from "./hooks/useMeetingAddress";
@@ -1297,9 +1299,13 @@ export default function MeetsClient({
     showPermissionHint,
     screenShareControlState,
     requestMediaPermissions,
+    adoptLocalStream,
     handleAudioInputDeviceChange,
     handleVideoInputDeviceChange,
     handleAudioOutputDeviceChange,
+    connectedDeviceOffer,
+    switchToConnectedDevice,
+    dismissConnectedDevice,
     updateVideoQualityRef,
     runCameraTrackOperation,
     replaceWebcamProducerTopology,
@@ -1340,6 +1346,7 @@ export default function MeetsClient({
     setMediaError,
     selectedAudioInputDeviceId,
     setSelectedAudioInputDeviceId,
+    selectedAudioOutputDeviceId,
     setSelectedAudioOutputDeviceId,
     selectedVideoInputDeviceId,
     setSelectedVideoInputDeviceId,
@@ -1537,14 +1544,13 @@ export default function MeetsClient({
         stopLocalTrack(track);
       });
 
-      refs.localStreamRef.current = nextStream;
+      adoptLocalStream(nextStream);
       refs.deviceIntents.dispatch({
         type: "set",
         audio: handoff.isMicOn,
         video: handoff.isCameraOn,
       });
       refs.skipMutedMicWarmupRef.current = handoff.skipMutedMicWarmup;
-      setLocalStream(nextStream);
       const joinAudioOnly = handoff.isAudioOnly === true;
       setViewSettings((settings) =>
         settings.audioOnlyMode === joinAudioOnly
@@ -1569,11 +1575,11 @@ export default function MeetsClient({
       });
     },
     [
+      adoptLocalStream,
       localStream,
       refs.deviceIntents,
       refs.localStreamRef,
       refs.skipMutedMicWarmupRef,
-      setLocalStream,
       setMeetError,
       stopLocalTrack,
     ],
@@ -3252,6 +3258,17 @@ export default function MeetsClient({
     ],
   );
 
+  const mutedTalkNote = useMutedTalkNote({
+    isMuted,
+    hasAudience: connectionState === "joined" && !isWebinarAttendee && participantCount > 1,
+    localStream,
+    consumersRef: refs.consumersRef,
+  });
+  const silentMicrophone = useSilentMicrophone({
+    isMuted,
+    isInCall: connectionState === "joined" && !isWebinarAttendee,
+    localStream,
+  });
   const isMicrophoneStarting =
     connectionState === "joined" &&
     !isMuted &&
@@ -3459,6 +3476,8 @@ export default function MeetsClient({
         isCameraHeldBack={isCameraHeldBack}
         isMuted={isMuted}
         isMicrophoneStarting={isMicrophoneStarting}
+        mutedTalkNote={mutedTalkNote}
+        silentMicrophone={silentMicrophone}
         isHandRaised={isHandRaised}
         participants={participants}
         isMirrorCamera={isMirrorCamera}
@@ -3516,6 +3535,17 @@ export default function MeetsClient({
         sendChat={sendChat}
         askAssistant={askAssistant}
         confirmAiUse={confirmAiUse}
+        connectedDeviceNotice={
+          connectedDeviceOffer ? (
+            <InCallNoticeCard
+              icon={Headphones}
+              title={`${connectedDeviceOffer.label} connected`}
+              actionLabel="Switch"
+              onAction={switchToConnectedDevice}
+              onDismiss={dismissConnectedDevice}
+            />
+          ) : null
+        }
         liveNotesNotice={
           liveNotesNotice.isShown ? (
             <InCallNoticeCard

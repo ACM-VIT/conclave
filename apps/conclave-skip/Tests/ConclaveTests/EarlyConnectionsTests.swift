@@ -500,7 +500,6 @@ struct EarlyJoinTests {
         rig.press()
         #expect(await settle { calls.isHolding("joinRoom") })
         rig.viewModel.socketManager.onDisconnected?("transport close")
-        rig.viewModel.socketManager.onReconnectFailed?()
         for _ in 0..<50 { await Task.yield() }
         #expect(!rig.viewModel.state.isRecoveringConnection)
         calls.fail("joinRoom", with: SfuConnectionError.timedOut)

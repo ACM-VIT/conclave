@@ -39,13 +39,6 @@ struct MeetingHTTPStatusError: LocalizedError, Equatable {
     var errorDescription: String? { message }
 }
 
-struct RoomEndedRefusal: LocalizedError, Equatable {
-    let message: String
-    let notice: String
-
-    var errorDescription: String? { message }
-}
-
 enum MeetingMediaDevice: String, CaseIterable, Equatable {
     case none, microphone, camera, screen
 }
@@ -60,8 +53,9 @@ enum MeetingErrorClassifier {
             return typed(ScreenShareFailurePolicy.category(shareError.failure), context: context,
                          code: ScreenShareFailurePolicy.diagnosticCode(shareError.failure))
         }
-        if let refusal = error as? RoomEndedRefusal, context == .rejoin {
-            return ClassifiedError(category: .roomEnded, context: context, serverText: cleanServerText(refusal.notice), diagnosticCode: "join.roomEnded", retryAfterSeconds: 0)
+        if let refusal = error as? JoinRefusal, let notice = refusal.endNotice, context == .rejoin || notice == refusal.message {
+            return ClassifiedError(category: .roomEnded, context: context, serverText: cleanServerText(notice),
+                                   diagnosticCode: "join.roomEnded", retryAfterSeconds: 0)
         }
         if let http = error as? MeetingHTTPStatusError {
             return classify(
@@ -192,7 +186,8 @@ enum MeetingErrorClassifier {
         } else if httpStatus == 404 {
             category = specific ? byMessage.category : .roomNotFound
         }
-        let retry = (category == .serverBusy || category == .serverRestarting) ? max(0, retryAfterSeconds) : 0
+        let waits = category == .serverBusy || category == .serverRestarting || category == .rateLimited
+        let retry = waits ? max(0, retryAfterSeconds) : 0
         return ClassifiedError(
             category: category,
             context: context,

@@ -79,7 +79,10 @@ final class WebRTCClient {
     func confirmTransports() async throws { try await testCallGate?("confirmTransports") }
     func createTransports() async throws { try await testCallGate?("createTransports") }
     func createReceiveTransport() async throws { try await testCallGate?("createReceiveTransport") }
-    func restartIce() async -> Bool { false }
+    func restartIce() async -> Bool {
+        try? await testCallGate?("restartIce")
+        return false
+    }
     func restartIce(transportKind: String) async -> Bool { false }
     func consumeProducer(producerId: String, producerUserId: String, producerKind: String? = nil, producerType: String = "webcam", preferHighWebcamLayer: Bool = false, initialReceiveConnectionQuality: ConnectionQuality = .unknown, roomId: String? = nil, meetingLifecycleGeneration: Int = 0) async throws {
         try await testCallGate?("consume:" + producerId)
@@ -139,7 +142,12 @@ final class WebRTCClient {
     func startProducingVideo() async throws {
         let generation = configurationGeneration
         let offIntent = testLocalVideoOffIntent
-        try await testCallGate?("startProducingVideo")
+        do {
+            try await testCallGate?("startProducingVideo")
+        } catch {
+            testReportLocalVideo(false)
+            throw error
+        }
         guard generation == configurationGeneration, offIntent == testLocalVideoOffIntent else { return }
         hasLocalVideoProducer = true
         testReportLocalVideo(true)
@@ -150,7 +158,9 @@ final class WebRTCClient {
         hasLocalAudioProducer = false
         hasLocalVideoProducer = false
         testLocalAudioLive = false
+        if !preserveCallAudioRouting { testCallLog?("releaseCallAudio") }
         try? await testCallGate?("cleanup(notifyLocalState: \(notifyLocalState))")
+        testReportLocalVideo(false, notifies: notifyLocalState)
     }
     func checkVideoFreezes() async { testPictureChecks += 1 }
     func sampleConnectionQualitySample() async -> ConnectionQualitySample {
@@ -204,6 +214,11 @@ final class WebRTCClient {
     func setVideoEnabled(_ enabled: Bool) async throws {
         if !enabled { testLocalVideoOffIntent += 1 }
         try await testCallGate?("setVideoEnabled(\(enabled))")
+    }
+    func fenceLocalVideoForHold() {
+        testLocalVideoOffIntent += 1
+        testReportLocalVideo(false)
+        testCallLog?("fenceLocalVideoForHold")
     }
     func suspendLocalVideoForRecovery() async {
         testLocalVideoOffIntent += 1
@@ -304,10 +319,10 @@ final class WebRTCClient {
         listener(enabled)
     }
 
-    private func testReportLocalVideo(_ enabled: Bool) {
+    private func testReportLocalVideo(_ enabled: Bool, notifies: Bool = true) {
         guard testReportsLocalVideoState else { return }
         localVideoEnabled = enabled
-        guard let listener = onLocalVideoEnabledChanged else { return }
+        guard notifies, let listener = onLocalVideoEnabledChanged else { return }
         testLocalMediaReportCount += 1
         listener(enabled)
     }

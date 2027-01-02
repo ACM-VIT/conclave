@@ -66,7 +66,7 @@ struct LiveNotesNoticeTests {
 
     private func busy(_ providers: String, agreed: String = "", pending: [String] = ["w1"], recovering: Bool = false) -> StageNoticeInputs {
         StageNoticeInputs.make(callSession: 1, isHost: true, localUserId: "you", participantCount: 4, hasInitialPresenceSnapshot: true,
-                               isRecovering: recovering, reconnectAttempt: recovering ? 2 : 0, reconnectAttemptLimit: 5,
+                               isRecovering: recovering, reconnectAttempt: recovering ? 2 : 0,
                                pendingUserIds: pending, pendingFirstName: pending.isEmpty ? "" : "Sam",
                                liveNotesProviders: providers, agreedLiveNotesProviders: agreed)
     }
