@@ -285,6 +285,9 @@ export class FakeAudioContext {
     this.state = "closed";
   }
 
+  addEventListener() {}
+  removeEventListener() {}
+
   async setSinkId() {
     await this.world.wait("noiseSetup");
   }

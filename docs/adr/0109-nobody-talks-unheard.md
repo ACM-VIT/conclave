@@ -11,11 +11,12 @@ People talked on a muted microphone, or on one that gave no sound, until somebod
 - A clone of the track has its own `enabled`. In Chrome and WebKit the clone hears while the original stays disabled, and no light changes, because the capture never stopped. Firefox turns its recording light off when every track of the device is disabled, and an enabled clone turns it on again ([`MediaManager.cpp`](https://searchfox.org/mozilla-central/source/dom/media/MediaManager.cpp)).
 - A loud sound is not talk. Keyboards, music and the other people's voices out of the loudspeaker are all loud.
 - A dead headset, a headset with its own mute switch and a microphone muted in the system give samples that are exactly zero, or a `muted` track. A working microphone does not: recordings of rooms at -60, -72 and -84 dBFS, and one of single least significant bits, came out of Chrome's own processing without one zero sample.
+- On an iPhone a phone call or Siri mutes the microphone and interrupts every audio context. WebKit does not always start them again by itself.
 - A headset plugged in during a call was ignored. Chrome keeps an open "default" microphone on the device that was the default when it opened, and ends the track only when that device goes ([`media_devices_manager.cc`](https://source.chromium.org/chromium/chromium/src/+/main:content/browser/renderer_host/media/media_devices_manager.cc)). Its `default` entry names the current device by `groupId`. WebKit has no such entry and lists the system's device first. Speakers on the system default move by themselves in every browser.
 
 ## Decision
 
-1. **Listening to a muted microphone happens on a clone and stays on the device.** `openMicrophoneTap` makes the clone, gives it only to an analyser without an output, and stops it at the unmute. The clone is never published or recorded. The muted track and the paused producer are not touched.
+1. **Listening to a muted microphone happens on a clone and stays on the device.** `openMicrophoneTap` makes the clone, gives it only to an analyser without an output, and stops it at the unmute. The clone is never published or recorded. The muted track and the paused producer are not touched. When the call's noise filter runs, the tap listens in its audio context, which runs at the 48 kHz RNNoise needs. Otherwise it opens its own without an output. It wakes the context after an interruption.
 2. **We never open a microphone to listen.** No open capture means no note. Firefox is left out, because its light must stay off while a person is muted. A call with nobody else in it and a page out of sight are not listened to either.
 3. **Talk is a voice that glides and pauses.** `createTalkDetector` looks at the last two seconds every 100 ms and asks four questions: does RNNoise, which the call already ships, call it speech; is it louder than half of what the loudspeaker plays (`RTCRtpReceiver.getSynchronizationSources`); does it pause as speech does; does its pitch glide as speech does and held notes do not.
 4. **The note comes once per talk.** It stays for six seconds and comes back after a minute without muted talk or after the next mute. A person who closes it does not see it again during that mute.
@@ -42,7 +43,8 @@ People talked on a muted microphone, or on one that gave no sound, until somebod
 - **Media Session `voiceactivity`:** rejected for now. Browsers fire it only for a microphone muted through the browser itself, which not all of them support, and it does not tell music from talk.
 - **A level threshold:** rejected. Typing and music are as loud as talk.
 - **RNNoise alone:** rejected. It takes music with a melody for speech. Pitch alone took one of 40 typing recordings for speech. Together they took none.
-- **The call's audio context and noise filter:** rejected. Both follow the sent track, which is silent, and the context runs at the device's rate while RNNoise needs 48 kHz.
+- **The call's noise filter as the ear:** rejected. It follows the sent track, which is silent. Only its audio context is shared.
+- **The audio context for the call's sounds:** rejected. It runs at the device's rate while RNNoise needs 48 kHz, and it sleeps when nothing plays.
 - **Following the system by opening a microphone at every `devicechange`:** rejected. Cameras and screens raise the event too, and every opening is a short gap in the person's voice.
 - **Moving a person who picked a device to the new one:** rejected. A monitor or a dock with a microphone would take the call away from the headset they chose.
 

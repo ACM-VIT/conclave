@@ -14,8 +14,8 @@ export const watchMutedTalk = (
   void loadSpeechProbability()
     .then((speechProbability) => {
       if (isStopped) return;
-      const tap = openMicrophoneTap(microphone, TALK_SAMPLE_RATE);
       const isTalking = createTalkDetector(speechProbability);
+      const tap = openMicrophoneTap(microphone, TALK_SAMPLE_RATE);
       const timer = window.setInterval(() => {
         const samples = document.hidden ? null : tap.read();
         if (samples && isTalking(samples, loudspeakerLevel())) onTalk();

@@ -13,22 +13,34 @@ let clock: number;
 let root: Root;
 let dismiss: () => void;
 
-class Microphone {
+let isInterrupted: boolean;
+let contexts: Context[];
+
+class Microphone extends EventTarget {
   readyState = "live";
   enabled = true;
   muted = false;
-  constructor(readonly label: string) {}
+  constructor(readonly label: string, readonly deviceId = label) {
+    super();
+  }
   clone() {
-    return new Microphone(this.label);
+    return new Microphone(this.label, this.deviceId);
+  }
+  getSettings() {
+    return { deviceId: this.deviceId };
   }
   stop() {
     this.readyState = "ended";
   }
 }
 
-class Context {
-  state = "running";
+class Context extends EventTarget {
+  state = "suspended";
   sampleRate = 48_000;
+  constructor() {
+    super();
+    contexts.push(this);
+  }
   get currentTime() {
     return clock;
   }
@@ -36,10 +48,16 @@ class Context {
     return { fftSize: 0, getFloatTimeDomainData: (samples: Float32Array) => samples.fill(level) };
   }
   createMediaStreamSource() {
-    return { connect() {} };
+    return { connect() {}, disconnect() {} };
   }
-  resume = async () => {};
-  close = async () => {};
+  setState(state: string) {
+    this.state = state;
+    this.dispatchEvent(new Event("statechange"));
+  }
+  resume = async () => {
+    if (!isInterrupted) this.setState("running");
+  };
+  close = async () => this.setState("closed");
 }
 
 const call = { isShown: false };
@@ -71,6 +89,8 @@ beforeEach(() => {
   vi.stubGlobal("MediaStream", class {});
   level = SILENCE;
   clock = 0;
+  isInterrupted = false;
+  contexts = [];
   root = createRoot(document.createElement("div"));
 });
 
@@ -131,6 +151,28 @@ describe("ADR 0109: a live microphone that gives no sound", () => {
     await hear(VOICE, 0.5);
     await hear(SILENCE, 30);
     expect(call.isShown).toBe(false);
+  });
+
+  it.each([
+    ["the microphone comes back", (microphone: Microphone) => microphone.dispatchEvent(new Event("unmute"))],
+    ["the browser lets the page play sound again", () => contexts.at(-1)!.setState("suspended")],
+  ])("is listened to again after a phone call, when %s", async (_, end) => {
+    const microphone = new Microphone("iPhone");
+    await use(microphone);
+    await hear(VOICE, 5);
+    isInterrupted = true;
+    microphone.muted = true;
+    contexts.at(-1)!.setState("interrupted");
+    await hear(SILENCE, 3);
+    expect(call.isShown).toBe(true);
+
+    isInterrupted = false;
+    microphone.muted = false;
+    await act(async () => end(microphone));
+    await hear(QUIET_ROOM, 0.5);
+    expect(call.isShown).toBe(false);
+    await hear(SILENCE, 6);
+    expect(call.isShown).toBe(true);
   });
 
   it("stays closed once the person closed it, until the microphone worked again", async () => {

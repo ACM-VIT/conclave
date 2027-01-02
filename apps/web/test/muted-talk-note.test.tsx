@@ -5,7 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ControlsBar from "../src/app/components/ControlsBar";
 import type { ControlsBarProps } from "../src/app/components/controls-config";
 import { useMutedTalkNote } from "../src/app/hooks/useMutedTalkNote";
-import { FakeStream, installMediaWorld, World, type FakeTrack } from "./in-call-rig";
+import { createNoiseCancellationPipeline } from "../src/app/lib/noise-cancellation";
+import { captureGeneration } from "../src/app/lib/media-captures";
+import { FakeAudioContext, FakeStream, installMediaWorld, World, type FakeTrack } from "./in-call-rig";
 
 const ear = vi.hoisted(() => ({ hearsTalk: false }));
 vi.mock("../src/app/lib/speech-probability", () => ({ SPEECH_FRAME: 480, loadSpeechProbability: async () => () => 1 }));
@@ -50,6 +52,11 @@ const setMuted = async (isMuted: boolean) => {
   microphone.enabled = !isMuted;
   await act(async () => root.render(<Call isMuted={isMuted} />));
 };
+const useMicrophone = async (next: FakeTrack) => {
+  microphone = next;
+  stream = new FakeStream([next]);
+  await setMuted(true);
+};
 const talk = async (seconds: number) => {
   ear.hearsTalk = true;
   await act(async () => vi.advanceTimersByTime(seconds * 1_000));
@@ -58,6 +65,10 @@ const talk = async (seconds: number) => {
 const quiet = (seconds: number) => act(async () => vi.advanceTimersByTime(seconds * 1_000));
 const isTold = () => [...container.querySelectorAll('[role="status"]')].some(({ textContent }) => textContent === "You're muted");
 const clones = () => world.tracks.filter(({ source }) => source === "clone");
+const openEars = () => ({
+  clones: clones().filter(({ readyState }) => readyState === "live").length,
+  contexts: world.contexts.filter(({ state }) => state !== "closed").length,
+});
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -119,6 +130,29 @@ describe("ADR 0109: talking while muted", () => {
     await quiet(120);
     await talk(5);
     expect(isTold()).toBe(false);
+  });
+
+  it.each(["AudioContext", "createMediaStreamSource"])("keeps nothing open when the browser fails at %s", async (step) => {
+    const refuse = () => {
+      throw new Error("no audio hardware");
+    };
+    if (step === "AudioContext") vi.stubGlobal("AudioContext", class { constructor() { refuse(); } });
+    else vi.spyOn(FakeAudioContext.prototype, "createMediaStreamSource").mockImplementation(refuse);
+    vi.spyOn(console, "warn").mockImplementation(noop);
+    await setMuted(true);
+    expect(clones()).toHaveLength(1);
+    expect(openEars()).toEqual({ clones: 0, contexts: 0 });
+  });
+
+  it("listens in the audio context of the noise filter when the call has one, and leaves it running", async () => {
+    const filter = await createNoiseCancellationPipeline(microphone as unknown as MediaStreamTrack, captureGeneration());
+    await useMicrophone(filter.outputTrack as unknown as FakeTrack);
+    expect(openEars()).toEqual({ clones: 1, contexts: 1 });
+    await talk(1);
+    expect(isTold()).toBe(true);
+    await setMuted(false);
+    expect(openEars()).toEqual({ clones: 0, contexts: 1 });
+    filter.cleanup();
   });
 
   it("listens to its own copy, leaves the microphone muted and lets go at the unmute", async () => {

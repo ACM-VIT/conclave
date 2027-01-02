@@ -293,6 +293,9 @@ export const getNoiseCancellationSourceTrack = (
 ): MediaStreamTrack | null =>
   track ? outputTrackPipelines.get(track)?.sourceTrack ?? null : null;
 
+export const getNoiseCancellationContext = (sourceTrack: MediaStreamTrack): AudioContext | null =>
+  sourceTrackPipelines.get(sourceTrack)?.context ?? null;
+
 const getNoiseCancellationOutputTrack = (
   track?: MediaStreamTrack | null,
 ): MediaStreamTrack | null =>
