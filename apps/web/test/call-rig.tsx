@@ -1,4 +1,5 @@
-import { act, createElement, useState } from "react";
+import type { OwnSeats } from "@conclave/meeting-core/own-seats";
+import { act, createElement, useState, type SetStateAction } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { vi } from "vitest";
 import { useCallQualityMetrics } from "../src/app/hooks/useCallQualityMetrics";
@@ -20,6 +21,7 @@ export const RIG_START = Date.UTC(2030, 0, 1, 12, 0, 0);
 export const ROOM = "rig-room";
 export const TURN_A = "turn:turn.rig.test:3478?transport=udp";
 export const TURN_B = "turns:turn-b.rig.test:5349?transport=tcp";
+const SERVER_PING_MS = 5_000;
 const STUN = { urls: "stun:stun.rig.test:3478" };
 
 class Emitter {
@@ -30,8 +32,19 @@ class Emitter {
     this.listeners.set(event, set);
     return this;
   }
+  private onceListeners = new Map<Listener, Listener>();
+  once(event: string, listener: Listener) {
+    const heard: Listener = (...args) => {
+      this.off(event, listener);
+      return listener(...args);
+    };
+    this.onceListeners.set(listener, heard);
+    return this.on(event, heard);
+  }
   off(event: string, listener: Listener) {
+    const heard = this.onceListeners.get(listener);
     this.listeners.get(event)?.delete(listener);
+    if (heard) this.listeners.get(event)?.delete(heard);
     return this;
   }
   emit(event: string, ...args: unknown[]) {
@@ -43,6 +56,9 @@ class Emitter {
     return this.listeners.get(event)?.size ?? 0;
   }
 }
+
+const sessionNamedBy = (token: string | null): string =>
+  (JSON.parse(atob(token?.split(".")[1] ?? "")) as { sessionId: string }).sessionId;
 
 const fakeTrack = (kind: string) => ({
   id: `track-${kind}-${Math.random().toString(36).slice(2)}`,
@@ -82,6 +98,8 @@ export class FakeTransport extends Emitter {
   allocatedUrl: string | null = null;
   relayCarriedMs = 0;
   reportAt: number | null = null;
+  checksAsked = 0;
+  checksAnswered = 0;
   restartIceCalls = 0;
   sending: Array<{
     producer: { id: string; kind: string; paused: boolean; closed: boolean };
@@ -295,6 +313,9 @@ export class FakeTransport extends Emitter {
           localCandidateId: "L1",
           state: "succeeded",
           nominated: true,
+          requestsSent: Math.floor(this.checksAsked),
+          responsesReceived: Math.floor(this.checksAnswered),
+          currentRoundTripTime: 0.03,
           bytesReceived: this.direction === "recv" ? this.carriedBytes : 0,
           bytesSent: this.direction === "send" ? this.carriedBytes : 0,
         },
@@ -332,6 +353,7 @@ export class FakeTransport extends Emitter {
     if (this.closed) return;
     this.closed = true;
     this.connectionState = "closed";
+    this.observer.emit("close");
     for (const stream of this.sending) stream.closeWithTransport();
   }
 }
@@ -342,11 +364,12 @@ type FakeSocket = {
   connected: boolean;
   on: (event: string, listener: Listener) => FakeSocket;
   off: (event: string, listener: Listener) => FakeSocket;
+  once: (event: string, listener: Listener) => FakeSocket;
   emit: (event: string, ...args: unknown[]) => FakeSocket;
   disconnect: () => FakeSocket;
   timeout: (ms: number) => { emit: (event: string, ...args: unknown[]) => FakeSocket };
   dispatch: (event: string, ...args: unknown[]) => void;
-  io: { on: () => void; off: () => void };
+  io: Emitter & { engine: { transport: { close: () => void } } };
 };
 
 export type RigOptions = {
@@ -358,6 +381,7 @@ export type RigOptions = {
   relayConnectMs?: number;
   remoteProducers?: number;
   remoteMedia?: "mic" | "screen";
+  audioOnly?: boolean;
   trackCallQuality?: boolean;
 };
 
@@ -371,6 +395,7 @@ type RemoteProducer = {
 
 type Pending = { resolve: (value: unknown) => void; reject: (error: unknown) => void };
 type LocalKind = "audio" | "video";
+type Refusal = { status: number; error: string };
 const REPUBLISH_POLL_MS = 250;
 
 export class CallRig {
@@ -380,10 +405,15 @@ export class CallRig {
   directWorks: boolean;
   relayWorks = true;
   provider: "up" | "down" = "up";
-  route: "up" | "down" | "hold" = "up";
+  route: "up" | "down" | "hold" | Refusal = "up";
+  sfuUrl = "http://sfu.rig.test";
+  deadServers = new Set<string>();
+  dialRefusal: string | null = null;
   ttlSeconds: number;
   relayConnectMs: number;
   refuseIceRestart = false;
+  holdsIceRestartAnswers = false;
+  iceRestartRequests = 0;
   relayFailsOnExpiry = false;
   answerUrls: string[] = [TURN_A];
   statesLifetime = true;
@@ -392,6 +422,12 @@ export class CallRig {
   offerViolations: string[] = [];
   answerDelayMs = 300;
   routePlan: Array<"answer" | "hold" | "fail"> = [];
+  private silentRemotes = 0;
+  mediaCut = false;
+  lineCut = false;
+  refusesDials = false;
+  private onLineBack: Array<() => void> = [];
+  private dialsInLine: Array<() => void> = [];
   holdProducersMs = 0;
   mediaFlows = true;
   outgoingDropped = false;
@@ -418,6 +454,7 @@ export class CallRig {
   seatedAs: string | null = null;
   identityChanges: string[] = [];
   meetErrors: Array<{ code?: string } | null> = [];
+  presentedShareId: string | null = null;
   publish: boolean;
   camera: boolean;
   consumerIds = new Map<string, string>();
@@ -426,9 +463,10 @@ export class CallRig {
   sockets: FakeSocket[] = [];
   generations: Generation[] = [];
   joinRequests: Array<{ at: number; outcome: string }> = [];
-  joinPayloads: Array<{ roomRecoveryPass?: string }> = [];
+  joinPayloads: Array<{ roomRecoveryPass?: string; ownSeats?: string }> = [];
   joinRefusal: JoinRoomErrorResponse | null = null;
   joinWaiting = false;
+  endRoomAnswer: "ends" | "refuses" | "nothing" = "ends";
   endings: Array<RemoteCallEnding | "endedByMe"> = [];
   heldRoutes: Pending[] = [];
   log: string[] = [];
@@ -482,12 +520,42 @@ export class CallRig {
   }
 
   canConnect(transport: FakeTransport): boolean {
-    if (transport.closed) return false;
+    if (transport.closed || this.mediaCut) return false;
     if (this.direct(transport)) return true;
     return this.relayWorks && transport.usableGeneration !== null;
   }
 
+  cut({ media = true, line = true }: { media?: boolean; line?: boolean } = {}) {
+    this.mediaCut ||= media;
+    this.lineCut ||= line;
+    if (!media) return;
+    for (const transport of this.transports) {
+      if (transport.closed || transport.connectionState !== "connected") continue;
+      const loseAfter = (ms: number, state: RTCPeerConnectionState) =>
+        window.setTimeout(() => {
+          if (this.mediaCut) transport.setState(state);
+        }, ms);
+      loseAfter(6_000, "disconnected");
+      loseAfter(16_000, "failed");
+    }
+  }
+
+  restoreNetwork() {
+    this.mediaCut = false;
+    this.lineCut = false;
+    for (const transport of this.transports) {
+      if (transport.connectionState === "disconnected") transport.setState("connected");
+    }
+    for (const deliver of this.onLineBack.splice(0)) deliver();
+  }
+
+  private overTheLine(deliver: () => void) {
+    if (this.lineCut) this.onLineBack.push(deliver);
+    else deliver();
+  }
+
   pathWorks(transport: FakeTransport): boolean {
+    if (this.mediaCut) return false;
     if (transport.closed || transport.connectionState !== "connected") return false;
     if (this.direct(transport)) return true;
     const allocation = transport.allocatedGeneration;
@@ -517,10 +585,12 @@ export class CallRig {
     }, delay);
   }
 
-  onIceRestart(transport: FakeTransport) {
+  onIceRestart(transport: FakeTransport, asksUntil = Date.now() + 15_000) {
     window.setTimeout(() => {
       if (transport.closed) return;
-      if (this.canConnect(transport)) {
+      if (this.mediaCut && Date.now() < asksUntil) {
+        this.onIceRestart(transport, asksUntil);
+      } else if (this.canConnect(transport)) {
         if (!this.direct(transport)) this.allocate(transport);
         transport.setState("connected");
       } else {
@@ -539,6 +609,12 @@ export class CallRig {
     const now = Date.now();
     const since = transport.accruedAt ?? now;
     transport.accruedAt = now;
+    if (transport.connectedAt !== null) {
+      const answered = this.pathWorks(transport);
+      const checks = (now - since) / (answered ? 2_500 : 100);
+      transport.checksAsked += checks;
+      if (answered) transport.checksAnswered += checks;
+    }
     if (!this.pathWorks(transport) || !transport.hasConsumers) return;
     const mediaDropped = this.dropsMedia(transport);
     if (this.carriesOverRelay(transport) && transport.allocatedGeneration && !mediaDropped) {
@@ -574,7 +650,18 @@ export class CallRig {
   }
 
   remoteSending(producer: RemoteProducer): boolean {
-    return !producer.paused && (producer.type !== "screen" || this.screenChanging);
+    if (producer.paused || this.remoteProducers.indexOf(producer) < this.silentRemotes) return false;
+    return producer.type !== "screen" || this.screenChanging;
+  }
+
+  replaceRemotes(producers: RemoteProducer[]): RemoteProducer[] {
+    const before = this.remoteProducers;
+    this.remoteProducers = producers;
+    return before;
+  }
+
+  silenceRemotes(count = this.remoteProducers.length) {
+    this.silentRemotes = count;
   }
 
   accrueSenderPackets(ms: number) {
@@ -612,24 +699,25 @@ export class CallRig {
     return generation;
   }
 
-  private token() {
+  private token(sessionId: string) {
     const claims = btoa(
       JSON.stringify({
         exp: Math.floor((RIG_START + 24 * 3600_000) / 1000),
+        sessionId,
         ...(this.identity ? { userId: this.identity } : {}),
       }),
     );
     return `header.${claims}.signature`;
   }
 
-  private answer(requestedAt: number) {
+  private answer(requestedAt: number, sessionId: string) {
     if (this.provider === "down") {
-      return { token: this.token(), sfuUrl: "http://sfu.rig.test", iceServers: [STUN] };
+      return { token: this.token(sessionId), sfuUrl: this.sfuUrl, iceServers: [STUN] };
     }
     const generation = this.newGeneration(requestedAt);
     return {
-      token: this.token(),
-      sfuUrl: "http://sfu.rig.test",
+      token: this.token(sessionId),
+      sfuUrl: this.sfuUrl,
       iceServers: [
         STUN,
         {
@@ -642,18 +730,34 @@ export class CallRig {
     };
   }
 
-  fetch = (_url: string, init?: RequestInit): Promise<unknown> => {
+  fetch = (url: string | URL, init?: RequestInit): Promise<unknown> => {
     const signal = init?.signal ?? null;
+    if (new URL(url, "http://web.rig.test").pathname === "/health") {
+      return new Promise((resolve, reject) => {
+        signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+        if (this.lineCut) return;
+        if (this.refusesDials) reject(new TypeError("Failed to fetch"));
+        else window.setTimeout(resolve, 10);
+      });
+    }
     const requestedAt = Date.now();
+    const { sessionId } = JSON.parse(String(init?.body)) as { sessionId: string };
     return new Promise((resolve, reject) => {
       signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
       const reply = () => {
         if (signal?.aborted) return;
-        const body = this.answer(requestedAt);
+        const body = this.answer(requestedAt, sessionId);
         this.joinRequests.push({ at: Date.now(), outcome: body.iceServers.length > 1 ? "relay" : "stun-only" });
         this.log.push(`${((Date.now() - RIG_START) / 1000).toFixed(1)}s route answered ${body.iceServers.length > 1 ? this.generations.at(-1)?.username : "stun-only"}`);
         resolve({ ok: true, status: 200, json: async () => body });
       };
+      if (this.lineCut) return;
+      if (typeof this.route === "object") {
+        const { status, error } = this.route;
+        this.joinRequests.push({ at: Date.now(), outcome: `refused ${status}` });
+        window.setTimeout(() => resolve(new Response(JSON.stringify({ error }), { status })), this.answerDelayMs);
+        return;
+      }
       const plan = this.routePlan.shift() ?? (this.route === "up" ? "answer" : this.route === "down" ? "fail" : "hold");
       if (plan === "fail") {
         this.joinRequests.push({ at: Date.now(), outcome: "unreachable" });
@@ -687,10 +791,13 @@ export class CallRig {
     else queueMicrotask(() => ack(response));
   }
 
-  private handle(_socket: FakeSocket, event: string, payload: Record<string, unknown> | undefined, ack: Ack | null) {
+  private handle(socket: FakeSocket, event: string, payload: Record<string, unknown> | undefined, ack: Ack | null) {
     switch (event) {
       case "joinRoom":
         this.joinPayloads.push(payload ?? {});
+        if (sessionNamedBy(socket.authToken) !== payload?.sessionId) {
+          return this.ack(ack, { error: "Session mismatch" });
+        }
         if (this.joinRefusal) return this.ack(ack, this.joinRefusal);
         if (this.joinWaiting) return this.ack(ack, { status: "waiting", roomId: ROOM });
         return this.ack(ack, {
@@ -701,6 +808,11 @@ export class CallRig {
           hostUserId: "remote-0#s",
           ...(this.advertisesSenderCounts ? { reportsSenderPacketCounts: true } : {}),
         });
+      case "admin:endRoom":
+        if (this.endRoomAnswer === "nothing") return;
+        if (this.endRoomAnswer === "refuses") return this.ack(ack, { success: false, error: "Refused" });
+        socket.dispatch("roomEnded", { roomId: ROOM, message: payload?.message, endedBy: "viewer#session" });
+        return this.ack(ack, { success: true });
       case "produce":
         return this.ack(ack, { producerId: `local-${String(payload?.kind)}-${this.nextId++}` });
       case "updateMediaCapabilities":
@@ -779,6 +891,8 @@ export class CallRig {
         );
       }
       case "restartIce":
+        this.iceRestartRequests += 1;
+        if (this.holdsIceRestartAnswers) return;
         return this.ack(
           ack,
           this.refuseIceRestart ? { error: "Transport not available for restart" } : { iceParameters: {} },
@@ -788,8 +902,41 @@ export class CallRig {
     }
   }
 
-  io = (_url?: string, options?: { auth?: { token?: string } }) => {
+  io = (url?: string, options?: { auth?: { token?: string } }) => {
     const listeners = new Emitter();
+    const close = (reason: string) => {
+      if (!socket.connected) return;
+      socket.connected = false;
+      listeners.emit("disconnect", reason);
+    };
+    const handshake = () => {
+      window.setTimeout(() => {
+        if (this.lineCut || !this.dialsInLine.includes(handshake)) return;
+        if (this.refusesDials || this.deadServers.has(url ?? "") || this.dialRefusal) {
+          nextDial();
+          listeners.emit("connect_error", new Error(this.dialRefusal ?? "websocket error"));
+          return;
+        }
+        socket.connected = true;
+        nextDial();
+        listeners.emit("connect");
+      }, 10);
+    };
+    const nextDial = () => {
+      const isShakingHands = this.dialsInLine[0] === handshake;
+      this.dialsInLine = this.dialsInLine.filter((dial) => dial !== handshake);
+      if (isShakingHands) this.dialsInLine[0]?.();
+    };
+    const manager = Object.assign(new Emitter(), {
+      engine: {
+        transport: {
+          close: () => {
+            close("transport close");
+            nextDial();
+          },
+        },
+      },
+    });
     const socket: FakeSocket = {
       id: `socket-${this.sockets.length + 1}`,
       authToken: options?.auth?.token ?? null,
@@ -802,22 +949,36 @@ export class CallRig {
         listeners.off(event, listener);
         return socket;
       },
+      once: (event, listener) => {
+        listeners.once(event, listener);
+        return socket;
+      },
       emit: (event, ...args) => {
         const ack = typeof args.at(-1) === "function" ? (args.pop() as Ack) : null;
-        this.handle(socket, event, args[0] as Record<string, unknown> | undefined, ack);
+        const heard: Ack | null = ack && ((response) => {
+          if (!socket.connected) return;
+          manager.emit("packet");
+          ack(response);
+        });
+        this.overTheLine(() => {
+          if (socket.connected) this.handle(socket, event, args[0] as Record<string, unknown> | undefined, heard);
+        });
         return socket;
       },
       disconnect: () => {
-        if (socket.connected) {
-          socket.connected = false;
-          listeners.emit("disconnect", "io client disconnect");
-        }
+        close("io client disconnect");
         return socket;
       },
       timeout: (ms) => ({
         emit: (event, ...args) => {
           const ack = args.pop() as (error: Error | null, ...responses: unknown[]) => void;
           let settled = false;
+          listeners.on("disconnect", () => {
+            if (settled) return;
+            settled = true;
+            window.clearTimeout(timer);
+            ack(new Error("socket has been disconnected"));
+          });
           const timer = window.setTimeout(() => {
             if (settled) return;
             settled = true;
@@ -832,13 +993,14 @@ export class CallRig {
         },
       }),
       dispatch: (event, ...args) => listeners.emit(event, ...args),
-      io: { on() {}, off() {} },
+      io: manager,
     };
     this.sockets.push(socket);
-    window.setTimeout(() => {
-      socket.connected = true;
-      listeners.emit("connect");
-    }, 10);
+    this.dialsInLine.push(handshake);
+    if (this.dialsInLine[0] === handshake) handshake();
+    window.setInterval(() => {
+      if (socket.connected && !this.lineCut) manager.emit("ping");
+    }, SERVER_PING_MS);
     return socket;
   };
 
@@ -1047,6 +1209,10 @@ export class CallRig {
       isMuted: !this.publish,
       isCameraOff: !this.camera,
       isTtsDisabled: false,
+      audioOnlyMode: this.options.audioOnly ?? false,
+      setActiveScreenShareId: (next: SetStateAction<string | null>) => {
+        this.presentedShareId = typeof next === "function" ? next(this.presentedShareId) : next;
+      },
       getJoinInfo: (roomId: string, sessionId: string, options?: { signal?: AbortSignal }) =>
         requestJoinInfo(
           "/api/sfu/join",
@@ -1059,6 +1225,7 @@ export class CallRig {
       updateVideoQualityRef: { current: async () => {} },
       requestMediaPermissions: async () => null,
       requestAudioProducerRecovery: () => this.requestRepublish("audio"),
+      applyMicrophoneChoice: () => {},
       requestCameraProducerRecovery: () => this.requestRepublish("video"),
       setMeetError: (error: { code?: string } | null) => {
         this.meetErrors.push(error);
@@ -1078,6 +1245,7 @@ export class CallRig {
         }
         if (!issued || issued === this.seatedAs) return false;
         this.identityChanges.push(issued);
+        this.seatedAs = issued;
         return true;
       },
       chat: {
@@ -1134,11 +1302,11 @@ export class CallRig {
     });
   }
 
-  async join() {
+  async join(ownSeats?: OwnSeats) {
     let joined = false;
     this.inCall = true;
     await act(async () => {
-      void this.api.joinRoomById(ROOM).then(() => {
+      void this.api.joinRoomById(ROOM, ownSeats).then(() => {
         joined = true;
       });
     });
@@ -1198,6 +1366,11 @@ export class CallRig {
 
   get health() {
     return this.api.mediaPathHealth;
+  }
+
+  async closePage() {
+    this.inCall = false;
+    await act(async () => this.root?.unmount());
   }
 
   async unmount() {

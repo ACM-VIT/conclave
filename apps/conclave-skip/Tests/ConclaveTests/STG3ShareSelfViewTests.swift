@@ -157,25 +157,14 @@ struct STG3ShareSelfViewTests {
         #expect(sharing.layout.slots.first.map { $0.id == "share:r1" && $0.role == .share && $0.fit == .fit } == true)
     }
 
-    @Test func theLandscapeStripHidesWithChromeWhereTheVisibilityReportSaysSo() {
+    @Test func peopleBesideAShareAreAlwaysInView() {
         let viewport = StagePoliciesTests.androidLandscape
         let stage = presenter(StageFixtureScript.inputs(for: .presentation), viewport: viewport)
         let report = StageVisibilityPolicy.report(frames: stage.currentFrames(), slots: stage.layout.slots, viewport: viewport,
-                                                  kind: stage.layout.kind, coverage: StageVisibilityPolicy.coverageNone,
-                                                  chromeHidden: true, isInPip: false, pipTarget: nil)
+                                                  coverage: StageVisibilityPolicy.coverageNone, isInPip: false, pipTarget: nil)
         let rails = stage.layout.slots.filter { $0.role == .rail }
-        #expect(!rails.isEmpty)
-        for slot in rails {
-            #expect(ShareZoomPolicy.railHidesWithChrome(kind: stage.layout.kind, role: slot.role,
-                                                        isCompactHeight: StageLayoutPolicy.isCompactHeight(viewport)))
-            #expect(!report.visibleUserIds.contains(slot.userId) || slot.id.hasPrefix("share:"))
-        }
+        #expect(!rails.isEmpty && rails.allSatisfy { report.visibleUserIds.contains($0.userId) })
         #expect(report.visibleShareUserId == "r1")
-
-        #expect(!ShareZoomPolicy.railHidesWithChrome(kind: .presentation, role: .rail,
-                                                     isCompactHeight: StageLayoutPolicy.isCompactHeight(StagePoliciesTests.iphoneSE)))
-        #expect(!ShareZoomPolicy.railHidesWithChrome(kind: .spotlight, role: .rail, isCompactHeight: true))
-        #expect(!ShareZoomPolicy.railHidesWithChrome(kind: .presentation, role: .share, isCompactHeight: true))
     }
 
     @Test func yourShareShowsThePlaceholderSlotTheCapsuleAndTheStopBanner() {

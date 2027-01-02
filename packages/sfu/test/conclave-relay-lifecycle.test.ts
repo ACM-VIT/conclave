@@ -5,6 +5,7 @@ import {
   trackConclaveAnswerPacket,
   type UnfinishedConclaveAnswers,
 } from "../server/socket/conclaveRelayLifecycle.js";
+import { stageChannelOf } from "../server/socket/stageChannel.js";
 
 type Emitted = { channelId: string; event: string; payload: unknown };
 
@@ -36,7 +37,7 @@ describe("Conclave relay lifecycle", () => {
 
     expect(emitted).toEqual([
       {
-        channelId: "room:one",
+        channelId: stageChannelOf("room:one"),
         event: "conclaveMessage",
         payload: {
           id: "answer-1",

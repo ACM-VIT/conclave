@@ -22,6 +22,7 @@ const question: WebinarQaEntry = {
 const createHarness = () => {
   const handlers = new Map<string, (...args: never[]) => void>();
   const socket = {
+    io: { on: vi.fn(), engine: { transport: { close: vi.fn() } } },
     connected: false,
     on: vi.fn((event: string, handler: (...args: never[]) => void) => handlers.set(event, handler)),
     emit: vi.fn(),
@@ -145,6 +146,7 @@ it("keeps the webinar's other settings when only the number of viewers changes",
     requiresInviteCode: true,
     inviteCodeVersion: "first",
     linkSlug: "tea-talk",
+    link: "https://conclave.test/w/tea-talk",
     feedMode: "active-speaker",
     qaEnabled: false,
   };

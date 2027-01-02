@@ -20,14 +20,14 @@ const roomKey = {
 let root: Root;
 let assistant!: ReturnType<typeof useVoiceAgentParticipant>;
 
-function Call({ roomAi }: { roomAi?: RoomAiController }) {
+function Call({ roomAi, isHost = true }: { roomAi?: RoomAiController; isHost?: boolean }) {
   assistant = useVoiceAgentParticipant({
     roomAi,
     agreedCompanies: () => ["openai"],
     hostSocketRef: { current: null },
     roomId: "room",
     isJoined: true,
-    isAdmin: true,
+    isAdmin: isHost,
     isMuted: true,
     activeSpeakerId: null,
     localUserId: "guest-hana#tab-1",
@@ -99,6 +99,17 @@ it("disconnects a stopped assistant when its socket finishes connecting without 
   expect(sentTo.map(({ what }) => what)).toEqual(["/api/sfu/join"]);
   expect(handshake.sockets[0]?.connected).toBe(false);
   expect(assistant.isRunning).toBe(false);
+});
+
+it("leaves the meeting when the person who started it is no longer a host", async () => {
+  await act(async () => root.render(<Call roomAi={roomKey} />));
+  await act(async () => void assistant.start(""));
+  await settle();
+  expect(assistant.isRunning).toBe(true);
+
+  await act(async () => root.render(<Call roomAi={roomKey} isHost={false} />));
+  expect(assistant.isRunning).toBe(false);
+  expect(handshake.sockets.map(({ connected }) => connected)).toEqual([false]);
 });
 
 it("tells the server which companies the person agreed to, and keeps the key when it refuses", async () => {

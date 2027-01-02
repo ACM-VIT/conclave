@@ -433,7 +433,8 @@ enum SC3Parity {
             visible.insert(sharer, at: 0)
         }
         let capacity = capacityFor(StageKind(rawValue: kind) ?? StageKind.grid)
-        let selfTile = legacy.selfPlacement == "tile" && pinned != me
+        let selfPlacement = kind == "presentation" ? "tile" : legacy.selfPlacement
+        let selfTile = selfPlacement == "tile" && pinned != me
         let limit = kind == "grid" ? max(2, capacity.gridSlots) : max(selfTile ? 2 : 1, capacity.railSlots)
         let initialMain = pinned.isEmpty ? firstWithVideo(visible, state) : pinned
         let mainInRemotes = visible.contains(initialMain) ? 1 : 0
@@ -459,9 +460,9 @@ enum SC3Parity {
             let capped = capGrid(remotes: visible, selfTile: legacy.selfPlacement == "tile", me: me, cap: capacity.gridSlots)
             return SC3Shape(kind: kind, main: "", tiles: capped.tiles, overflow: capped.overflow, selfPlacement: legacy.selfPlacement)
         case "presentation":
-            let capped = capRail(others: visible, selfTile: legacy.selfPlacement == "tile", me: me, cap: capacity.railSlots)
+            let capped = capRail(others: visible, selfTile: true, me: me, cap: capacity.railSlots)
             return SC3Shape(kind: kind, main: "share:" + sharer, tiles: capped.tiles, overflow: capped.overflow,
-                            selfPlacement: legacy.selfPlacement)
+                            selfPlacement: selfPlacement)
         default:
             let main = pinned.isEmpty ? firstWithVideo(visible, state) : pinned
             let placement = main == me ? "main" : legacy.selfPlacement

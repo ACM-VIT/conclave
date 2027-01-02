@@ -557,11 +557,9 @@ enum StageFixtureScript {
             return noticeBase(liveNotes: LiveNotesState.live, catchUpMinutes: 7)
         case .veryPoor:
             return noticeBase(connectionQuality: ConnectionQuality.emergency)
-        case .permissionMicrophone:
-            return noticeBase(microphonePermissionRevoked: true)
         case .notificationsOff:
             return noticeBase(showsNotificationsPrime: true)
-        case .hostNotice, .hostNoticeLong, .toastJoins, .toastHand, .toastFailure, .toastChat, .toastRoute, .toastQualityLowered,
+        case .hostNotice, .hostNoticeLong, .permissionMicrophone, .toastJoins, .toastHand, .toastFailure, .toastChat, .toastRoute, .toastQualityLowered,
              .captionsLive, .captionsPartial, .captionsTwo, .captionsTwoLong, .captionsQuiet, .captionsAttendee:
             return noticeBase()
         case .presentationLocal:
@@ -585,13 +583,13 @@ enum StageFixtureScript {
                            pendingUserIds: [String] = [], pendingFirstName: String = "", shareIssue: String = "",
                            liveNotes: LiveNotesState = LiveNotesState.off, catchUpMinutes: Int = 0,
                            connectionQuality: ConnectionQuality = ConnectionQuality.good,
-                           microphonePermissionRevoked: Bool = false, showsNotificationsPrime: Bool = false,
+                           showsNotificationsPrime: Bool = false,
                            isScreenSharing: Bool = false, isAttendee: Bool = false,
                            isAudioOnly: Bool = false) -> StageNoticeInputs {
         StageNoticeInputs.make(callSession: 1, isAttendee: isAttendee, isHost: !isAttendee, localUserId: localUserId,
                                participantCount: 4, hasInitialPresenceSnapshot: true, isOffline: isOffline,
                                isCaptivePortal: isCaptivePortal,
-                               isRecovering: isRecovering, reconnectAttempt: reconnectAttempt, reconnectAttemptLimit: 5,
+                               isRecovering: isRecovering, reconnectAttempt: reconnectAttempt,
                                isRecoveryAttemptInFlight: isRecoveryAttemptInFlight,
                                hasServerRestartNotice: hasServerRestartNotice, isOnHold: isOnHold, isAudioPaused: isAudioPaused,
                                pendingUserIds: pendingUserIds, pendingFirstName: pendingFirstName,
@@ -600,7 +598,6 @@ enum StageFixtureScript {
                                liveNotesProviders: AIProviderPolicy.encoded(
                                    liveNotes == LiveNotesState.live ? [AIProviderPolicy.sarvam, AIProviderPolicy.anthropic] : []),
                                catchUpMinutes: catchUpMinutes, isAudioOnly: isAudioOnly, connectionQuality: connectionQuality,
-                               microphonePermissionRevoked: microphonePermissionRevoked,
                                showsNotificationsPrime: showsNotificationsPrime)
     }
 
@@ -617,6 +614,8 @@ enum StageFixtureScript {
         case .toastHand:
             return [StageEvent.make(kind: StageEventKind.handRaised, userId: "r1", name: remoteName(0)),
                     StageEvent.make(kind: StageEventKind.handRaised, userId: "r2", name: remoteName(1))]
+        case .permissionMicrophone:
+            return [StageEvent.make(kind: StageEventKind.permissionOff, detail: MeetingActionKind.microphone.rawValue)]
         case .toastFailure:
             return [StageEvent.make(kind: StageEventKind.actionFailed, detail: "hand")]
         case .toastChat:
@@ -798,13 +797,15 @@ enum StageFixtureScript {
                      isRoomLocked: Bool? = nil, captionsOn: Bool? = nil, liveNotes: LiveNotesState? = nil,
                      isAloneConfirmed: Bool? = nil, isHandRaised: Bool? = nil, handToggleInFlight: Bool? = nil,
                      isRecovering: Bool? = nil, isFrontCamera: Bool? = nil, isWebinarAttendee: Bool? = nil,
-                     meetingLink: String? = nil, webinarSpeakerUserId: String? = nil, selfViewCorner: String? = nil,
+                     meetingLink: String? = nil, isWebinarEnabled: Bool? = nil, viewerLink: String? = nil,
+                     viewerCount: Int? = nil, webinarSpeakerUserId: String? = nil, selfViewCorner: String? = nil,
                      isLocalScreenSharing: Bool? = nil, isFlipInFlight: Bool? = nil,
                      isCameraPaused: Bool? = nil, viewMaxTiles: Int? = nil, roomLabel: String? = nil) -> StageInputs {
         StageInputs.make(
             callSession: source.callSession, isInCall: source.isInCall, localUserId: source.localUserId,
             roomLabel: roomLabel ?? source.roomLabel, meetingLink: meetingLink ?? source.meetingLink,
-            participants: participants ?? source.participants, viewMode: viewMode ?? source.viewMode,
+            isWebinarEnabled: isWebinarEnabled ?? source.isWebinarEnabled, viewerLink: viewerLink ?? source.viewerLink,
+            viewerCount: viewerCount ?? source.viewerCount, participants: participants ?? source.participants, viewMode: viewMode ?? source.viewMode,
             viewMaxTiles: viewMaxTiles ?? source.viewMaxTiles,
             hideTilesWithoutVideo: hideTilesWithoutVideo ?? source.hideTilesWithoutVideo,
             selfViewMode: selfViewMode ?? source.selfViewMode, selfViewCorner: selfViewCorner ?? source.selfViewCorner,

@@ -5,7 +5,7 @@ export const MEDIA_CAPTURE_RECOVERY_TIMEOUT_MS = 15000;
 
 type GetUserMediaWithTimeoutOptions = {
   label: string;
-  timeoutMs: number;
+  timeoutMs: number | null;
   generation?: number;
 };
 
@@ -41,6 +41,8 @@ export const getUserMediaWithTimeout = async (
   constraints: MediaStreamConstraints,
   options: GetUserMediaWithTimeoutOptions,
 ): Promise<MediaStream> => {
+  const { label, timeoutMs } = options;
+  if (timeoutMs === null) return captureUserMedia(constraints, options.generation);
   let timedOut = false;
   let timeoutId: number | null = null;
   const mediaPromise = captureUserMedia(constraints, options.generation);
@@ -70,8 +72,8 @@ export const getUserMediaWithTimeout = async (
   const timeoutPromise = new Promise<MediaStream>((_, reject) => {
     timeoutId = window.setTimeout(() => {
       timedOut = true;
-      reject(createMediaCaptureTimeoutError(options.label, options.timeoutMs));
-    }, options.timeoutMs);
+      reject(createMediaCaptureTimeoutError(label, timeoutMs));
+    }, timeoutMs);
   });
 
   try {

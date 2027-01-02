@@ -101,7 +101,7 @@ struct MeetingErrorClassifierTests {
         #expect(MeetingErrorClassifier.classify(httpStatus: 500, retryAfterSeconds: 0, serverMessage: "", context: .join).category == .serverBusy)
         let limited = MeetingErrorClassifier.classify(httpStatus: 429, retryAfterSeconds: 9, serverMessage: "", context: .join)
         #expect(limited.category == .rateLimited)
-        #expect(limited.retryAfterSeconds == 0, "Retry-After is kept only for serverBusy and serverRestarting")
+        #expect(limited.retryAfterSeconds == 9)
         #expect(MeetingErrorClassifier.classify(httpStatus: 401, retryAfterSeconds: 0, serverMessage: "", context: .join).category == .sessionExpired)
         #expect(MeetingErrorClassifier.classify(httpStatus: 403, retryAfterSeconds: 0, serverMessage: "", context: .join).category == .signInRequired)
         #expect(MeetingErrorClassifier.classify(httpStatus: 403, retryAfterSeconds: 0, serverMessage: "You are not allowed to join this meeting.", context: .join).category == .rejectedByServer)
@@ -116,6 +116,21 @@ struct MeetingErrorClassifierTests {
         #expect(MeetingErrorClassifier.retryAfterSeconds(header: "Wed, 21 Oct 2015 07:28:00 GMT") == 0)
         #expect(MeetingErrorClassifier.retryAfterSeconds(header: "-1") == 0)
         #expect(MeetingErrorClassifier.retryAfterSeconds(header: nil) == 0)
+    }
+
+    @Test func comingBackToAWebinarThatWasTurnedOffEndsTheCall() {
+        let refusal = JoinRefusal(message: "Webinar is not live.", endNotice: "This meeting has been ended by the host.")
+
+        let comingBack = MeetingErrorClassifier.classify(refusal, context: .rejoin)
+        #expect(comingBack.category == .roomEnded)
+        #expect(comingBack.serverText == "This meeting has been ended by the host.")
+
+        let firstVisit = MeetingErrorClassifier.classify(refusal, context: .join)
+        #expect(WebinarLandingPolicy.joinFailureStatus(category: firstVisit.category.rawValue, diagnosticCode: firstVisit.diagnosticCode, serverText: firstVisit.serverText) == .waitingForHost)
+
+        let endedMeeting = MeetingErrorClassifier.classify(JoinRefusal(message: "Thanks for coming", endNotice: "Thanks for coming"), context: .join)
+        #expect(endedMeeting.category == .roomEnded)
+        #expect(endedMeeting.serverText == "Thanks for coming")
     }
 
     @Test func oneAutomaticJoinRetryAfterRetryAfter() {

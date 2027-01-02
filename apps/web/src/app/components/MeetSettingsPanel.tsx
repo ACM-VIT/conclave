@@ -5,7 +5,6 @@ import {
   Check,
   ChevronRight,
   Copy,
-  Globe,
   Image as ImageIcon,
   KeyRound,
   Loader2,
@@ -14,6 +13,7 @@ import {
   MessageSquare,
   MessageSquareLock,
   Mic,
+  Monitor,
   Presentation,
   ShieldBan,
   Smile,
@@ -80,14 +80,14 @@ interface MeetSettingsPanelProps {
   onToggleParticipantUnmuteAllowed?: () => void;
   isParticipantVideoAllowed: boolean;
   onToggleParticipantVideoAllowed?: () => void;
+  isParticipantScreenShareAllowed: boolean;
+  onToggleParticipantScreenShareAllowed?: () => void;
   meetingConfig: MeetingConfigSnapshot;
   onGetMeetingConfig?: () => Promise<MeetingConfigSnapshot | null>;
   onUpdateMeetingConfig?: (
     update: MeetingUpdateRequest,
   ) => Promise<MeetingConfigSnapshot | null>;
   webinarConfig?: WebinarConfigSnapshot | null;
-  webinarLink?: string | null;
-  onSetWebinarLink?: (link: string | null) => void;
   onGetWebinarConfig?: () => Promise<WebinarConfigSnapshot | null>;
   onUpdateWebinarConfig?: (
     update: WebinarUpdateRequest,
@@ -105,7 +105,7 @@ const PAGE_TITLES: Record<HostPage, string> = {
   webinar: "Webinar",
 };
 
-type WebinarSwitch = "enabled" | "publicAccess" | "locked" | "qaEnabled";
+type WebinarSwitch = "enabled" | "locked" | "qaEnabled";
 type HostSetting = WebinarSwitch | "maxAttendees" | "inviteCode" | "attendeeCode" | "attendeeLink";
 type HostSaves = SettingSaves<HostSetting>;
 
@@ -456,16 +456,12 @@ function AttendeeCap({
 function WebinarLink({
   config,
   saves,
-  webinarLink,
-  onSetWebinarLink,
   onGetWebinarConfig,
   onUpdateWebinarConfig,
   onGenerateWebinarLink,
   onRotateWebinarLink,
 }: Pick<
   MeetSettingsPanelProps,
-  | "webinarLink"
-  | "onSetWebinarLink"
   | "onGetWebinarConfig"
   | "onUpdateWebinarConfig"
   | "onGenerateWebinarLink"
@@ -475,8 +471,7 @@ function WebinarLink({
   const [isReplacing, setIsReplacing] = useSecondPress(`${config.linkSlug}`);
   const isSaving = saves.isSaving("attendeeLink");
   const failure = saves.failureOf("attendeeLink");
-  const link =
-    config.linkSlug && webinarLink ? webinarLink.replace(/[^/]*$/, config.linkSlug) : "";
+  const link = config.link ?? "";
   const { status, copy } = useClipboardCopy(link);
   const ending = draftEnding ?? config.linkSlug ?? "";
   const isNewEnding = ending !== config.linkSlug;
@@ -499,10 +494,7 @@ function WebinarLink({
           isWorking={isSaving}
           onClick={() =>
             void saves.save("attendeeLink", () => onGenerateWebinarLink?.(), {
-              onSaved: async (response) => {
-                onSetWebinarLink?.(response.link);
-                return Boolean(await onGetWebinarConfig?.());
-              },
+              onSaved: async () => Boolean(await onGetWebinarConfig?.()),
               failure: "That didn't work. Try again.",
             })
           }
@@ -553,10 +545,7 @@ function WebinarLink({
           onConfirmingChange={setIsReplacing}
           onConfirm={() =>
             void saves.save("attendeeLink", () => onRotateWebinarLink?.(), {
-              onSaved: (response) => {
-                onSetWebinarLink?.(response.link);
-                dropSentEnding();
-              },
+              onSaved: dropSentEnding,
             })
           }
         />
@@ -603,7 +592,7 @@ function WebinarPage({
 }: MeetSettingsPanelProps & { config: WebinarConfigSnapshot; saves: HostSaves }) {
   const { onUpdateWebinarConfig } = host;
   const failure = config.enabled
-    ? saves.failureOf("enabled", "publicAccess", "locked", "qaEnabled", "maxAttendees")
+    ? saves.failureOf("enabled", "locked", "qaEnabled", "maxAttendees")
     : saves.failureOf("enabled");
   const switchFor = (setting: WebinarSwitch, isOn: boolean) => ({
     isOn,
@@ -620,7 +609,6 @@ function WebinarPage({
         <SwitchRow icon={Presentation} label="Webinar mode" {...switchFor("enabled", config.enabled)} />
         {config.enabled ? (
           <>
-            <SwitchRow icon={Globe} label="Public access" {...switchFor("publicAccess", config.publicAccess)} />
             <SwitchRow icon={Lock} label="Stop new attendees" {...switchFor("locked", config.locked)} />
             <SwitchRow
               icon={MessageCircleQuestion}
@@ -687,6 +675,12 @@ function ControlsPage({
           label="Turn on video"
           isOn={host.isParticipantVideoAllowed}
           onToggle={host.onToggleParticipantVideoAllowed}
+        />
+        <SwitchRow
+          icon={Monitor}
+          label="Share their screen"
+          isOn={host.isParticipantScreenShareAllowed}
+          onToggle={host.onToggleParticipantScreenShareAllowed}
         />
         <SwitchRow icon={MessageSquareLock} label="Chat" isOn={!host.isChatLocked} onToggle={host.onToggleChatLock} />
         <SwitchRow icon={MessageSquare} label="Message privately" isOn={host.isDmEnabled} onToggle={host.onToggleDmEnabled} />

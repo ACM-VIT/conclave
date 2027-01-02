@@ -40,6 +40,7 @@ struct LobbyMediaSnapshot: Equatable {
     let canAskAgainMicrophone: Bool
     let canAskAgainCamera: Bool
     let audioOnlyOn: Bool
+    let refusedKind: LobbyMediaKind?
 }
 
 struct LobbyPresenceSnapshot: Equatable {

@@ -430,7 +430,7 @@ struct AdminControlsSheetView: View {
     }
 
     private var participantMediaSummary: String {
-        let count = viewModel.state.participantCount
+        let count = viewModel.state.peopleHereCount
         let noun = count == 1 ? "participant" : "participants"
         return "\(count) \(noun)"
     }

@@ -56,8 +56,7 @@ struct CallRoot: View {
 
             NoticeLanesLayer(stage: stage, forceScreenReader: forceScreenReader, installsSound: !renderers.usesProbes)
             NoticeLaneSuspensionReporter(stage: stage, panels: shell.panels, window: window)
-            StageVisibilityReporter(stage: stage, panels: shell.panels, adapter: panelHost, chrome: chromeVisibility,
-                                    window: window)
+            StageVisibilityReporter(stage: stage, panels: shell.panels, adapter: panelHost, window: window)
         }
         .accessibilityElement(children: .contain)
 
@@ -69,7 +68,8 @@ struct CallRoot: View {
         .ignoresSafeArea(.keyboard)
         .environment(\.colorScheme, .dark)
         .onGeometryChange(for: CGSize.self) { proxy in proxy.size } action: { size in rootSize = size }
-        .modifier(NativePanelInspectorHost(coordinator: shell.panels, adapter: panelHost, window: window) { presentation, resolved in
+        .modifier(NativePanelInspectorHost(coordinator: shell.panels, adapter: panelHost, window: window,
+                                           foot: StageCanvasMetrics.panelFoot) { presentation, resolved in
             CallPanelContent(shell: shell, people: people, adapter: panelHost, presentation: presentation, resolved: resolved,
                              activitySession: activitySession, stage: stage,
                              webinarLinkProvider: CallRootWebinarLink.provider(webinarLinkProvider, people: people))
@@ -79,6 +79,9 @@ struct CallRoot: View {
                              activitySession: activitySession, stage: stage,
                              webinarLinkProvider: CallRootWebinarLink.provider(webinarLinkProvider, people: people))
         })
+        .overlay {
+            StageControlsLayer(shell: shell, stage: stage, chrome: chromeVisibility, forceScreenReader: forceScreenReader)
+        }
         .appStageDiscardPrompt(host: shell.panels.snapshot.current?.panel == .activities ? nil : activitySession?.appHost)
         .conclaveCallAppearance()
 
@@ -214,7 +217,6 @@ struct StageVisibilityReporter: View {
     let stage: StagePresenter
     let panels: PanelCoordinator
     let adapter: NativePanelHostAdapter
-    let chrome: StageChromeVisibility
     let window: PanelWindow
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -234,8 +236,8 @@ struct StageVisibilityReporter: View {
         let pipTarget = PipTargetPolicy.frame(choice: choice, frames: frames, canvasWidth: viewport.width, originX: 0, originY: 0,
                                               scale: 1, isRightToLeft: layoutDirection == .rightToLeft,
                                               frameSize: stage.frameSizes.size(slotId: choice.slotId), isGroup: stage.pip.isGroup)
-        let report = StageVisibilityPolicy.report(frames: frames, slots: layout.slots, viewport: viewport, kind: layout.kind,
-                                                  coverage: coverage, chromeHidden: chrome.state.isHidden, isInPip: PipWindowState.shared.isShowing,
+        let report = StageVisibilityPolicy.report(frames: frames, slots: layout.slots, viewport: viewport,
+                                                  coverage: coverage, isInPip: PipWindowState.shared.isShowing,
                                                   pipTarget: pipTarget)
         Color.clear
             .frame(width: 0, height: 0)

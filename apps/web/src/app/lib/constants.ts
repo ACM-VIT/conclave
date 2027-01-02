@@ -3,11 +3,11 @@ import type { VideoQuality } from "./types";
 import type { ResolvedCameraPublishSettings } from "./media-quality-settings";
 
 export const RECONNECT_DELAY_MS = 1000;
-export const MAX_RECONNECT_ATTEMPTS = 8;
+export const RECONNECT_MAX_DELAY_MS = 3000;
+export const MAX_RECONNECT_ATTEMPTS = 120;
 export const SOCKET_TIMEOUT_MS = 15000;
 export const SOCKET_CONNECT_TIMEOUT_MS = 15000;
-export const TRANSPORT_DISCONNECT_GRACE_MS = 7000;
-export const BACKGROUND_TRANSPORT_DISCONNECT_GRACE_MS = 18000;
+export const JOIN_ROUTE_PATIENCE_MS = 2000;
 export const PRODUCER_SYNC_INTERVAL_MS = 15000;
 export const SPEAKER_CHECK_INTERVAL_MS = 250;
 export const SPEAKER_THRESHOLD = 0.03;

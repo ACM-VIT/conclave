@@ -436,7 +436,8 @@ final class TranscriptState {
     }
 
     var liveNotes: LiveNotesState {
-        LiveNotesPolicy.stageState(phase: phase, link: link, issue: issue)
+        LiveNotesPolicy.stageState(phase: phase, link: link, issue: issue,
+                                   isInUse: notes.isRunning || TranscriptPhasePolicy.isRunning(sessionStatus))
     }
 
     func setIssue(_ next: TranscriptIssue, serverText: String = "") {

@@ -77,7 +77,6 @@ struct GamesRedesignPolicyTests {
         #expect(GameLobbyPolicy.caption(reason: .hostStarts, isHost: false) == .waitingForHost)
         #expect(GameLobbyPolicy.caption(reason: .joinToStart, isHost: true) == .none)
         #expect(GameLobbyPolicy.caption(reason: .needsPlayers, isHost: true) == .needsPlayers)
-        #expect(GameLobbyPolicy.caption(reason: .reconnecting, isHost: false) == .reconnecting)
         #expect(GameLobbyPolicy.showsSpinner(.waitingForHost))
         #expect(!GameLobbyPolicy.showsSpinner(.needsPlayers))
     }
@@ -160,7 +159,7 @@ struct GamesRedesignPolicyTests {
 
     @Test func gamesWithoutABodySeatKeepTheHeaderControl() {
         let chrome = GameChromeModel(revision: 1, gameId: "wordle", name: "Letters", phase: .playing, roundIndex: 1, roundTotal: 3,
-                                     seat: .watching, isHost: false, playerCount: 3, pendingCount: 0, isReconnecting: false,
+                                     seat: .watching, isHost: false, playerCount: 3, pendingCount: 0,
                                      canEnd: false, endPending: false, endFailed: false, isKnownGame: true)
         #expect(!GameShellHeaderPolicy.bodyShowsSeat(chrome: chrome, sceneKind: GameSceneKind.wordle))
         #expect(GameShellHeaderPolicy.showsSeatControl(chrome: chrome, sceneKind: GameSceneKind.wordle, barContent: .none))

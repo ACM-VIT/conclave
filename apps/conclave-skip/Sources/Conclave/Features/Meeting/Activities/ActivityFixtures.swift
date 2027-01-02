@@ -183,7 +183,8 @@ enum ActivityFixtureScript {
         }
         return StageInputs.make(
             callSession: base.callSession, isInCall: base.isInCall, localUserId: base.localUserId, roomLabel: base.roomLabel,
-            meetingLink: base.meetingLink, participants: base.participants, viewMode: base.viewMode, viewMaxTiles: base.viewMaxTiles,
+            meetingLink: base.meetingLink, isWebinarEnabled: base.isWebinarEnabled, viewerLink: base.viewerLink,
+            viewerCount: base.viewerCount, participants: base.participants, viewMode: base.viewMode, viewMaxTiles: base.viewMaxTiles,
             hideTilesWithoutVideo: base.hideTilesWithoutVideo, selfViewMode: base.selfViewMode, selfViewCorner: base.selfViewCorner,
             pinnedUserId: base.pinnedUserId, activeAppId: appId, activeAppName: appId, isBrowserActive: false,
             isGameActive: gameActive, gameName: gameName, screenShareUserId: base.screenShareUserId,

@@ -76,10 +76,13 @@ function BoardConsumer() {
 }
 
 const boardApps = [{ id: "board", name: "Board" } as never];
-const mount = async (socket: Socket, { isAdmin = true, apps = boardApps }: { isAdmin?: boolean; apps?: never[] } = {}) => {
+const mount = async (
+  socket: Socket,
+  { isAdmin = true, isReadOnly = false, apps = boardApps }: { isAdmin?: boolean; isReadOnly?: boolean; apps?: never[] } = {},
+) => {
   await act(async () =>
     root.render(
-      <AppsProvider socket={socket} apps={apps} isAdmin={isAdmin}>
+      <AppsProvider socket={socket} apps={apps} isAdmin={isAdmin} isReadOnly={isReadOnly}>
         <Probe />
       </AppsProvider>,
     ),
@@ -129,6 +132,15 @@ it("retries a sync the server says to retry and loads the board once the server 
   expect(first.syncTimes).toHaveLength(3);
   expect(boardText()).toBe("drawn before you joined");
   expect(ctx.syncStatus).toBe("synced");
+});
+
+it("asks for no board in the page of somebody who only watches", async () => {
+  const room = makeSocket("board");
+  await mount(room.socket, { isAdmin: false, isReadOnly: true });
+
+  await act(async () => room.fire("apps:state", { activeAppId: "board", locked: false }));
+
+  expect(room.syncTimes).toEqual([]);
 });
 
 it("backs off 250 ms, 500 ms, 1 s, 2 s, then 4 s between retries", async () => {

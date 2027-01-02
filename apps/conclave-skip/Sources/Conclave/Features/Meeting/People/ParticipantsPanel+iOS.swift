@@ -30,7 +30,7 @@ struct ParticipantsPanel: View {
             ParticipantsList(people: people,
                              isMediumDetent: resolved.style == PanelHostStyle.sheet && adapter.detent == PanelDetent.medium,
                              query: $query, isSearching: $isSearching)
-                .navigationDestination(for: PeopleRoute.self) { page in
+                .panelDestination(for: PeopleRoute.self) { page in
 
                     HostPageView(people: people, page: page, link: { $0 })
                         .panelPageBackground()

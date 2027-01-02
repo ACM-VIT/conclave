@@ -192,7 +192,7 @@ class ControlsBridgeTests {
         kind = StageKind.grid, slots = skip.lib.Array(listOf<StageSlot>()), overflowCount = 0, overflowSeeds = skip.lib.Array(listOf<String>()),
         capacity = StageCapacity.zero, pinnedUserId = pinned, featuredUserId = featured, presenterUserId = "", isLocalPresenting = false,
         selfMode = "auto", selfCorner = "bottom-right", activityKind = "", hiddenActivityKind = "", showsVideoOverActivity = false,
-        isAloneConfirmed = false, meetingLink = "")
+        isAloneConfirmed = false, meetingLink = "", inviteLink = "")
 
     @Test fun pipTargetOrderFrameAndStoreMatchSwift() {
         val roster = skip.lib.Array(listOf(person("you", local = true, serial = 0), person("r1", cameraOn = false, serial = 1),

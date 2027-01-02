@@ -149,7 +149,8 @@ private fun NoticeBanner(stage: StagePresenter, notice: MeetingNotice) {
             action.isEnabled, if (action.id == NoticeAction.retryRecovery) conclaveString("sys_retrying_now") else "") {
             when (action.id) {
                 NoticeAction.expand -> expanded = !expanded
-                NoticeAction.openSettings -> openNoticeSettings(context, notice)
+                NoticeAction.openSettings -> openWifiSettings(context)
+                NoticeAction.shareInvite -> NativeMeetingShare.shareMeetingLink(link = stage.layout.inviteLink, roomId = stage.capsule.title)
                 else -> stage.performNoticeAction(noticeId = notice.id, actionId = action.id)
             }
         })
@@ -201,27 +202,25 @@ private fun NoticeToastLane(stage: StagePresenter, modifier: Modifier) {
         ConclaveToastHost(
             item = item,
             identifier = "stage.toast",
-            onAction = { shown -> stage.performNoticeAction(noticeId = shown.id, actionId = shown.actionId) },
+            onAction = { shown ->
+                if (shown.actionId == NoticeAction.openSettings) PermissionHelper.openAppSettings()
+                stage.performNoticeAction(noticeId = shown.id, actionId = shown.actionId)
+            },
             onDismiss = { id -> stage.dismissNotice(id = id) },
         )
         ChatPreviewSnackbarHost(stage)
     }
 }
 
-private fun openNoticeSettings(context: Context, notice: MeetingNotice) {
-
-    if (notice.kind == NoticeKind.captivePortal) {
-        val intent = if (Build.VERSION.SDK_INT >= 29) Intent(Settings.Panel.ACTION_WIFI) else Intent(Settings.ACTION_WIFI_SETTINGS)
-        val activity = UIApplication.shared.androidActivity
-        if (activity == null) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        try {
-            (activity ?: context).startActivity(intent)
-        } catch (error: Throwable) {
-            NativePerformanceDiagnostics.event("notice_settings_failed", error.message ?: "unknown")
-        }
-        return
+private fun openWifiSettings(context: Context) {
+    val intent = if (Build.VERSION.SDK_INT >= 29) Intent(Settings.Panel.ACTION_WIFI) else Intent(Settings.ACTION_WIFI_SETTINGS)
+    val activity = UIApplication.shared.androidActivity
+    if (activity == null) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    try {
+        (activity ?: context).startActivity(intent)
+    } catch (error: Throwable) {
+        NativePerformanceDiagnostics.event("notice_settings_failed", error.message ?: "unknown")
     }
-    PermissionHelper.openAppSettings()
 }
 
 internal fun noticeBannerKind(notice: MeetingNotice): ConclaveBannerKind = when (notice.severity) {
@@ -236,10 +235,7 @@ internal fun noticeBannerKind(notice: MeetingNotice): ConclaveBannerKind = when 
 internal fun noticeBannerText(notice: MeetingNotice): String = when (notice.kind) {
     NoticeKind.offline -> conclaveString("stg_banner_offline")
     NoticeKind.captivePortal -> conclaveString("stg_banner_captive_portal")
-    NoticeKind.reconnecting -> {
-        val title = conclaveString("stg_banner_reconnecting")
-        if (notice.count > 0) title + "\n" + conclaveString("stg_banner_attempt", notice.count, notice.total) else title
-    }
+    NoticeKind.reconnecting -> conclaveString("stg_banner_reconnecting")
     NoticeKind.serverRestart -> if (notice.serverText.isNotEmpty()) notice.serverText else conclaveString("stg_banner_server_restart")
     NoticeKind.recapPosting -> conclaveString("ctl_banner_recap")
     NoticeKind.recapFailed -> conclaveString("ctl_banner_recap_failed")
@@ -254,11 +250,10 @@ internal fun noticeBannerText(notice: MeetingNotice): String = when (notice.kind
         else conclaveString("stg_banner_notice_from", notice.name) + " " + notice.serverText
     NoticeKind.liveNotesStarted -> liveNotesNoticeOf(LocalContext.current, notice.detail)
     NoticeKind.voiceAssistant -> conclaveString("stg_banner_voice_assistant", AIProviderPolicy.openAI)
+    NoticeKind.invite -> stageAloneStatus(StageAlonePhase.init(rawValue = notice.detail) ?: StageAlonePhase.nobodyYet)
     NoticeKind.catchUp -> conclavePlural("stg_banner_catch_up", notice.count, notice.count)
     NoticeKind.audioOnly -> conclaveString("stg_banner_audio_only")
     NoticeKind.veryPoorConnection -> conclaveString("stg_banner_poor_connection")
-    NoticeKind.permission -> if (notice.detail == MeetingNoticePolicy.permissionMicrophone) conclaveString("stg_banner_mic_permission")
-        else conclaveString("stg_banner_camera_permission")
     NoticeKind.notificationsOff -> conclaveString("sys_notif_prime_call")
     else -> ""
 }
@@ -281,6 +276,7 @@ internal fun noticeActionTitle(actionId: String, notice: MeetingNotice, expanded
     NoticeAction.vote -> conclaveString("stg_vote")
     NoticeAction.acknowledge -> conclaveString("saf_ok")
     NoticeAction.leave -> conclaveString("stg_leave")
+    NoticeAction.shareInvite -> conclaveString("ds_share_invite")
     NoticeAction.allow -> conclaveString("sys_allow")
     NoticeAction.notNow -> conclaveString("ds_not_now")
     NoticeAction.expand -> if (expanded) conclaveString("stg_less") else conclaveString("stg_more")
@@ -314,10 +310,12 @@ internal fun noticeToastMessage(notice: MeetingNotice): String = when (notice.ki
     NoticeKind.hostCameraOff -> conclaveString("stg_toast_host_camera")
     NoticeKind.hostLoweredHand -> conclaveString("stg_toast_host_hand")
     NoticeKind.hostStoppedShare -> conclaveString("stg_toast_host_share")
+    NoticeKind.presenterReplaced -> conclaveString("stg_toast_presenter_replaced", notice.name)
     NoticeKind.becameHost -> conclaveString("stg_toast_became_host")
     NoticeKind.lostHost -> conclaveString("stg_toast_lost_host")
     NoticeKind.routeChanged -> conclaveString("stg_toast_route", notice.name)
     NoticeKind.actionFailed -> when (notice.detail) { "hand" -> conclaveString("stg_toast_hand_failed"); "flipCamera" -> conclaveString("stg_flip_failed"); else -> conclaveString("stg_toast_failed_generic") }
+    NoticeKind.permission -> conclaveString(if (notice.detail == MeetingActionKind.microphone.rawValue) "ctl_mic_denied_title" else "ctl_camera_denied_title")
     NoticeKind.rateLimited -> if (notice.detail == "hand") conclaveString("sys_err_hand_rate") else conclaveString("stg_toast_reaction_rate")
     NoticeKind.voteOpened -> conclaveString("stg_toast_vote_opened", notice.name)
     NoticeKind.resumedMuted -> conclaveString("stg_toast_resumed_muted")

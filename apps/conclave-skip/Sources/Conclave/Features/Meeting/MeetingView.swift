@@ -124,7 +124,7 @@ struct MeetingView: View {
                         MeetingHeaderView(
                             roomId: viewModel.state.roomId,
                             isRoomLocked: viewModel.state.isRoomLocked,
-                            participantCount: viewModel.state.participantCount,
+                            participantCount: viewModel.state.peopleHereCount,
                             showsParticipantsButton: !viewModel.state.isWebinarAttendee,
                             onParticipantsPressed: { openMeetingSheet(.participants) }
                         )

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { act } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { releaseAllCaptures } from "../src/app/lib/media-captures";
 import { CAMERA_QUALITY_PRESETS } from "../src/app/lib/media-quality-settings";
 import {
@@ -52,6 +52,8 @@ const join = async ({ mic = true, camera = true, skipMutedMicWarmup = false, ...
   expect(current.rig().state.connectionState).toBe("joined");
   return current;
 };
+
+const cameraSources = () => world.sent.filter(({ kind }) => kind === "video").map(({ source }) => source);
 
 const pendingOf = (hold: Hold) => world.pending.filter((entry) => entry.hold === hold).length;
 
@@ -151,7 +153,6 @@ const CAMERA_REQUESTERS: Array<[string, () => Promise<Handover>]> = [
     await act(async () => { requesting = rig.rig().socket.joinRoom(); });
     return { rig, requesting };
   }],
-  ["a reconnect", () => reconnectWhile("noiseSetup", { noiseCancellation: true })],
 ];
 
 const HANDOVER_ROWS = CAMERA_REQUESTERS.flatMap(([requester, request]) =>
@@ -292,6 +293,21 @@ describe("a call that shows before its media is ready", () => {
     expect(rig.rig().state.isScreenSharing).toBe(true);
   });
 
+  it.each([
+    ["cannot share", undefined, "This browser can’t share your screen"],
+    [
+      "fails to share",
+      async () => Promise.reject(new DOMException("Invalid capture source", "AbortError")),
+      "Couldn’t share your screen. Try again.",
+    ],
+  ])("says so in plain words when the browser %s", async (_case, getDisplayMedia, words) => {
+    const rig = await enter("sendPath");
+    await releaseAll(rig);
+    Object.assign(navigator.mediaDevices, { getDisplayMedia });
+    await act(async () => rig.rig().media.toggleScreenShare());
+    expect(rig.rig().state.meetError).toMatchObject({ code: "UNKNOWN", message: words });
+  });
+
   it("says the microphone sends only while the path to the server is open", async () => {
     const rig = await enter("sendPath");
     await until("both publishes", () => openProducers().length === 2);
@@ -307,6 +323,29 @@ describe("a call that shows before its media is ready", () => {
     expect(isOpen()).toBe(false);
     await act(async () => transport.changeState("connected"));
     expect(isOpen()).toBe(true);
+  });
+
+  it("stops capturing the screen when the host turned sharing off while the way to send was being replaced", async () => {
+    const rig = await enter("sendPath");
+    await releaseAll(rig);
+    await act(async () => rig.rig().media.toggleScreenShare());
+    const screen = world.tracks.find((track) => track.source === "screen")!;
+    expect(screen.readyState).toBe("live");
+
+    world.isSharingTurnedOff = true;
+    await act(async () => {
+      rig.rig().refs.producerTransportRef.current?.close();
+      world.producers.forEach((producer) => producer.closeTransport());
+      rig.rig().refs.producerMapRef.current.set("host-share", { userId: "host#session", kind: "video", type: "screen" });
+      rig.rig().state.setActiveScreenShareId("host-share");
+    });
+    await act(async () => void rig.rig().socket.ensureProducerTransport());
+    await rig.settle();
+
+    expect(screen.readyState).toBe("ended");
+    expect(rig.rig().state.isScreenSharing).toBe(false);
+    expect(rig.rig().state.meetError?.message).toBe("Screen sharing disabled by host");
+    expect(rig.rig().state.activeScreenShareId).toBe("host-share");
   });
 
   it("waits for the device when a muted person turns something on before it is ready", async () => {
@@ -443,7 +482,7 @@ describe("a chosen device ends up sending", () => {
     expect(unwanted(world, rig.rig())).toEqual([]);
   });
 
-  it("muting while a microphone recovery publishes keeps the client and the SFU agreeing when the SFU refuses the mute", async () => {
+  it("muting while a microphone recovery publishes ends muted on both sides when the SFU refuses the mute", async () => {
     const rig = await join({ camera: false });
     world.holds.add("produce");
     await act(async () => liveMicrophoneSource()?.lose());
@@ -456,8 +495,8 @@ describe("a chosen device ends up sending", () => {
     await releaseAll(rig);
 
     const [producer] = world.producers.filter((candidate) => !candidate.closed && candidate.kind === "audio");
-    expect([producer?.paused, world.sfu.get(producer?.id ?? "")?.paused]).toEqual([false, false]);
-    expect(rig.rig().state.isMuted).toBe(false);
+    expect([producer?.paused, world.sfu.get(producer?.id ?? "")?.paused]).toEqual([true, true]);
+    expect(rig.rig().state.isMuted).toBe(true);
     expect(unwanted(world, rig.rig())).toEqual([]);
   });
 
@@ -555,7 +594,7 @@ describe("a chosen device ends up sending", () => {
       if (publishRefused) world.refusals.set("produce", 1);
       await releaseAll(rig);
 
-      expect(notLive(world, rig.rig())).toEqual([]);
+      expect(await sendingWithin(rig)).toEqual([]);
       expect(unwanted(world, rig.rig())).toEqual([]);
     },
   );
@@ -673,6 +712,38 @@ describe("a chosen device ends up sending", () => {
     expect(notLive(world, rig.rig())).toEqual([]);
     expect(opened("video")).toBe(2);
     expect(unwanted(world, rig.rig())).toEqual([]);
+  });
+
+  it("a camera whose background is still loading is sent once the background is ready, and never without it", async () => {
+    const rig = await join({ mic: false, hidesRoom: true });
+    await rig.tick(WATCHDOG_MS);
+    expect(rig.rig().state.isCameraOff).toBe(false);
+    expect(cameraSources()).toEqual([]);
+
+    await act(async () => rig.rig().setBackgroundReady(true));
+    expect(await sendingWithin(rig)).toEqual([]);
+
+    await act(async () => rig.rig().setBackgroundReady(false));
+    await act(async () => rig.rig().switchDevice("video", "cam-2"));
+    await rig.tick(WATCHDOG_MS);
+    await act(async () => rig.rig().setBackgroundReady(true));
+    expect(await sendingWithin(rig)).toEqual([]);
+    expect(new Set(cameraSources())).toEqual(new Set(["effects"]));
+    expect(unwanted(world, rig.rig())).toEqual([]);
+  });
+
+  it("a background that the SFU refuses at the join is not replaced by the bare camera", async () => {
+    current = await createInCallRig(world, { hidesRoom: true });
+    current.rig().refs.skipMutedMicWarmupRef.current = true;
+    world.sendsTransportsWithJoin = false;
+    await setIntents(current, false, true);
+    await act(async () => current!.rig().setBackgroundReady(true));
+    world.refusals.set("produce", 3);
+    await act(async () => { await current!.rig().socket.joinRoom(); });
+    await current.settle();
+    await current.tick(WATCHDOG_MS);
+    expect(await sendingWithin(current)).toEqual([]);
+    expect(new Set(cameraSources())).toEqual(new Set(["effects"]));
   });
 
   it("new camera settings wait until the upload can carry the camera again", async () => {
@@ -1756,6 +1827,68 @@ describe("a camera turned on just before the connection drops", () => {
   });
 });
 
+describe("a device that ends while the call is reconnecting", () => {
+  const dropLine = (rig: InCallRig) =>
+    act(async () => {
+      rig.socket.connected = false;
+      world.sfuJoined = false;
+      world.closeSfuProducerTransport();
+      rig.dispatch("disconnect", "transport close");
+    });
+  const loseDevicesWhileAway = async (options: JoinOptions = {}) => {
+    const rig = await join(options);
+    world.refusals.set("connect", 1);
+    await dropLine(rig);
+    expect(rig.rig().state.connectionState).not.toBe("joined");
+    await act(async () => loseDevices());
+    return rig;
+  };
+  const rejoined = (rig: InCallRig) =>
+    until("the rejoin", () => rig.rig().state.connectionState === "joined");
+
+  it.each([
+    ["the microphone and the camera", {}],
+    ["a noise cancelled microphone", { camera: false, noiseCancellation: true }],
+  ] as const)("is taken again after the rejoin, and the person's choice never changes: %s", async (_name, options) => {
+    const rig = await loseDevicesWhileAway(options);
+    expect(rig.rig().state.isMuted).toBe(false);
+    expect(rig.rig().state.isCameraOff).toBe("camera" in options);
+
+    await rejoined(rig);
+    await rig.settle();
+    expect(await sendingWithin(rig)).toEqual([]);
+    expect(rig.rig().state.isMuted).toBe(false);
+    expect(rig.rig().state.isCameraOff).toBe("camera" in options);
+    expect(rig.rig().state.mediaError).toBeNull();
+    expect(unwanted(world, rig.rig())).toEqual([]);
+  });
+
+  it("stays off when it was off before", async () => {
+    const rig = await loseDevicesWhileAway({ mic: false, camera: false });
+    await rejoined(rig);
+    await rig.settle();
+    expect(rig.rig().state.isMuted).toBe(true);
+    expect(rig.rig().state.isCameraOff).toBe(true);
+    expect(rig.rig().state.mediaError).toBeNull();
+    expect(unwanted(world, rig.rig())).toEqual([]);
+  });
+
+  it("says that the microphone is missing when it cannot be opened again", async () => {
+    world.captureRefusalName = "NotFoundError";
+    const rig = await join({ camera: false });
+    world.refusals.set("connect", 1);
+    await dropLine(rig);
+    world.refusals.set("getUserMedia", 50);
+    await act(async () => loseDevices());
+
+    await rejoined(rig);
+    await until("the message", () => rig.rig().state.mediaError !== null);
+    expect(rig.rig().state.mediaError).toMatchObject({ device: "microphone" });
+    expect(rig.rig().state.isMuted).toBe(true);
+    expect(unwanted(world, rig.rig())).toEqual([]);
+  });
+});
+
 describe("a rejoin while a camera request is still waiting", () => {
   it("finishes while a camera pressed on during the reconnect is still opening", async () => {
     world.sendsTransportsWithJoin = false;
@@ -1886,7 +2019,7 @@ describe("ADR 0031: a result that arrives after a newer press", () => {
     expect(unwanted(world, rig.rig())).toEqual([]);
   });
 
-  it("muting while a reconnect reopens only the camera keeps the microphone that was still live", async () => {
+  it("muting while a camera lost during a reconnect is opened again keeps the microphone that was still live", async () => {
     const rig = await join();
     const microphone = liveMicrophoneSource()!;
     world.holds.add("capture");
@@ -1894,7 +2027,9 @@ describe("ADR 0031: a result that arrives after a newer press", () => {
     await act(async () => {
       requesting = reconnectAfterDrop(rig, false);
       liveCameraTrack(rig).lose();
+      await requesting;
     });
+    await rig.tick(500);
     await until("the camera request", () => pendingOf("capture") === 1);
     await act(async () => { await rig.rig().media.toggleMute(); });
     await releaseAll(rig, requesting);
@@ -1983,6 +2118,147 @@ describe("ADR 0031: a result that arrives after a newer press", () => {
     expect(rig.rig().state.mediaError).toBeNull();
     expect(await sendingWithin(rig)).toEqual([]);
     expect(unwanted(world, rig.rig())).toEqual([]);
+  });
+});
+
+describe("ADR 0100: a mute stays until the person unmutes", () => {
+  const ANSWER_WAIT_MS = 5000;
+
+  const shortenAnswerWait = () => {
+    const setTimer = window.setTimeout;
+    const spy = vi.spyOn(window, "setTimeout").mockImplementation(((run: () => void, delay?: number) =>
+      setTimer(run, delay === ANSWER_WAIT_MS ? 20 : delay)) as typeof window.setTimeout);
+    onTestFinished(() => spy.mockRestore());
+  };
+
+  const outlastAnswerWait = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 60)); });
+
+  const pressMicrophone = (rig: InCallRig) => act(async () => { await rig.rig().media.toggleMute(); });
+
+  const expectMutedEverywhere = (rig: InCallRig) => {
+    expect(rig.rig().state.isMuted).toBe(true);
+    expect(rig.rig().state.meetError).toBeNull();
+    expect([...world.sfu.values()].filter((producer) => !producer.closed).map((producer) => producer.paused)).toEqual([true]);
+    expect(unwanted(world, rig.rig())).toEqual([]);
+  };
+
+  it("while the server takes longer than the wait for its answer", async () => {
+    const rig = await join({ camera: false });
+    shortenAnswerWait();
+    world.holds.add("toggleMute");
+    await pressMicrophone(rig);
+    await outlastAnswerWait();
+    expectMutedEverywhere(rig);
+    await releaseAll(rig);
+    expectMutedEverywhere(rig);
+  });
+
+  it("and reaches a server that missed it, but not after a newer unmute", async () => {
+    const rig = await join({ camera: false });
+    shortenAnswerWait();
+    world.lostRequests.set("toggleMute", 1);
+    await pressMicrophone(rig);
+    await until("the mute on the server", () => [...world.sfu.values()].some((producer) => producer.paused));
+    await rig.settle();
+    expectMutedEverywhere(rig);
+
+    await pressMicrophone(rig);
+    world.lostRequests.set("toggleMute", 1);
+    await pressMicrophone(rig);
+    await pressMicrophone(rig);
+    await outlastAnswerWait();
+    expect(rig.rig().state.isMuted).toBe(false);
+    expect(notLive(world, rig.rig())).toEqual([]);
+  });
+
+  it("when it is pressed while the connection is down", async () => {
+    const rig = await join({ camera: false });
+    rig.socket.connected = false;
+    await pressMicrophone(rig);
+    let reconnecting: Promise<unknown> = Promise.resolve();
+    await act(async () => { reconnecting = reconnectAfterDrop(rig, false); });
+    await releaseAll(rig, reconnecting);
+    await rig.tick(WATCHDOG_MS);
+
+    expect(rig.rig().state.connectionState).toBe("joined");
+    expectMutedEverywhere(rig);
+  });
+
+  it.each([
+    ["an unmute", "answered"],
+    ["an unmute", "lost"],
+    ["an unmute", "refused"],
+    ["a mute", "lost"],
+  ])("and %s pressed while a rejoin publishes reaches everyone when its request is %s", async (press, request) => {
+    const unmuting = press === "an unmute";
+    const rig = await join({ camera: false });
+    if (unmuting) await pressMicrophone(rig);
+    shortenAnswerWait();
+    world.holds.add("produceAck");
+    let reconnecting: Promise<unknown> = Promise.resolve();
+    await act(async () => { reconnecting = reconnectAfterDrop(rig, false); });
+    await until("the rejoin's publish", () => pendingOf("produceAck") === 1);
+    if (request === "lost") world.lostRequests.set("toggleMute", 1);
+    if (request === "refused") world.refusals.set("toggleMute", 1);
+
+    await pressMicrophone(rig);
+    await releaseAll(rig, reconnecting);
+    await outlastAnswerWait();
+    await rig.settle();
+
+    if (unmuting) {
+      expect(rig.rig().state.isMuted).toBe(false);
+      expect(notLive(world, rig.rig())).toEqual([]);
+      expect(unwanted(world, rig.rig())).toEqual([]);
+    } else {
+      expectMutedEverywhere(rig);
+    }
+  });
+
+  it("and is not sent again once an answer came, however late", async () => {
+    const rig = await join({ camera: false });
+    shortenAnswerWait();
+    world.holds.add("toggleMute");
+    await pressMicrophone(rig);
+    await until("a second request", () => pendingOf("toggleMute") === 2);
+    await act(async () => world.releaseOne(0));
+    const sent = pendingOf("toggleMute");
+    await outlastAnswerWait();
+
+    expect(pendingOf("toggleMute")).toBe(sent);
+    await releaseAll(rig);
+    expectMutedEverywhere(rig);
+  });
+
+  it("and one choice is never sent by two loops at once", async () => {
+    const rig = await join({ camera: false });
+    await pressMicrophone(rig);
+    world.holds.add("produce");
+    await act(async () => liveMicrophoneSource()?.lose());
+    await rig.tick(WATCHDOG_MS);
+    await until("the recovery publish", () => pendingOf("produce") === 1);
+    const answerWaits: Array<() => void> = [];
+    const setTimer = window.setTimeout;
+    const spy = vi.spyOn(window, "setTimeout").mockImplementation(((run: () => void, delay?: number) =>
+      delay === ANSWER_WAIT_MS ? answerWaits.push(run) : setTimer(run, delay)) as typeof window.setTimeout);
+    onTestFinished(() => spy.mockRestore());
+    world.lostRequests.set("toggleMute", Infinity);
+
+    let unmuting: Promise<unknown> = Promise.resolve();
+    await act(async () => { unmuting = rig.rig().media.toggleMute(); });
+    await releaseAll(rig, unmuting);
+    expect(answerWaits.length).toBeGreaterThan(0);
+    await act(async () => answerWaits.splice(0).forEach((giveUp) => giveUp()));
+    await rig.settle();
+
+    expect(answerWaits).toHaveLength(1);
+  });
+
+  it("whatever the server says about this person's microphone", async () => {
+    const rig = await join({ camera: false });
+    await pressMicrophone(rig);
+    await act(async () => rig.dispatch("participantMuted", { userId: "viewer#session", muted: false }));
+    expectMutedEverywhere(rig);
   });
 });
 
@@ -2139,6 +2415,14 @@ const STEPS_WITH_RECONNECT_PRESSES: typeof STEPS = [
   ],
 ];
 
+const STEPS_WITH_BACKGROUND: typeof STEPS = [
+  ...STEPS_WITH_RECONNECT_PRESSES.filter(([name]) => name !== "toggle video effects"),
+  ...([true, true, false] as const).map((isReady): (typeof STEPS)[number] => [
+    isReady ? "the background is ready" : "the background loads again",
+    (model) => model.rig.rig().setBackgroundReady(isReady),
+  ]),
+];
+
 const quiesce = async (model: Model) => {
   let stableTurns = 0;
   let last = "";
@@ -2164,12 +2448,12 @@ const fail = (seed: number, model: Model, when: string, problems: string[]) => {
   throw new Error(`seed ${seed}: ${when}\n${problems.join("\n")}\nsteps:\n${model.log.join("\n")}`);
 };
 
-const runSeed = async (seed: number, steps: number, produceRoundTripMs = world.produceRoundTripMs, stepList = STEPS) => {
+const runSeed = async (seed: number, steps: number, produceRoundTripMs = world.produceRoundTripMs, stepList = STEPS, hidesRoom = false) => {
   world.produceRoundTripMs = produceRoundTripMs;
   const random = mulberry32(seed);
   const noiseCancellation = random() < 0.5;
-  current = await createInCallRig(world, { noiseCancellation });
-  const model: Model = { rig: current, random, running: new Set(), noiseCancellation, effects: false, effectsUsed: false, deviceFaults: false, lostWhileOpening: new Set(), lastPress: {}, log: [] };
+  current = await createInCallRig(world, { noiseCancellation, hidesRoom });
+  const model: Model = { rig: current, random, running: new Set(), noiseCancellation, effects: false, effectsUsed: hidesRoom, deviceFaults: false, lostWhileOpening: new Set(), lastPress: {}, log: [] };
   const mic = random() < 0.6;
   const camera = random() < 0.6;
   model.log.push(`join with microphone ${mic ? "on" : "off"}, camera ${camera ? "on" : "off"}, noise cancellation ${noiseCancellation ? "on" : "off"}`);
@@ -2216,6 +2500,10 @@ const runSeed = async (seed: number, steps: number, produceRoundTripMs = world.p
       const refusedAttempts = [...world.refusals.values()].reduce((sum, count) => sum + count, 0);
       for (let tick = 0; tick < LIVENESS_TICKS + refusedAttempts && notLive(world, current.rig()).length > 0; tick += 1) {
         await current.tick(WATCHDOG_MS);
+        await quiesce(model);
+      }
+      for (let look = 0; look <= LIVENESS_TICKS + refusedAttempts && notLive(world, current.rig()).length > 0; look += 1) {
+        await act(async () => ["blur", "focus"].forEach((type) => window.dispatchEvent(new Event(type))));
         await quiesce(model);
       }
       const waitedFrom = Date.now();
@@ -2307,6 +2595,22 @@ describe("seeded in-call model with presses during a reconnect: each device ends
         world = new World();
         installMediaWorld(world);
         await runSeed(seed, MODEL_STEPS, world.produceRoundTripMs, STEPS_WITH_RECONNECT_PRESSES);
+      }
+    },
+    600_000,
+  );
+});
+
+const BACKGROUND_SEED_COUNT = Number(process.env.IN_CALL_BACKGROUND_MODEL_SEEDS ?? 30);
+
+describe("seeded in-call model with a background on: the bare camera is never sent", () => {
+  it(
+    `seeds ${SEED_FROM} to ${SEED_FROM + BACKGROUND_SEED_COUNT - 1}`,
+    async () => {
+      for (let seed = SEED_FROM; seed < SEED_FROM + BACKGROUND_SEED_COUNT; seed += 1) {
+        world = new World();
+        installMediaWorld(world);
+        await runSeed(seed, MODEL_STEPS, world.produceRoundTripMs, STEPS_WITH_BACKGROUND, true);
       }
     },
     600_000,

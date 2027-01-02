@@ -1,10 +1,8 @@
 package conclave.module
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -41,7 +39,7 @@ internal object ConclaveChromeMetrics {
 @Composable
 internal fun ConclaveMeetingCapsule(
     title: String, subtitle: String, identifier: String, onClick: () -> Unit, modifier: Modifier = Modifier,
-    locked: Boolean = false, captionsOn: Boolean = false, live: Boolean = false, maxWidth: Dp = Dp.Unspecified,
+    locked: Boolean = false, captionsOn: Boolean = false, maxWidth: Dp = Dp.Unspecified,
 ) {
     val ext = LocalConclaveExtendedColors.current
     val scheme = MaterialTheme.colorScheme
@@ -60,7 +58,6 @@ internal fun ConclaveMeetingCapsule(
     ) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            if (live && !compact) Box(Modifier.size(8.dp).background(ext.live, CircleShape))
             if (locked && !compact) Icon(ConclaveIcons.LockFill1, contentDescription = null, modifier = Modifier.size(20.dp), tint = scheme.onSurface)
             ConclaveText(title, line = "$identifier.title", style = MaterialTheme.typography.titleSmall, maxLines = 1,
                 overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))

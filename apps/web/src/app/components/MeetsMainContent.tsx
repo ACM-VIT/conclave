@@ -10,20 +10,26 @@ import type {
 import {
   ChartBar,
   Globe,
-  Headphones,
   Loader2,
   MessageCircleQuestion,
+  Mic,
   MonitorPlay,
+  Video,
   VolumeX,
 } from "lucide-react";
 import type { Socket } from "socket.io-client";
+import type { OwnSeats } from "@conclave/meeting-core/own-seats";
 import type { RoomInfo } from "@/lib/sfu-types";
 import ChatOverlay from "./ChatOverlay";
 import MeetingPanelBoundary, { meetingPanelKey } from "./MeetingPanelBoundary";
 import AttendeeEntry from "./AttendeeEntry";
+import AudioOnlyNotice from "./AudioOnlyNotice";
 import JoinScreen, { type MeetingMedia } from "./JoinScreen";
 import type { RoomAiController } from "../hooks/useRoomAi";
+import { useAndroidUpsell } from "../hooks/useAndroidUpsell";
 import { useElementSize } from "../hooks/useElementSize";
+import { useShareFullscreen } from "../hooks/useShareFullscreen";
+import { useMeetingDrafts } from "../hooks/useMeetingDrafts";
 import type { ConfirmAiUse } from "../hooks/useAiConsent";
 import ControlsBar, { type ControlsBarProps } from "./ControlsBar";
 import CommandPalette from "./CommandPalette";
@@ -34,6 +40,7 @@ import AdminNoticePill from "./AdminNoticePill";
 import CatchUpPill from "./CatchUpPill";
 import InCallNotice from "./InCallNotice";
 import InCallNoticeCard from "./InCallNoticeCard";
+import SecondDeviceSoundNotice from "./SecondDeviceSoundNotice";
 import InCallNoticeSlot from "./InCallNoticeSlot";
 import ParticipantsPanel from "./ParticipantsPanel";
 import MeetSettingsPanel from "./MeetSettingsPanel";
@@ -50,6 +57,7 @@ import ParticipantVideo from "./ParticipantVideo";
 import ParticipantAudio from "./ParticipantAudio";
 import WebinarViewerBar, {
   WebinarStageInviteDialog,
+  WebinarView,
   WebinarWaitingCard,
 } from "./WebinarViewer";
 import { QaPanel } from "./qa/QaPanel";
@@ -57,8 +65,11 @@ import { PollsPanel } from "./polls/PollsPanel";
 import ToastQueue, { type ToastItem } from "./ToastQueue";
 import KnockPrompt from "./KnockPrompt";
 import MeetingAnnouncer from "./MeetingAnnouncer";
+import MeetsHeader from "./MeetsHeader";
 import MeetingInvite, { useMeetingInvite } from "./MeetingInvite";
 import RoomAiPanel from "./RoomAiPanel";
+import { buildMeetingPath } from "../../lib/meeting-links";
+import { storeAppPath } from "../../lib/native-app-links";
 import AndroidUpsellSheet from "./AndroidUpsellSheet";
 import {
   mayUseSharedBrowser,
@@ -109,7 +120,6 @@ import type { EarlyConnections } from "../lib/early-connection";
 import type { SendChatImage } from "../lib/chat-image-upload";
 import type { ReactionStore } from "../lib/reaction-store";
 import {
-  formatDisplayName,
   isBrowserVideoUserId,
   isSystemUserId,
 } from "../lib/utils";
@@ -127,6 +137,7 @@ import { hasUnseenMeetingQuestion, useMeetingQa } from "../hooks/useMeetingQa";
 import { useMeetingPolls } from "../hooks/useMeetingPolls";
 import { recapProblemText, useMeetingRecap } from "../hooks/useMeetingRecap";
 import { useReconnectHold } from "../hooks/useHeldThroughReconnect";
+import type { ScreenShareBlock } from "../lib/screen-share-block";
 import { panelAppNeedsServerUpdate } from "../lib/panel-app-availability";
 import {
   GAME_DOCK_DEFAULT_WIDTH,
@@ -136,6 +147,9 @@ import {
 import { useCameraAccessBlocked } from "../hooks/useCameraAccessBlocked";
 import { useIsCallStruggling } from "../hooks/useFrozenVideo";
 import { useStableSpeakerId } from "../hooks/useStableSpeakerId";
+import type { MutedTalkNote } from "../hooks/useMutedTalkNote";
+import type { SilentMicrophone } from "../hooks/useSilentMicrophone";
+import { NO_PICTURE_FROM_CAMERA, type StoppedCamera } from "../hooks/useStoppedCamera";
 import {
   type VideoEffectsState,
 } from "../lib/video-effects";
@@ -157,6 +171,8 @@ export interface MeetingEntry {
   media: MeetingMedia;
   hasLeft: boolean;
   onStart: (action: EntryAction) => void;
+  isSecondDevice: boolean;
+  onSecondDeviceNoticeDismiss: () => void;
   onCancel: () => void;
   onDismiss: () => void;
   onInviteCode: (inviteCode: string) => void;
@@ -176,7 +192,7 @@ interface MeetsMainContentProps {
   connectionState: ConnectionState;
   roomId: string;
   setRoomId: Dispatch<SetStateAction<string>>;
-  joinRoomById: (roomId: string) => void;
+  joinRoomById: (roomId: string, ownSeats?: OwnSeats) => void;
   hideJoinUI?: boolean;
   isWebinarAttendee?: boolean;
   enableRoomRouting: boolean;
@@ -196,6 +212,8 @@ interface MeetsMainContentProps {
   setDisplayNameInput: Dispatch<SetStateAction<string>>;
   presentationStream: MediaStream | null;
   presenterName: string;
+  hiddenPresenterName: string | null;
+  onShowHiddenScreenShare: () => void;
   presentationProducerId?: string | null;
   screenShareControlState: CapturedSurfaceControlState;
   screenShareCaptureController: CaptureControllerLike | null;
@@ -220,6 +238,9 @@ interface MeetsMainContentProps {
   isCameraHeldBack?: boolean;
   isMuted: boolean;
   isMicrophoneStarting: boolean;
+  mutedTalkNote: MutedTalkNote;
+  silentMicrophone: SilentMicrophone;
+  stoppedCamera: StoppedCamera;
   isHandRaised: boolean;
   participants: Map<string, Participant>;
   isMirrorCamera: boolean;
@@ -257,6 +278,7 @@ interface MeetsMainContentProps {
   toggleMute: () => void;
   toggleCamera: () => void;
   toggleScreenShare: () => void;
+  screenShareBlock: ScreenShareBlock | null;
   toggleChat: () => void;
   toggleHandRaised: () => void;
   sendReaction: (reaction: ReactionOption) => void;
@@ -273,6 +295,7 @@ interface MeetsMainContentProps {
   sendChat: (content: string, options?: SendChatMessageOptions) => Promise<void>;
   askAssistant: (content: string) => Promise<AssistantOutcome>;
   confirmAiUse: ConfirmAiUse;
+  connectedDeviceNotice: ReactNode;
   liveNotesNotice: ReactNode;
   voiceAssistantNotice: ReactNode;
   sendChatGif: (gif: ChatGifAttachment) => void;
@@ -327,6 +350,7 @@ interface MeetsMainContentProps {
   mediaError?: MeetError | null;
   setupNotice?: SetupNotice | null;
   prejoinInitialMedia?: RejoinMedia | null;
+  isRejoinPending?: boolean;
   onPrejoinInitialMediaUsed?: () => void;
   onDismissSetupNotice?: () => void;
   browserAudioNeedsGesture: boolean;
@@ -345,7 +369,9 @@ interface MeetsMainContentProps {
   onClosePopout?: () => void;
   hostUserId: string | null;
   hostUserIds: string[];
+  ownerUserIds: string[];
   isNetworkOffline: boolean;
+  isReconnecting: boolean;
   serverRestartNotice?: string | null;
   adminNotice?: AdminNoticeNotification | null;
   isTtsDisabled: boolean;
@@ -356,11 +382,12 @@ interface MeetsMainContentProps {
   onToggleParticipantUnmuteAllowed: () => void;
   isParticipantVideoAllowed: boolean;
   onToggleParticipantVideoAllowed: () => void;
+  isParticipantScreenShareAllowed: boolean;
+  onToggleParticipantScreenShareAllowed: () => void;
   meetingConfig: MeetingConfigSnapshot;
   webinarConfig?: WebinarConfigSnapshot | null;
   webinarRole?: "attendee" | "participant" | "host" | null;
   webinarSpeakerUserId?: string | null;
-  webinarLink?: string | null;
   webinar?: WebinarDetails | null;
   /** The old events' Q&A list for this connection, null until it is sent one. */
   webinarQaEntries?: WebinarQaEntry[] | null;
@@ -389,7 +416,6 @@ interface MeetsMainContentProps {
   onDemoteWebinarParticipant?: (
     userId: string,
   ) => Promise<{ ok: boolean; error?: string }>;
-  onSetWebinarLink?: (link: string | null) => void;
   onGetMeetingConfig?: () => Promise<MeetingConfigSnapshot | null>;
   onUpdateMeetingConfig?: (
     update: MeetingUpdateRequest,
@@ -412,19 +438,6 @@ const getLiveVideoStream = (stream: MediaStream | null): MediaStream | null => {
   return stream;
 };
 
-const normalizeMentionToken = (value: string): string =>
-  value.trim().toLowerCase().replace(/[^a-z0-9._-]/g, "");
-
-const getMentionTokenForParticipant = (
-  userId: string,
-  displayName: string,
-): string => {
-  return (
-    normalizeMentionToken(displayName) ||
-    normalizeMentionToken(userId.split("#")[0] ?? "")
-  );
-};
-
 type PipCorner = "top-left" | "top-right" | "bottom-left" | "bottom-right";
 type PipDragMeta = {
   pointerId: number;
@@ -441,8 +454,6 @@ const clamp = (value: number, min: number, max: number) =>
 const WEBINAR_SPEAKER_PROMOTE_DELAY_MS = 450;
 const WEBINAR_SPEAKER_MIN_SWITCH_INTERVAL_MS = 1800;
 const DOCKED_PANEL_WIDTH = 360;
-// The shared Q&A panel, `sm:w-[360px]` in QaPanel, which attendees use too.
-const WEBINAR_QA_PANEL_WIDTH = 360;
 // The meeting area's bottom padding (p-4) plus a gap above the controls bar.
 const NOTICE_CONTROLS_CLEARANCE_PX = 24;
 const BROWSER_ERROR_TITLES: Record<BrowserCommand, string> = {
@@ -490,6 +501,8 @@ export default function MeetsMainContent({
   setDisplayNameInput,
   presentationStream,
   presenterName,
+  hiddenPresenterName,
+  onShowHiddenScreenShare,
   presentationProducerId = null,
   screenShareControlState,
   screenShareCaptureController,
@@ -514,6 +527,9 @@ export default function MeetsMainContent({
   isCameraHeldBack = false,
   isMuted,
   isMicrophoneStarting,
+  mutedTalkNote,
+  silentMicrophone,
+  stoppedCamera,
   isHandRaised,
   participants,
   isMirrorCamera,
@@ -549,6 +565,7 @@ export default function MeetsMainContent({
   toggleMute,
   toggleCamera,
   toggleScreenShare,
+  screenShareBlock,
   toggleChat,
   toggleHandRaised,
   sendReaction,
@@ -565,6 +582,7 @@ export default function MeetsMainContent({
   sendChat,
   askAssistant,
   confirmAiUse,
+  connectedDeviceNotice,
   liveNotesNotice,
   voiceAssistantNotice,
   sendChatGif,
@@ -621,6 +639,7 @@ export default function MeetsMainContent({
   mediaError,
   setupNotice,
   prejoinInitialMedia,
+  isRejoinPending,
   onPrejoinInitialMediaUsed,
   onDismissSetupNotice,
   isPopoutActive,
@@ -629,7 +648,9 @@ export default function MeetsMainContent({
   onClosePopout,
   hostUserId,
   hostUserIds,
+  ownerUserIds,
   isNetworkOffline,
+  isReconnecting,
   serverRestartNotice = null,
   adminNotice = null,
   isTtsDisabled,
@@ -640,11 +661,12 @@ export default function MeetsMainContent({
   onToggleParticipantUnmuteAllowed,
   isParticipantVideoAllowed,
   onToggleParticipantVideoAllowed,
+  isParticipantScreenShareAllowed,
+  onToggleParticipantScreenShareAllowed,
   meetingConfig,
   webinarConfig,
   webinarRole,
   webinarSpeakerUserId,
-  webinarLink,
   webinar = null,
   webinarQaEntries: legacyQaEntries = null,
   webinarQaListFromThisConnection = false,
@@ -660,7 +682,6 @@ export default function MeetsMainContent({
   onSetWebinarHandRaised,
   onPromoteWebinarAttendee,
   onDemoteWebinarParticipant,
-  onSetWebinarLink,
   onGetMeetingConfig,
   onUpdateMeetingConfig,
   onGetWebinarConfig,
@@ -915,6 +936,7 @@ export default function MeetsMainContent({
     ).length;
   }, [isWebinarQaOpen, webinarQaEntries, webinarQaSeenAt]);
   const handleToggleWebinarQa = useCallback(() => {
+    setActivityPanel(null);
     setIsWebinarQaOpen((previous) => !previous);
   }, []);
   const handleToggleWebinarHand = useCallback(() => {
@@ -928,6 +950,7 @@ export default function MeetsMainContent({
   const [isVideoEffectsOpen, setIsVideoEffectsOpen] = useState(false);
   const [isViewPanelOpen, setIsViewPanelOpen] = useState(false);
   const [isDeviceSettingsOpen, setIsDeviceSettingsOpen] = useState(false);
+  const [settingsInitialTab, setSettingsInitialTab] = useState<"video" | "audio">("video");
   const [isTranscriptOpen, setIsTranscriptOpen] = useState(false);
   const [isAiPanelOpen, setIsAiPanelOpen] = useState(false);
   const [transcriptInitialTab, setTranscriptInitialTab] = useState<
@@ -944,7 +967,7 @@ export default function MeetsMainContent({
   const [gameDockWidth, setGameDockWidth] = useState(
     GAME_DOCK_DEFAULT_WIDTH,
   );
-  const [showAndroidUpsell, setShowAndroidUpsell] = useState(false);
+  const androidUpsell = useAndroidUpsell();
   useEffect(() => {
     if (typeof window === "undefined") return;
     const mediaQuery = window.matchMedia("(min-width: 640px)");
@@ -965,22 +988,6 @@ export default function MeetsMainContent({
     onResize();
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
-  }, []);
-  useEffect(() => {
-    if (typeof navigator === "undefined" || typeof window === "undefined") return;
-    const isAndroid = /android/i.test(navigator.userAgent);
-    const dismissed = window.localStorage.getItem(
-      "conclave_android_upsell_dismissed",
-    );
-    if (isAndroid && !dismissed) {
-      setShowAndroidUpsell(true);
-    }
-  }, []);
-  const dismissAndroidUpsell = useCallback(() => {
-    setShowAndroidUpsell(false);
-    if (typeof window !== "undefined") {
-      window.localStorage.setItem("conclave_android_upsell_dismissed", "1");
-    }
   }, []);
   const [devPresentationStream, setDevPresentationStream] =
     useState<MediaStream | null>(null);
@@ -1328,24 +1335,12 @@ export default function MeetsMainContent({
     setParticipantAudioBlocked(false);
     setParticipantAudioPlaybackAttempt(0);
   }, [isJoined]);
-  const mentionableParticipants = useMemo(
+  const peopleInChat = useMemo(
     () =>
-      nonSystemParticipants
-        .filter((participant) => participant.userId !== currentUserId)
-        .map((participant) => {
-          const displayName = formatDisplayName(
-            resolveDisplayName(participant.userId),
-          );
-          return {
-            userId: participant.userId,
-            displayName,
-            mentionToken: getMentionTokenForParticipant(
-              participant.userId,
-              displayName,
-            ),
-          };
-        })
-        .sort((left, right) => left.displayName.localeCompare(right.displayName)),
+      [
+        currentUserId,
+        ...nonSystemParticipants.filter(({ isLeaving }) => !isLeaving).map(({ userId }) => userId),
+      ].map((userId) => ({ userId, displayName: resolveDisplayName(userId) })),
     [nonSystemParticipants, currentUserId, resolveDisplayName],
   );
   const handleToggleParticipants = useCallback(() => {
@@ -1370,10 +1365,11 @@ export default function MeetsMainContent({
     isChatOpenRef.current = isChatOpen;
   }, [isChatOpen]);
 
-  const handleOpenParticipants = useCallback(() => {
+  const closeSecondaryPanels = useCallback(() => {
     if (isChatOpenRef.current) {
       toggleChat();
     }
+    setIsParticipantsOpen(false);
     setIsHostControlsOpen(false);
     setIsVideoEffectsOpen(false);
     setIsViewPanelOpen(false);
@@ -1381,8 +1377,12 @@ export default function MeetsMainContent({
     setIsTranscriptOpen(false);
     setIsAiPanelOpen(false);
     setActivityPanel(null);
-    setIsParticipantsOpen(true);
   }, [toggleChat, setIsParticipantsOpen]);
+
+  const handleOpenParticipants = useCallback(() => {
+    closeSecondaryPanels();
+    setIsParticipantsOpen(true);
+  }, [closeSecondaryPanels, setIsParticipantsOpen]);
 
   const handleCloseParticipants = useCallback(
     () => setIsParticipantsOpen(false),
@@ -1391,15 +1391,21 @@ export default function MeetsMainContent({
 
   const handleToggleGames = useCallback(() => {
     const opening = !isGamesOpen;
-    if (opening) setIsAppsOpen(false);
+    if (opening) {
+      closeSecondaryPanels();
+      setIsAppsOpen(false);
+    }
     setIsGamesOpen(opening);
-  }, [isGamesOpen]);
+  }, [closeSecondaryPanels, isGamesOpen]);
 
   const handleToggleApps = useCallback(() => {
     const opening = !isAppsOpen;
-    if (opening) setIsGamesOpen(false);
+    if (opening) {
+      closeSecondaryPanels();
+      setIsGamesOpen(false);
+    }
     setIsAppsOpen(opening);
-  }, [isAppsOpen]);
+  }, [closeSecondaryPanels, isAppsOpen]);
 
   useEffect(() => {
     if (isGameActive) {
@@ -1418,6 +1424,10 @@ export default function MeetsMainContent({
     isTranscriptOpen ||
     isAiPanelOpen ||
     activityPanel !== null;
+  if (isSecondaryPanelOpen && (isGamesOpen || isAppsOpen)) {
+    setIsGamesOpen(false);
+    setIsAppsOpen(false);
+  }
   const isGameDockPresent = isGameActive || isGamesOpen || isAppsOpen;
   const gameDockOffset =
     canReserveDockedPanel && isSecondaryPanelOpen ? DOCKED_PANEL_WIDTH : 0;
@@ -1527,12 +1537,9 @@ export default function MeetsMainContent({
     setIsViewPanelOpen(false);
   }, []);
 
-  const handleToggleDeviceSettings = useCallback(() => {
-    const opening = !isDeviceSettingsOpen;
-    if (opening && isChatOpenRef.current) {
-      toggleChat();
-    }
-    if (opening) {
+  const openDeviceSettings = useCallback(
+    (tab: "video" | "audio") => {
+      if (isChatOpenRef.current) toggleChat();
       setIsParticipantsOpen(false);
       setIsHostControlsOpen(false);
       setIsVideoEffectsOpen(false);
@@ -1540,9 +1547,16 @@ export default function MeetsMainContent({
       setIsTranscriptOpen(false);
       setIsAiPanelOpen(false);
       setActivityPanel(null);
-    }
-    setIsDeviceSettingsOpen(opening);
-  }, [isDeviceSettingsOpen, setIsParticipantsOpen, toggleChat]);
+      setSettingsInitialTab(tab);
+      setIsDeviceSettingsOpen(true);
+    },
+    [setIsParticipantsOpen, toggleChat],
+  );
+
+  const handleToggleDeviceSettings = useCallback(() => {
+    if (isDeviceSettingsOpen) setIsDeviceSettingsOpen(false);
+    else openDeviceSettings("video");
+  }, [isDeviceSettingsOpen, openDeviceSettings]);
 
   const handleCloseDeviceSettings = useCallback(() => {
     setIsDeviceSettingsOpen(false);
@@ -1599,6 +1613,7 @@ export default function MeetsMainContent({
       const opening = activityPanel !== panel;
       if (opening) {
         if (isChatOpenRef.current) toggleChat();
+        setIsWebinarQaOpen(false);
         setIsParticipantsOpen(false);
         setIsHostControlsOpen(false);
         setIsVideoEffectsOpen(false);
@@ -1632,16 +1647,17 @@ export default function MeetsMainContent({
   );
   const polls = useMeetingPolls({
     hold: reconnectHold,
-    isWebinarAttendee,
     onPollStarted: handlePollStarted,
   });
+  const { pollDraft, setPollDraft, launchingPoll, questionDraft, setQuestionDraft, askingQuestion } =
+    useMeetingDrafts({ isJoined, pollsConnection: polls.connection, qaConnection: meetingQa.connection });
   const authorityRuntime = useAuthorityRuntime();
   const isPollsAvailable = polls.isAvailable;
   const isPollsOpen = activityPanel === "polls" && isPollsAvailable;
   const awaitsVote = (poll: (typeof polls.polls)[number]) =>
     poll.status === "open" && poll.myVote.length === 0;
-  const hasPollAwaitingVote =
-    !isAdmin && polls.canVote && polls.polls.some(awaitsVote);
+  const pollsToAnswer = polls.canVote ? polls.polls.filter(awaitsVote).length : 0;
+  const hasPollAwaitingVote = !isAdmin && pollsToAnswer > 0;
   const startedPollStillOpen =
     startedPoll !== null &&
     polls.canVote &&
@@ -1963,22 +1979,35 @@ export default function MeetsMainContent({
       ? (isSecondaryPanelOpen ? DOCKED_PANEL_WIDTH : 0) +
         (isGameDockPresent ? gameDockWidth : 0)
       : 0;
-  const webinarQaReserve =
-    isWebinarAttendee && isWebinarQaOpen && canReserveDockedPanel
-      ? WEBINAR_QA_PANEL_WIDTH
-      : 0;
+  const isWebinarPanelOpen =
+    isWebinarAttendee && (isWebinarQaOpen || isPollsOpen);
+  const webinarPanelReserve =
+    isWebinarPanelOpen && canReserveDockedPanel ? DOCKED_PANEL_WIDTH : 0;
   const isFullScreenPanelOpen =
     isJoined &&
     !canReserveDockedPanel &&
-    (isWebinarAttendee ? isWebinarQaOpen : isSecondaryPanelOpen || isGameDockPresent);
+    (isWebinarAttendee ? isWebinarPanelOpen : isSecondaryPanelOpen || isGameDockPresent);
   const controlsDockRef = useRef<HTMLDivElement>(null);
   const controlsDockSize = useElementSize(
     controlsDockRef,
     isJoined && !isWebinarAttendee,
   );
+  const shareFullscreen = useShareFullscreen(
+    isJoined &&
+      !isWebinarAttendee &&
+      !isLocalPresenter &&
+      !meetingAppOwnsStage &&
+      !sharedBrowserStage &&
+      Boolean(effectivePresentationStream),
+    controlsDockRef,
+  );
   const mainContentStyle =
     isJoined && !isWebinarAttendee
-      ? { paddingRight: `calc(1rem + ${dockedPanelReserve}px)` }
+      ? {
+          paddingRight: shareFullscreen.isOpen
+            ? dockedPanelReserve
+            : `calc(1rem + ${dockedPanelReserve}px)`,
+        }
       : undefined;
   const stageWidth = viewportWidth - dockedPanelReserve;
   const isControlsBarTight = !isMobile && isJoined && stageWidth < 900;
@@ -1991,6 +2020,13 @@ export default function MeetsMainContent({
     isAudioOnly: viewSettings.audioOnlyMode,
     connectionStats,
   });
+  const isShowingTogether =
+    Boolean(activeScreenShareId) ||
+    isScreenSharing ||
+    Boolean(browserState?.active) ||
+    isGameActive ||
+    Boolean(appsState.activeAppId);
+  const holdTips = isCallStruggling || isShowingTogether;
   const openWhiteboard = useCallback(() => {
     void handleOpenWhiteboard();
   }, [handleOpenWhiteboard]);
@@ -2028,7 +2064,7 @@ export default function MeetsMainContent({
           onDismiss: onClearBrowserError,
         }
       : null,
-    startedPollStillOpen && !isPollsOpen && startedPoll
+    startedPollStillOpen && !isPollsOpen && !isWebinarAttendee && startedPoll
       ? {
           id: `poll-${startedPoll.id}`,
           label: "Poll",
@@ -2058,11 +2094,11 @@ export default function MeetsMainContent({
     isMuted,
     isMicrophoneUnmuteDisabled: isParticipantMicrophoneActivationBlocked,
     isMicrophoneStarting,
+    mutedTalkNote,
     isCameraOff,
     isCameraEnableDisabled: isParticipantCameraActivationBlocked,
     isAudioOnly: viewSettings.audioOnlyMode,
     isScreenSharing,
-    activeScreenShareId,
     isChatOpen,
     isTranscriptOpen,
     isTranscriptLive: transcript.isLive,
@@ -2072,7 +2108,8 @@ export default function MeetsMainContent({
     reactionOptions,
     onToggleMute: toggleMute,
     onToggleCamera: toggleCamera,
-    onToggleScreenShare: toggleScreenShare,
+    onToggleScreenShare: screenShareBlock === "unsupported" ? undefined : toggleScreenShare,
+    screenShareBlock,
     onToggleChat: handleToggleChat,
     onToggleTranscript: handleToggleTranscript,
     isAiSettingsOpen: isAiPanelOpen,
@@ -2081,6 +2118,8 @@ export default function MeetsMainContent({
     onSendReaction: sendReaction,
     onLeave: leaveRoom,
     onEndForEveryone: endRoomForEveryone ? handleEndRoomForEveryone : undefined,
+    hasOthersInCall:
+      nonSystemParticipants.length > 0 || (webinarConfig?.attendeeCount ?? 0) > 0,
     selectedAudioInputDeviceId,
     selectedAudioOutputDeviceId,
     selectedVideoInputDeviceId,
@@ -2139,7 +2178,7 @@ export default function MeetsMainContent({
     hasActiveApp: Boolean(appsState.activeAppId),
     hasAppWaiting: hasPollAwaitingVote || hasUnseenQuestion,
     isToastShowing: isJoined && toasts.some(Boolean),
-    isCallStruggling,
+    holdTips,
     onToggleApps: handleToggleApps,
     isDevPlaygroundEnabled,
     isDevPlaygroundActive,
@@ -2157,8 +2196,6 @@ export default function MeetsMainContent({
     onClosePopout,
     webinarConfig,
     webinarRole,
-    webinarLink,
-    onSetWebinarLink,
     onGetMeetingConfig,
     onUpdateMeetingConfig,
     onGetWebinarConfig,
@@ -2166,18 +2203,38 @@ export default function MeetsMainContent({
     onGenerateWebinarLink,
     onRotateWebinarLink,
   };
+  const pollsPanel = isPollsOpen ? (
+    <PollsPanel
+      draft={pollDraft}
+      onDraftChange={setPollDraft}
+      launching={launchingPoll}
+      polls={polls.polls}
+      isHost={polls.canManage}
+      canVote={polls.canVote}
+      voteNeedsIdentity={polls.voteNeedsIdentity}
+      onClose={handleTogglePolls}
+      onCreate={polls.createPoll}
+      onVote={polls.vote}
+      onEnd={polls.endPoll}
+      onShare={polls.shareResults}
+      onExport={polls.exportCsv}
+      waiting={polls.waiting}
+      connection={polls.connection}
+    />
+  ) : null;
   return (
     <div
       data-reconnecting={isRecoveringMeeting || undefined}
       className={`flex-1 flex flex-col relative ${
         isJoined
-          ? isWebinarAttendee
+          ? isWebinarAttendee || shareFullscreen.isOpen
             ? "overflow-hidden p-0"
             : "overflow-hidden p-4"
           : "overflow-y-auto p-0"
       }`}
       style={mainContentStyle}
     >
+      <MeetsHeader isJoined={isJoined} />
       {isJoined && !isWebinarAttendee ? (
         <MeetingAnnouncer
           isLive={connectionState === "joined"}
@@ -2189,7 +2246,7 @@ export default function MeetsMainContent({
       ) : null}
       {isJoined ? (
         <InCallNoticeSlot
-          rightInset={isWebinarAttendee ? webinarQaReserve : dockedPanelReserve}
+          rightInset={isWebinarAttendee ? webinarPanelReserve : dockedPanelReserve}
           bottomInset={
             controlsDockSize
               ? controlsDockSize.height + NOTICE_CONTROLS_CLEARANCE_PX
@@ -2206,8 +2263,34 @@ export default function MeetsMainContent({
           <ConnectionBanner
             state={connectionState}
             isOffline={isNetworkOffline}
+            isReconnecting={isReconnecting}
             serverRestartNotice={serverRestartNotice}
           />
+          <SecondDeviceSoundNotice
+            isSecondDevice={entry.isSecondDevice}
+            onDismiss={entry.onSecondDeviceNoticeDismiss}
+          />
+          <InCallNotice show={silentMicrophone.isShown && !isDeviceSettingsOpen}>
+            <InCallNoticeCard
+              tone="warning"
+              icon={Mic}
+              title="No sound from your microphone"
+              actionLabel="Change"
+              onAction={() => openDeviceSettings("audio")}
+              onDismiss={silentMicrophone.dismiss}
+            />
+          </InCallNotice>
+          <InCallNotice show={stoppedCamera.isShown && !isDeviceSettingsOpen}>
+            <InCallNoticeCard
+              tone="warning"
+              icon={Video}
+              title={NO_PICTURE_FROM_CAMERA}
+              actionLabel={stoppedCamera.hasOtherCamera ? "Change" : "Try again"}
+              onAction={stoppedCamera.hasOtherCamera ? () => openDeviceSettings("video") : stoppedCamera.tryAgain}
+              onDismiss={stoppedCamera.dismiss}
+            />
+          </InCallNotice>
+          <InCallNotice show={Boolean(connectedDeviceNotice)}>{connectedDeviceNotice}</InCallNotice>
           <InCallNotice show={!isWebinarAttendee && participantAudioBlocked}>
             <InCallNoticeCard
               tone="warning"
@@ -2235,15 +2318,12 @@ export default function MeetsMainContent({
             />
           ) : null}
           <InCallNotice show={viewSettings.audioOnlyMode}>
-            <InCallNoticeCard
-              icon={Headphones}
-              title="Audio-only mode is on"
-              actionLabel="Turn off"
-              onAction={() =>
-                onViewSettingsChange((current) => ({
-                  ...current,
-                  audioOnlyMode: false,
-                }))
+            <AudioOnlyNotice
+              hiddenPresenterName={hiddenPresenterName}
+              isStageTaken={meetingAppOwnsStage || sharedBrowserOwnsStage}
+              onShowScreen={onShowHiddenScreenShare}
+              onTurnOff={() =>
+                onViewSettingsChange((current) => ({ ...current, audioOnlyMode: false }))
               }
             />
           </InCallNotice>
@@ -2420,6 +2500,7 @@ export default function MeetsMainContent({
             mediaError={mediaError}
             setupNotice={setupNotice}
             initialMedia={prejoinInitialMedia}
+            isRejoinPending={isRejoinPending}
             onInitialMediaUsed={onPrejoinInitialMediaUsed}
             onDismissSetupNotice={onDismissSetupNotice}
             videoEffects={videoEffects}
@@ -2435,11 +2516,7 @@ export default function MeetsMainContent({
           />
         )
       ) : isWebinarAttendee ? (
-        <div
-          ref={webinarViewRef}
-          className="webinar-view relative flex min-h-0 flex-1 flex-col overflow-hidden bg-[#18181b]"
-          style={{ marginRight: webinarQaReserve }}
-        >
+        <WebinarView viewRef={webinarViewRef} panelWidth={webinarPanelReserve}>
           <div
             className="pointer-events-none h-0 w-0 overflow-hidden"
             aria-hidden={true}
@@ -2518,6 +2595,9 @@ export default function MeetsMainContent({
             isQaOpen={isWebinarQaOpen}
             unseenQaCount={unseenWebinarQaCount}
             onToggleQa={handleToggleWebinarQa}
+            isPollsOpen={isPollsOpen}
+            pollsToAnswer={pollsToAnswer}
+            onTogglePolls={isPollsAvailable ? handleTogglePolls : undefined}
             isHandRaised={isWebinarHandRaised}
             onToggleHand={
               onSetWebinarHandRaised ? handleToggleWebinarHand : undefined
@@ -2528,6 +2608,9 @@ export default function MeetsMainContent({
 
           {isWebinarQaOpen && isWebinarQaEnabled ? (
             <QaPanel
+              draft={questionDraft}
+              onDraftChange={setQuestionDraft}
+              asking={askingQuestion}
               audience="webinar"
               entries={webinarQaEntries}
               qaEnabled={isWebinarQaEnabled}
@@ -2542,6 +2625,8 @@ export default function MeetsMainContent({
               connection={meetingQa.connection}
             />
           ) : null}
+
+          {pollsPanel}
 
           {webinarStageInvite &&
           onAcceptWebinarStageInvite &&
@@ -2576,10 +2661,8 @@ export default function MeetsMainContent({
               </div>
             </div>
           )}
-        </div>
-      ) : ActiveMeetingApp &&
-        !isWatchHiddenLocally &&
-        (!isDevPlaygroundActive || isDevPlaygroundEnabled) ? (
+        </WebinarView>
+      ) : ActiveMeetingApp && meetingAppOwnsStage ? (
         <MeetingAppLayout
           stageId="app"
           fullStageBelowLarge
@@ -2665,6 +2748,7 @@ export default function MeetsMainContent({
           getDisplayName={resolveDisplayName}
           sidePanelReserve={dockedPanelReserve}
           isMobile={isMobile}
+          shareFullscreen={isLocalPresenter ? undefined : shareFullscreen}
           soloInvite={
             invitePhase ? (
               <MeetingInvite
@@ -2681,8 +2765,9 @@ export default function MeetsMainContent({
 
       {!isWebinarAttendee && (
         <AndroidUpsellSheet
-          isOpen={showAndroidUpsell}
-          onClose={dismissAndroidUpsell}
+          isOpen={androidUpsell.isShown}
+          onClose={androidUpsell.dismiss}
+          meetingPath={storeAppPath(buildMeetingPath({ roomCode: roomId, clientId: clientId ?? "" }), clientId)}
         />
       )}
 
@@ -2704,17 +2789,29 @@ export default function MeetsMainContent({
           <div
             ref={controlsDockRef}
             data-in-call-controls
-            className="safe-area-pb flex w-full flex-col items-center gap-2"
+            inert={shareFullscreen.isChromeHidden}
+            className={`flex flex-col items-center gap-2 ${
+              shareFullscreen.isOpen
+                ? `absolute inset-x-0 bottom-0 z-30 bg-[#18181b] px-4 pt-3 pb-[calc(env(safe-area-inset-bottom,0px)+12px)] transition-opacity duration-200 motion-reduce:transition-none ${
+                    shareFullscreen.isChromeHidden ? "opacity-0" : ""
+                  }`
+                : "safe-area-pb w-full"
+            }`}
+            style={shareFullscreen.isOpen ? { right: dockedPanelReserve } : undefined}
           >
             <ControlsBar {...controlsBarProps} />
-            <CommandPalette
-              controls={controlsBarProps}
-              clientId={clientId}
-              onSendChatMessage={handleSendChat}
-            />
-            <ShortcutsHelpDialog />
           </div>
         ))}
+      {isJoined && !isWebinarAttendee ? (
+        <>
+          <CommandPalette
+            controls={controlsBarProps}
+            clientId={clientId}
+            onSendChatMessage={handleSendChat}
+          />
+          <ShortcutsHelpDialog />
+        </>
+      ) : null}
 
       {/* Apps covers a running game while it is open, so the panel apps
           stay reachable. The game goes on underneath and is back when Apps
@@ -2772,7 +2869,7 @@ export default function MeetsMainContent({
             isDmEnabled={isDmEnabled}
             areImageAttachmentsEnabled={areImageAttachmentsEnabled}
             isAdmin={isAdmin}
-            mentionableParticipants={mentionableParticipants}
+            people={peopleInChat}
             replyTarget={replyTarget}
             onReply={onReplyToMessage}
             onToggleReaction={onToggleMessageReaction}
@@ -2788,7 +2885,7 @@ export default function MeetsMainContent({
             onSubmitAssistantApiKey={onSubmitAssistantApiKey}
             onCancelAssistantApiKey={onCancelAssistantApiKey}
             onAssistantToolApproval={onAssistantToolApproval}
-            isCallStruggling={isCallStruggling}
+            holdTips={holdTips}
           />
         </MeetingPanelBoundary>
       )}
@@ -2811,25 +2908,13 @@ export default function MeetsMainContent({
         </MeetingPanelBoundary>
       )}
 
-      {isJoined && isPollsOpen && (
-        <PollsPanel
-          polls={polls.polls}
-          isHost={polls.canManage}
-          canVote={polls.canVote}
-          voteNeedsIdentity={polls.voteNeedsIdentity}
-          onClose={handleTogglePolls}
-          onCreate={polls.createPoll}
-          onVote={polls.vote}
-          onEnd={polls.endPoll}
-          onShare={polls.shareResults}
-          onExport={polls.exportCsv}
-          waiting={polls.waiting}
-          connection={polls.connection}
-        />
-      )}
+      {isJoined && !isWebinarAttendee ? pollsPanel : null}
 
       {isJoined && isMeetingQaOpen && (
         <QaPanel
+          draft={questionDraft}
+          onDraftChange={setQuestionDraft}
+          asking={askingQuestion}
           audience="meeting"
           entries={webinarQaEntries}
           qaEnabled
@@ -2866,6 +2951,7 @@ export default function MeetsMainContent({
           onPendingUserStale={handlePendingUserStale}
           hostUserId={hostUserId}
           hostUserIds={hostUserIds}
+          ownerUserIds={ownerUserIds}
           webinarEnabled={Boolean(webinarConfig?.enabled)}
           webinarAttendeeCount={webinarConfig?.attendeeCount ?? 0}
           webinarQaEntries={webinarQaEntries}
@@ -2905,12 +2991,12 @@ export default function MeetsMainContent({
             }
             isParticipantVideoAllowed={isParticipantVideoAllowed}
             onToggleParticipantVideoAllowed={onToggleParticipantVideoAllowed}
+            isParticipantScreenShareAllowed={isParticipantScreenShareAllowed}
+            onToggleParticipantScreenShareAllowed={onToggleParticipantScreenShareAllowed}
             meetingConfig={meetingConfig}
             onGetMeetingConfig={onGetMeetingConfig}
             onUpdateMeetingConfig={onUpdateMeetingConfig}
             webinarConfig={webinarConfig}
-            webinarLink={webinarLink}
-            onSetWebinarLink={onSetWebinarLink}
             onGetWebinarConfig={onGetWebinarConfig}
             onUpdateWebinarConfig={onUpdateWebinarConfig}
             onGenerateWebinarLink={onGenerateWebinarLink}
@@ -2983,6 +3069,7 @@ export default function MeetsMainContent({
                 connectionStats,
                 isCameraPermissionBlocked,
                 onOpenEffects: isCameraPermissionBlocked ? undefined : handleToggleVideoEffects,
+                initialTab: settingsInitialTab,
                 onClose: handleCloseDeviceSettings,
               }
             : null

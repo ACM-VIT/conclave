@@ -30,7 +30,6 @@ const inCall: ControlsBarProps = {
   isMuted: false,
   isCameraOff: true,
   isScreenSharing: false,
-  activeScreenShareId: null,
   isChatOpen: false,
   unreadCount: 0,
   isHandRaised: false,

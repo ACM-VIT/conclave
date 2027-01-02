@@ -72,6 +72,7 @@ private struct ScreenShareBroadcastPicker: UIViewRepresentable {
 
 final class ScreenSharePickerHostView: UIView, UIGestureRecognizerDelegate {
     static let accessibilityIdentifierValue = "control.screenShare.picker"
+    static let unseenButTouchableAlpha: CGFloat = 0.02
 
     let picker = RPSystemBroadcastPickerView(frame: CGRect(x: 0, y: 0, width: 52, height: 52))
     var onPress: ((Bool) -> Void)?
@@ -85,6 +86,7 @@ final class ScreenSharePickerHostView: UIView, UIGestureRecognizerDelegate {
         picker.preferredExtension = ScreenCaptureManager.broadcastExtensionBundleId
         picker.showsMicrophoneButton = false
         picker.tintColor = .clear
+        picker.alpha = Self.unseenButTouchableAlpha
         picker.backgroundColor = .clear
         picker.frame = bounds
         picker.autoresizingMask = [.flexibleWidth, .flexibleHeight]

@@ -12,6 +12,7 @@ struct NoticeLanesLayer: View {
     let stage: StagePresenter
     let forceScreenReader: Bool
     let installsSound: Bool
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     var body: some View {
         ZStack {
@@ -21,7 +22,7 @@ struct NoticeLanesLayer: View {
                 .accessibilitySortPriority(0.4)
         }
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
-        .ignoresSafeArea()
+        .ignoresSafeArea(edges: StageViewportPolicy.iOSStageReachesSides(compactHeight: verticalSizeClass == .compact) ? .all : .vertical)
         .environment(\.colorScheme, .dark)
         .onAppear {
             stage.setNoticePlatform(NoticePlatform.ios)
@@ -109,9 +110,14 @@ struct NoticeBannerView: View {
                                            identifier: "stage.banner." + notice.kind + "." + action.id, style: style,
                                            isEnabled: action.isEnabled,
                                            disabledHint: action.id == NoticeAction.retryRecovery ? ConclaveStrings.text("Retrying now") : "",
+                                           invite: action.id == NoticeAction.shareInvite ? inviteLink : nil,
                                            action: { perform(action.id, notice: notice) }))
         }
         return result
+    }
+
+    private var inviteLink: MeetingInviteLink? {
+        URL(string: stage.layout.inviteLink).map { MeetingInviteLink(url: $0, roomLabel: stage.capsule.title) }
     }
 
     private func perform(_ actionId: String, notice: MeetingNotice) {
@@ -151,13 +157,19 @@ struct NoticeBottomLanes: View {
 struct NoticeToastLane: View {
     let stage: StagePresenter
     let screenReader: Bool
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         let current = stage.toast
         let item = ChatPreviewPolicy.isChatPreview(current) ? nil : current.map { NoticeCopy.toastItem($0) }
         ZStack(alignment: .bottom) {
             ConclaveToastHost(item: item, isScreenReaderRunning: screenReader, identifier: "stage.toast",
-                              onAction: { shown in stage.performNoticeAction(noticeId: shown.id, actionId: shown.actionId) },
+                              onAction: { shown in
+                                  if shown.actionId == NoticeAction.openSettings, let url = URL(string: UIApplication.openSettingsURLString) {
+                                      openURL(url)
+                                  }
+                                  stage.performNoticeAction(noticeId: shown.id, actionId: shown.actionId)
+                              },
                               onDismiss: { id in stage.dismissNotice(id: id) })
             ChatPreviewToastHost(stage: stage, screenReader: screenReader)
         }
@@ -188,11 +200,7 @@ enum NoticeCopy {
         case NoticeKind.offline:
             return ConclaveStrings.text("You’re offline. We’ll reconnect when your connection is back.")
         case NoticeKind.reconnecting:
-            let title = ConclaveStrings.text("Reconnecting to the meeting…")
-            if notice.count > 0 {
-                return title + "\n" + ConclaveStrings.format("Attempt %lld of %lld", notice.count, notice.total)
-            }
-            return title
+            return ConclaveStrings.text("Reconnecting to the meeting…")
         case NoticeKind.serverRestart:
             if !notice.serverText.isEmpty { return notice.serverText }
             return ConclaveStrings.text("The meeting server is restarting. You’ll be reconnected automatically.")
@@ -223,17 +231,14 @@ enum NoticeCopy {
         case NoticeKind.voiceAssistant:
             return ConclaveStrings.format("The voice assistant is on. What you say, your name, the chat and live notes are sent to %@.",
                                           AIProviderPolicy.openAI)
+        case NoticeKind.invite:
+            return StageAloneText.status(StageAlonePhase(rawValue: notice.detail) ?? .nobodyYet)
         case NoticeKind.catchUp:
             return ConclaveStrings.format("Catch Up Minutes %lld", notice.count)
         case NoticeKind.audioOnly:
             return ConclaveStrings.text("Audio-only mode is on. Video is paused for you.")
         case NoticeKind.veryPoorConnection:
             return ConclaveStrings.text("Your connection is very poor. Audio may cut out.")
-        case NoticeKind.permission:
-            if notice.detail == MeetingNoticePolicy.permissionMicrophone {
-                return ConclaveStrings.text("Microphone access is off. Turn it on in Settings.")
-            }
-            return ConclaveStrings.text("Camera access is off. Turn it on in Settings.")
         default:
 
             return ""
@@ -256,6 +261,7 @@ enum NoticeCopy {
         case NoticeAction.endNow: return ConclaveStrings.text("End Now")
         case NoticeAction.vote: return ConclaveStrings.text("Vote")
         case NoticeAction.acknowledge: return ConclaveStrings.text("OK")
+        case NoticeAction.shareInvite: return ConclaveStrings.text("Share Invite")
         case NoticeAction.leave: return ConclaveStrings.text("Leave")
         case NoticeAction.expand: return expanded ? ConclaveStrings.text("Less") : ConclaveStrings.text("More")
         default: return ""
@@ -293,6 +299,8 @@ enum NoticeCopy {
             return ConclaveStrings.text("A host lowered your hand.")
         case NoticeKind.hostStoppedShare:
             return ConclaveStrings.text("A host stopped your screen share.")
+        case NoticeKind.presenterReplaced:
+            return ConclaveStrings.format("%@ is presenting now", notice.name)
         case NoticeKind.becameHost:
             return ConclaveStrings.text("You’re now a host.")
         case NoticeKind.lostHost:
@@ -304,6 +312,11 @@ enum NoticeCopy {
 
             if notice.detail == "flipCamera" { return ConclaveStrings.text("Couldn’t switch cameras. Try again.") }
             return ConclaveStrings.text("That didn’t go through. Try again.")
+        case NoticeKind.permission:
+            if notice.detail == MeetingActionKind.microphone.rawValue {
+                return ConclaveStrings.text("Microphone access is off")
+            }
+            return ConclaveStrings.text("Camera access is off")
         case NoticeKind.rateLimited:
             if notice.detail == "hand" { return ConclaveStrings.text("You’re raising your hand too quickly.") }
             return ConclaveStrings.text("You’re reacting too quickly.")

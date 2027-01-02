@@ -119,7 +119,7 @@ struct GameKitNotice: View {
     @ViewBuilder
     private var glyph: some View {
         switch kind {
-        case .privateView, .reconnecting:
+        case .privateView:
             ProgressView()
                 .tint(HostingTheme.token(DesignTokens.iosInCallText))
         case .failure:

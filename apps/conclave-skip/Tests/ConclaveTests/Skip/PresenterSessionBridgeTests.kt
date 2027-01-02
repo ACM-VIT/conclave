@@ -407,6 +407,12 @@ class PresenterSessionBridgeTests {
         assertEquals(MeetingErrorCategory.timedOut, typed.category)
         assertEquals("android.timedOut", typed.diagnosticCode)
 
+        for (category in listOf(MeetingErrorCategory.cameraPermission, MeetingErrorCategory.microphonePermission)) {
+            val refused = MeetingErrorClassifier.classify(MediaPermissionRefusal(category), context = MeetingErrorContext.media)
+            assertEquals(category, refused.category)
+            assertEquals("", refused.serverText)
+        }
+
         val draining = MeetingErrorClassifier.classify(httpStatus = 503, retryAfterSeconds = 5, serverMessage = "Meeting servers are draining. Try again shortly.", context = MeetingErrorContext.join)
         assertEquals(MeetingErrorCategory.serverRestarting, draining.category)
         assertEquals(5, draining.retryAfterSeconds)

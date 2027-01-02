@@ -12,10 +12,16 @@ import {
 export const deriveInCallAlerts = ({
   meetError,
   mediaPathHealth,
+  isCallCutOff,
 }: {
   meetError: MeetError | null;
   mediaPathHealth: MediaPathHealth;
-}): { mediaBlocked: boolean; error: MeetError | null } => ({
-  mediaBlocked: blockedMediaDirections(mediaPathHealth).length > 0,
-  error: meetError?.code === "NETWORK_BLOCKED" ? null : meetError,
-});
+  isCallCutOff: boolean;
+}): { mediaBlocked: boolean; isReconnecting: boolean; error: MeetError | null } => {
+  const mediaBlocked = blockedMediaDirections(mediaPathHealth).length > 0;
+  return {
+    mediaBlocked,
+    isReconnecting: isCallCutOff && !mediaBlocked,
+    error: meetError?.code === "NETWORK_BLOCKED" ? null : meetError,
+  };
+};

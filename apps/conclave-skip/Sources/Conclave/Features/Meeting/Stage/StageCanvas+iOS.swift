@@ -9,6 +9,8 @@ enum StageCanvasMetrics {
 
     static let trailingReserve: CGFloat = 64
 
+    static let panelFoot: CGFloat = barReserve + CGFloat(DesignTokens.space12)
+
 }
 
 struct StageSlotIdKey: LayoutValueKey {
@@ -23,6 +25,8 @@ struct StageCanvas: View {
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
 
     var body: some View {
         GeometryReader { proxy in
@@ -32,8 +36,10 @@ struct StageCanvas: View {
                 contentWidth: Double(proxy.size.width), contentHeight: Double(proxy.size.height), safeArea: safeArea,
                 regularWidth: horizontalSizeClass == .regular, compactHeight: verticalSizeClass == .compact,
                 topReserve: Double(StageCanvasMetrics.topReserve), barReserve: Double(StageCanvasMetrics.barReserve),
-                trailingReserve: Double(StageCanvasMetrics.trailingReserve)
+                trailingReserve: Double(StageCanvasMetrics.trailingReserve),
+                controlsStay: stage.controlsStay || voiceOver || switchControl
             )
+            let sides = StageViewportPolicy.iOSSideInsets(safeArea: safeArea, compactHeight: verticalSizeClass == .compact)
             let layout = stage.layout
             let frames = StageLayoutPolicy.frames(viewport: viewport, kind: layout.kind, slots: layout.slots, selfCorner: layout.selfCorner)
             StageSlotLayout(frames: frames) {
@@ -47,7 +53,7 @@ struct StageCanvas: View {
             }
             .frame(width: CGFloat(viewport.width), height: CGFloat(viewport.height))
             .position(x: proxy.size.width / 2 + (layoutDirection == .rightToLeft ? -1 : 1)
-                          * (proxy.safeAreaInsets.trailing - proxy.safeAreaInsets.leading) / 2,
+                          * CGFloat(sides.trailing - sides.leading) / 2,
                       y: proxy.size.height / 2 + (proxy.safeAreaInsets.bottom - proxy.safeAreaInsets.top) / 2)
             .contentShape(Rectangle())
             .onTapGesture {

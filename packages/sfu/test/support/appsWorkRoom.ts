@@ -10,6 +10,7 @@ import { LocalRoomRegistry } from "../../server/roomRegistry.js";
 import { createConnectionContext } from "../../server/socket/context.js";
 import { registerAppsHandlers } from "../../server/socket/handlers/appsHandlers.js";
 import { RATE_LIMITS } from "../../server/socket/rateLimit.js";
+import { stageChannelOf } from "../../server/socket/stageChannel.js";
 import { createSfuState } from "../../server/state.js";
 import type { AppsState } from "../../types.js";
 
@@ -118,7 +119,7 @@ export const makeWorkRooms = () => {
   const io = {
     to: (channel: string) => ({
       emit: (event: string, payload: unknown) => {
-        for (const peer of peers.values()) if (peer.channel === channel) peer.deliver(event, payload, false);
+        for (const peer of peers.values()) if (peer.hears(channel)) peer.deliver(event, payload, false);
       },
     }),
   } as unknown as SocketIOServer;
@@ -181,7 +182,7 @@ export const makeWorkRooms = () => {
       to: (channel: string) => ({
         emit: (event: string, payload: unknown) => {
           for (const other of peers.values()) {
-            if (other.id !== id && other.channel === channel) other.deliver(event, payload, false);
+            if (other.id !== id && other.hears(channel)) other.deliver(event, payload, false);
           }
         },
       }),
@@ -228,9 +229,7 @@ export const makeWorkRooms = () => {
       get connected() {
         return connected;
       },
-      get channel() {
-        return room.channelId;
-      },
+      hears: (channel: string) => channel === room.channelId || channel === stageChannelOf(room.channelId),
       get roomId() {
         return roomId;
       },

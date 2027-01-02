@@ -53,6 +53,10 @@ enum MeetingErrorClassifier {
             return typed(ScreenShareFailurePolicy.category(shareError.failure), context: context,
                          code: ScreenShareFailurePolicy.diagnosticCode(shareError.failure))
         }
+        if let refusal = error as? JoinRefusal, let notice = refusal.endNotice, context == .rejoin || notice == refusal.message {
+            return ClassifiedError(category: .roomEnded, context: context, serverText: cleanServerText(notice),
+                                   diagnosticCode: "join.roomEnded", retryAfterSeconds: 0)
+        }
         if let http = error as? MeetingHTTPStatusError {
             return classify(
                 httpStatus: http.statusCode,
@@ -133,7 +137,7 @@ enum MeetingErrorClassifier {
             return typed(category, context: context, code: "android." + androidCategory)
         }
         #endif
-        return classify(serverMessage: error.localizedDescription, context: context)
+        return classify(serverMessage: error.sentence, context: context)
     }
 
     static func classifyMediaPermission(context: MeetingErrorContext, device: MeetingMediaDevice) -> ClassifiedError {
@@ -182,7 +186,8 @@ enum MeetingErrorClassifier {
         } else if httpStatus == 404 {
             category = specific ? byMessage.category : .roomNotFound
         }
-        let retry = (category == .serverBusy || category == .serverRestarting) ? max(0, retryAfterSeconds) : 0
+        let waits = category == .serverBusy || category == .serverRestarting || category == .rateLimited
+        let retry = waits ? max(0, retryAfterSeconds) : 0
         return ClassifiedError(
             category: category,
             context: context,

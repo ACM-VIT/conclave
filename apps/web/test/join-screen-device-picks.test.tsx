@@ -494,7 +494,7 @@ describe.each(KINDS)("before the browser shows device names (%s)", (kind) => {
 });
 
 it("opens the devices the call was using when the person comes back with both on", async () => {
-  saveRejoinIntent(ROOM, { isMicOn: true, isCameraOn: true, isAudioOnly: false, microphoneId: "mic-b", cameraId: "cam-b" });
+  saveRejoinIntent(ROOM, { by: "press", personId: "member", isMicOn: true, isCameraOn: true, isAudioOnly: false, microphoneId: "mic-b", cameraId: "cam-b" });
   await openCard();
 
   expect(live("audio")).toEqual(["mic-b"]);
@@ -502,13 +502,35 @@ it("opens the devices the call was using when the person comes back with both on
 });
 
 it("replaces only the unplugged one of two carried devices", async () => {
-  saveRejoinIntent(ROOM, { isMicOn: true, isCameraOn: true, isAudioOnly: false, microphoneId: "mic-b", cameraId: "cam-b" });
+  saveRejoinIntent(ROOM, { by: "press", personId: "member", isMicOn: true, isCameraOn: true, isAudioOnly: false, microphoneId: "mic-b", cameraId: "cam-b" });
   plugged.audio = ["mic-a"];
   await openCard();
 
   expect(live("audio")).toEqual(["mic-a"]);
   expect(live("video")).toEqual(["cam-b"]);
   expect(picks).toEqual({ audio: "mic-a", video: "cam-b" });
+});
+
+it("explains how to allow the devices when the browser refuses a second time without blocking them", async () => {
+  permission = { audio: "prompt", video: "prompt" };
+  const allows = getUserMedia.getMockImplementation()!;
+  getUserMedia.mockRejectedValue(failure("NotAllowedError"));
+  try {
+    await openCard();
+    await click("Allow microphone and camera");
+    expect(document.body.textContent).toContain("Permission needed");
+    expect(document.body.textContent).not.toContain("Your browser is blocking");
+
+    await click("Allow microphone and camera");
+    expect(document.body.textContent).toContain("Your browser is blocking your camera and microphone");
+  } finally {
+    getUserMedia.mockImplementation(allows);
+  }
+
+  await click("Try again");
+  expect(document.body.textContent).not.toContain("Your browser is blocking");
+  expect(live("audio")).toHaveLength(1);
+  expect(live("video")).toHaveLength(1);
 });
 
 it("records a camera in audio-only mode and shows the blocked help there", async () => {

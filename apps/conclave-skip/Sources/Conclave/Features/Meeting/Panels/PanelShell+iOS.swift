@@ -39,6 +39,34 @@ extension EnvironmentValues {
     }
 }
 
+private struct PanelFootKey: EnvironmentKey {
+    static let defaultValue: CGFloat? = nil
+}
+
+extension EnvironmentValues {
+    var panelFoot: CGFloat? {
+        get { self[PanelFootKey.self] }
+        set { self[PanelFootKey.self] = newValue }
+    }
+}
+
+struct PanelFootRoom: ViewModifier {
+    @Environment(\.panelFoot) private var foot
+
+    func body(content: Content) -> some View {
+        content
+            .safeAreaPadding(.bottom, foot ?? 0)
+            .ignoresSafeArea(foot == nil ? [] : .keyboard)
+    }
+}
+
+extension View {
+    func panelDestination<Page: Hashable, Destination: View>(for page: Page.Type,
+                                                             @ViewBuilder destination: @escaping (Page) -> Destination) -> some View {
+        navigationDestination(for: page) { destination($0).modifier(PanelFootRoom()) }
+    }
+}
+
 struct PanelShell<Content: View, Page: Hashable>: View {
     let title: String
     let presentation: PanelPresentation
@@ -111,6 +139,7 @@ struct PanelShell<Content: View, Page: Hashable>: View {
 
     private var root: some View {
         content()
+            .modifier(PanelFootRoom())
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .modifier(PanelBarMinimization())

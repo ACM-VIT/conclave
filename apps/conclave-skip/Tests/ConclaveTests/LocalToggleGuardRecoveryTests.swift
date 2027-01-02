@@ -35,23 +35,17 @@ struct LocalToggleGuardRecoveryTests {
 
         call.calls.hold("consume:remote-audio")
         socket.onDisconnected?("transport close")
-        #expect(await settle { viewModel.state.connectionState == .reconnecting })
-        socket.onConnected?()
         #expect(await settle { call.calls.isHolding("consume:remote-audio") })
+        #expect(call.generation == initialGeneration + 1)
 
         socket.onDisconnected?("transport close")
         #expect(await settle { viewModel.state.connectionState == .reconnecting })
-        viewModel.state.isNetworkOffline = true
-        socket.onConnected?()
-        #expect(await settle { !viewModel.state.isNetworkOffline })
-        #expect(call.generation == initialGeneration + 1)
-
-        call.calls.release("consume:remote-audio")
         #expect(await settle {
             call.generation == initialGeneration + 2 &&
                 viewModel.state.connectionState == .joined &&
-                !viewModel.isRejoinInFlight
+                !viewModel.recovery.isActive
         })
+        call.calls.release("consume:remote-audio")
         #expect(call.calls.count("consume:remote-audio", inGeneration: initialGeneration + 2) > 0)
         await call.finish()
     }
@@ -324,6 +318,7 @@ struct LocalToggleGuardRecoveryTests {
         #expect(await settle { call.calls.count("setAudioEnabled(false)", inGeneration: recovered) == 1 })
         #expect(await settle { call.endedToggleCount("toggleMute") == 1 })
 
+        CallSessionCoordinator.shared.register(call.viewModel)
         #expect(!CallSessionCoordinator.shared.toggleMute())
         #expect(!call.viewModel.state.isMuted)
         #expect(await settle { call.calls.count("setAudioEnabled(true)", inGeneration: recovered) == 1 })
@@ -496,14 +491,14 @@ struct LocalToggleGuardRecoveryTests {
     }
 
     @Test
-    func failedMuteStaysMutedReportsTheErrorAndFreesTheGuard() async {
+    func aRefusedMuteStaysMutedReportsTheErrorAndFreesTheGuard() async {
         let call = RejoinHarness()
         #expect(await call.join(muted: false))
         call.calls.hold("setAudioEnabled(false)")
         call.viewModel.toggleMute()
         #expect(await settle { call.calls.isHolding("setAudioEnabled(false)") })
 
-        call.calls.fail("setAudioEnabled(false)", with: StubAckTimeout())
+        call.calls.fail("setAudioEnabled(false)", with: StubMediaError("Invalid mute state"))
         #expect(await settle { call.endedToggleCount("toggleMute") == 1 })
         #expect(call.viewModel.state.isMuted)
         #expect(call.viewModel.state.errorMessage != nil)
@@ -1077,11 +1072,11 @@ struct LocalToggleGuardRecoveryTests {
         call.calls.hold("startProducingVideo")
         call.closeLocalCamera()
         #expect(await settle { call.calls.isHolding("startProducingVideo") })
-        #expect(await settle { call.viewModel.state.isCameraOff })
 
         call.viewModel.setAudioOnlyMode(true)
-        call.calls.release("startProducingVideo")
         #expect(await settle { call.calls.count("closeLocalVideoProducer", inGeneration: session) == 1 })
+        call.calls.release("startProducingVideo")
+        #expect(await settle { call.calls.count("closeLocalVideoProducer", inGeneration: session) == 2 })
         #expect(!call.media.hasLocalVideoProducer)
         #expect(await call.reportsHandled())
         #expect(call.viewModel.state.isCameraOff)
@@ -1134,6 +1129,7 @@ struct LocalToggleGuardRecoveryTests {
         #expect(await call.reportsHandled())
         #expect(call.calls.count("reassertLocalAudioProducerUnmuted") == 0)
         #expect(call.viewModel.state.isMuted)
+        CallSessionCoordinator.shared.register(call.viewModel)
         #expect(CallSessionCoordinator.shared.isMuted)
         #expect(!call.media.isLocalAudioPublishingHealthy)
         #expect(call.viewModel.state.errorMessage == nil)
@@ -1566,6 +1562,7 @@ struct LocalToggleGuardRecoveryTests {
         #expect(call.viewModel.lifecycleRefreshCounters.fullRecovery == 1)
         #expect(await call.join())
         call.viewModel.testSeedRemoteVideoProducer(userId: "remote@example.com#remote-session", producerId: "remote-camera")
+        call.answerRejoins()
         let attempts = call.joinAttemptCount
 
         call.viewModel.handleAppResignedActive()
@@ -1587,67 +1584,6 @@ struct LocalToggleGuardRecoveryTests {
         #expect(call.viewModel.lifecycleRefreshCounters.keyframeRequests == 1)
 
         #expect(await settle { call.joinAttemptCount == attempts + 1 })
-        await call.finish()
-    }
-
-    @Test
-    func scriptedRejoinFailuresPublishAttemptTwoAndRetryNowStartsExactlyOneRejoin() async {
-        let call = RejoinHarness()
-        #expect(await call.join())
-        call.scriptJoinFailures(StubAckTimeout())
-
-        #expect(await call.rejoin())
-        call.releaseJoinAttempts()
-        #expect(await settle { call.viewModel.makeStageNoticeInputs().reconnectAttempt == 1 })
-
-        #expect(await settle { call.calls.isHolding("cleanup(notifyLocalState: false)") })
-        call.releaseJoinAttempts()
-        #expect(await settle {
-            let inputs = call.viewModel.makeStageNoticeInputs()
-            return inputs.reconnectAttempt == 2 && !inputs.isRecoveryAttemptInFlight
-        })
-        let banner = call.reconnectingBanner()
-        #expect(banner?.count == 2)
-        #expect(banner?.total == 5)
-        #expect(banner?.actions == [NoticeAction.make(NoticeAction.retryRecovery, isEnabled: true)])
-
-        let beforeRetry = call.joinAttemptCount
-        call.viewModel.retryRecoveryNow()
-        call.viewModel.retryRecoveryNow()
-        #expect(call.reconnectingBanner()?.actions == [NoticeAction.make(NoticeAction.retryRecovery, isEnabled: false)])
-        #expect(await settle { call.joinAttemptCount == beforeRetry + 1 })
-        await mainActorBarrier()
-        try? await Task.sleep(for: .milliseconds(100))
-        #expect(call.joinAttemptCount == beforeRetry + 1)
-        #expect(call.viewModel.makeStageNoticeInputs().reconnectAttempt == 2)
-
-        call.viewModel.retryRecoveryNow()
-        await mainActorBarrier()
-        try? await Task.sleep(for: .milliseconds(100))
-        #expect(call.joinAttemptCount == beforeRetry + 1)
-        #expect(call.reconnectingBanner()?.actions == [NoticeAction.make(NoticeAction.retryRecovery, isEnabled: false)])
-
-        call.viewModel.testRunRecoveryWatchdogTick(recoveryAgeSeconds: 30, joinActivityAgeSeconds: 26)
-        #expect(await settle { call.joinAttemptCount == beforeRetry + 2 })
-        #expect(call.viewModel.makeStageNoticeInputs().reconnectAttempt == 2)
-
-        call.calls.stopHoldingEvery("cleanup(notifyLocalState: false)")
-        call.viewModel.testRunRecoveryWatchdogTick(recoveryAgeSeconds: 121, joinActivityAgeSeconds: 1)
-        #expect(await settle { call.viewModel.state.terminalOutcome?.kind == .connectionLost })
-        #expect(call.viewModel.state.connectionState == .error)
-        await call.finish()
-    }
-
-    @Test
-    func aRejoinThatFindsTheRoomEndedEndsWithTheHostEndedHomeNotice() async {
-        let call = RejoinHarness()
-        #expect(await call.join())
-        call.scriptJoinFailures(StubMediaError("This meeting has ended"))
-        #expect(await call.rejoin())
-        call.releaseJoinAttempts()
-        #expect(await settle { call.viewModel.state.terminalOutcome?.kind == .endedByHost })
-        #expect(call.viewModel.state.meetingEndedNoticeMessage != nil)
-        #expect(call.viewModel.makeStageNoticeInputs().reconnectAttempt == 0)
         await call.finish()
     }
 

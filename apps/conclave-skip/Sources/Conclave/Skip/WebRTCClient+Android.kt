@@ -75,7 +75,6 @@ import kotlin.coroutines.resume
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
 import java.util.UUID
 
 private data class ConsumerGenerationIdentity(
@@ -131,31 +130,25 @@ private enum class PlannedWebcamConsumerResetOutcome(val rawValue: String) {
 }
 
 private class FirstDecodedVideoFrameObserver(
-    track: VideoTrack,
     private val signal: CompletableDeferred<Unit>,
 ) : org.webrtc.VideoSink {
     private val isFinished = AtomicBoolean(false)
-    private val attachedTrack = AtomicReference<VideoTrack?>(track)
+    private var attachment: VideoSinkAttachment? = null
+
+    fun watch(track: VideoTrack) {
+        attachment = VideoSinkAttachment.attach(track, this)
+    }
 
     override fun onFrame(frame: org.webrtc.VideoFrame) {
         if (!isFinished.compareAndSet(false, true)) return
         signal.complete(Unit)
-        mainHandler.post { detach() }
+        mainHandler.post { attachment?.detach() }
     }
 
     fun cancel() {
         isFinished.set(true)
-        detach()
+        attachment?.detach()
         signal.cancel()
-    }
-
-    private fun detach() {
-        val trackToDetach = attachedTrack.getAndSet(null) ?: return
-        try {
-            trackToDetach.removeSink(this)
-        } catch (_: Throwable) {
-
-        }
     }
 
     private companion object {
@@ -1394,7 +1387,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
             return
         }
 
-        VideoTrackLedger.recordClosed(info.consumer)
+        VideoTrackLedger.end(info.consumer)
         if (closeConsumer) {
             closeReceiveConsumer(info.consumer)
             if (notifyServer) {
@@ -1940,10 +1933,12 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
     private var joinTransports: JoinTransports? = null
     private val transportConnects = ConcurrentHashMap<String, CompletableDeferred<Boolean>>()
     private val produceAnswers = ConcurrentHashMap<String, CompletableDeferred<Throwable?>>()
+    private val produceFailures = ConcurrentHashMap<String, Throwable>()
 
     private fun forgetTransportSignals() {
         transportConnects.clear()
         produceAnswers.clear()
+        produceFailures.clear()
     }
 
     internal fun configure(
@@ -2318,6 +2313,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
     }
 
     private fun retireReceiveTransport() {
+        consumers.values.forEach { VideoTrackLedger.end(it.consumer) }
         val transport = receiveTransport ?: return
         val lane = receiveTransportLane
         receiveTransport = null
@@ -2400,7 +2396,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         ensurePeerConnectionFactory(ProcessInfo.processInfo.androidContext)
 
         if (!ensureRecordAudioPermission()) {
-            throw ErrorException("Microphone permission not granted")
+            throw MediaPermissionRefusal(MeetingErrorCategory.microphonePermission)
         }
         ensureCurrentConfiguration(generation)
         if (localAudioMuteIntentGeneration != muteIntentGeneration) {
@@ -2520,7 +2516,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         ensurePeerConnectionFactory(ProcessInfo.processInfo.androidContext)
 
         if (!ensureCameraPermission()) {
-            throw ErrorException("Camera permission not granted")
+            throw MediaPermissionRefusal(MeetingErrorCategory.cameraPermission)
         }
         ensureCurrentConfiguration(generation)
 
@@ -2987,9 +2983,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         val videoTrack = if (response.kind == "video") consumer.track as? VideoTrack else null
         val firstFrameSignal = videoTrack?.let { CompletableDeferred<Unit>() }
         val firstFrameObserver = if (videoTrack != null && firstFrameSignal != null) {
-            FirstDecodedVideoFrameObserver(videoTrack, firstFrameSignal).also {
-                videoTrack.addSink(it)
-            }
+            FirstDecodedVideoFrameObserver(firstFrameSignal).also { it.watch(videoTrack) }
         } else {
             null
         }
@@ -3342,7 +3336,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
             if (enabled) {
                 audioStartOrEnableOwner = enableToken
                 if (!ensureRecordAudioPermission()) {
-                    throw ErrorException("Microphone permission not granted")
+                    throw MediaPermissionRefusal(MeetingErrorCategory.microphonePermission)
                 }
                 ensureCurrentConfiguration(generation)
                 if (localAudioMuteIntentGeneration != muteIntentGeneration ||
@@ -3459,7 +3453,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         try {
             if (enabled) {
                 if (!ensureCameraPermission()) {
-                    throw ErrorException("Camera permission not granted")
+                    throw MediaPermissionRefusal(MeetingErrorCategory.cameraPermission)
                 }
                 ensureCurrentConfiguration(generation)
                 releasePreJoinCameraPreview()
@@ -4153,9 +4147,10 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
     }
 
     private fun requireRegisteredProducer(producer: Producer, label: String): Producer {
+        val failure = produceFailures.remove(label)
         if (producer.id.isBlank() || producer.isClosed) {
             closeSendProducer(producer)
-            throw ErrorException("SFU did not acknowledge $label producer")
+            throw failure ?: ErrorException("SFU did not acknowledge $label producer")
         }
         return producer
     }
@@ -5410,7 +5405,6 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         videoSettingsRefreshPending = false
         lastAppliedLocalBandwidthSignature = null
 
-        consumers.values.forEach { VideoTrackLedger.recordClosed(it.consumer) }
         retireReceiveTransport()
         telemetryDuringConsumerCreation.clear()
         microphoneLevel.clear()
@@ -7396,7 +7390,10 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         val rtpParameters: String,
         val type: ProducerType,
         val details: ProducerAppData?,
-    )
+    ) {
+        val label: String
+            get() = if (kind == "audio") "microphone" else type.rawValue
+    }
 
     private suspend fun sendProduceSignal(
         signal: ProduceSignal,
@@ -7416,6 +7413,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
             )
         }
     } catch (error: Throwable) {
+        if (reservedId == null) produceFailures[signal.label] = error
         if (signal.kind == "video" && signal.type == ProducerType.webcam) {
             lastWebcamProducerSignalingError = error
         } else if (signal.kind == "video" && signal.type == ProducerType.screen) {

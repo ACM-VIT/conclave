@@ -4,10 +4,16 @@ import {
   aiConsentRefusal,
   type AiConsentRefusal,
 } from "@conclave/meeting-core/ai-consent";
+import {
+  parseChatDestination,
+  resolveDirectMessageTarget,
+  type ChatPerson,
+} from "@conclave/meeting-core/chat-destination";
 import { TTS_MAX_TEXT_LENGTH } from "@conclave/meeting-core/chat-limits";
 import { UNNAMED_PARTICIPANT } from "@conclave/meeting-core/public-name";
 import jwt from "jsonwebtoken";
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { z } from "zod";
 import type {
   ChatGifAttachment,
   ChatImageAttachment,
@@ -22,11 +28,11 @@ import {
   MAX_CHAT_IMAGE_BYTES,
   type Room,
 } from "../../../config/classes/Room.js";
-import { parseChatDestination } from "../chatDestination.js";
 import type { ConnectionContext } from "../context.js";
 import { trackConclaveAnswerPacket } from "../conclaveRelayLifecycle.js";
 import { respond } from "./ack.js";
 import { RATE_LIMITS, takeToken } from "../rateLimit.js";
+import { stageChannelOf } from "../stageChannel.js";
 import { createChatImageUploadToken, resolveChatImageCheck } from "../../chatImages.js";
 import { CONCLAVE_BOT_USER_ID } from "../../constants.js";
 
@@ -54,9 +60,17 @@ const MAX_TTS_VOICE_TOKEN_LENGTH = 2048;
 const TTS_VOICE_TOKEN_PATTERN = /^[A-Za-z0-9._~-]+$/;
 const KLIPY_MEDIA_HOSTS = new Set(["static.klipy.com"]);
 const KLIPY_PAGE_HOSTS = new Set(["klipy.com", "www.klipy.com"]);
+const sendIdSchema = z.string().min(1).max(64).optional();
 
-const normalizeLookupToken = (value: string): string =>
-  value.trim().toLowerCase().replace(/[^a-z0-9._-]/g, "");
+const spokenPartOf = ({ id, userId, displayName, content, timestamp, ttsVoiceToken }: ChatMessage): ChatMessage => ({
+  id,
+  userId,
+  displayName,
+  content,
+  timestamp,
+  ttsVoiceToken,
+  isDirect: false,
+});
 
 const normalizeTtsVoiceToken = (value: unknown): string | undefined => {
   if (typeof value !== "string") return undefined;
@@ -284,14 +298,6 @@ const normalizeReplyTo = (
   };
 };
 
-interface DirectMessageTargetCandidate {
-  userId: string;
-  displayName: string;
-  normalizedUserId: string;
-  normalizedBaseUserId: string;
-  normalizedDisplayName: string;
-}
-
 type ConclaveAuthorizeData = {
   id?: unknown;
   questionMessageId?: unknown;
@@ -506,93 +512,13 @@ const createConclaveAuthorizationToken = (options: {
     },
   );
 
-const resolveDirectMessageTarget = (
-  room: Room,
-  senderUserId: string,
-  targetToken: string,
-): { userId: string; displayName: string } | { error: string } => {
-  const normalizedTargetToken = normalizeLookupToken(targetToken);
-  if (!normalizedTargetToken) {
-    return { error: "Invalid private message target." };
-  }
-  const senderBaseUserId = normalizeLookupToken(
-    senderUserId.split("#")[0] || senderUserId,
-  );
-
-  const candidates: DirectMessageTargetCandidate[] = [];
-  for (const [candidateUserId, candidateClient] of room.clients.entries()) {
-    if (candidateClient.isObserver) continue;
-    const displayName =
-      room.getDisplayNameForUser(candidateUserId) ||
-      UNNAMED_PARTICIPANT;
-    const baseUserId = candidateUserId.split("#")[0] || candidateUserId;
-
-    candidates.push({
-      userId: candidateUserId,
-      displayName,
-      normalizedUserId: normalizeLookupToken(candidateUserId),
-      normalizedBaseUserId: normalizeLookupToken(baseUserId),
-      normalizedDisplayName: normalizeLookupToken(displayName),
-    });
-  }
-
-  const resolveUniqueMatch = (
-    matcher: (candidate: DirectMessageTargetCandidate) => boolean,
-  ): DirectMessageTargetCandidate | { error: string } | null => {
-    const matches = candidates.filter(matcher);
-    if (matches.length === 0) return null;
-    if (matches.length > 1) {
-      return {
-        error: `Multiple users match "${targetToken}". Use a more specific username.`,
-      };
-    }
-    return matches[0] ?? null;
-  };
-
-  const byFullUserId = resolveUniqueMatch(
-    (candidate) => candidate.normalizedUserId === normalizedTargetToken,
-  );
-  if (byFullUserId && "error" in byFullUserId) return byFullUserId;
-  if (byFullUserId) {
-    if (byFullUserId.normalizedBaseUserId === senderBaseUserId) {
-      return { error: "You cannot private message yourself." };
-    }
-    return {
-      userId: byFullUserId.userId,
-      displayName: byFullUserId.displayName,
-    };
-  }
-
-  const byBaseUserId = resolveUniqueMatch(
-    (candidate) => candidate.normalizedBaseUserId === normalizedTargetToken,
-  );
-  if (byBaseUserId && "error" in byBaseUserId) return byBaseUserId;
-  if (byBaseUserId) {
-    if (byBaseUserId.normalizedBaseUserId === senderBaseUserId) {
-      return { error: "You cannot private message yourself." };
-    }
-    return {
-      userId: byBaseUserId.userId,
-      displayName: byBaseUserId.displayName,
-    };
-  }
-
-  const byDisplayName = resolveUniqueMatch(
-    (candidate) => candidate.normalizedDisplayName === normalizedTargetToken,
-  );
-  if (byDisplayName && "error" in byDisplayName) return byDisplayName;
-  if (byDisplayName) {
-    if (byDisplayName.normalizedBaseUserId === senderBaseUserId) {
-      return { error: "You cannot private message yourself." };
-    }
-    return {
-      userId: byDisplayName.userId,
-      displayName: byDisplayName.displayName,
-    };
-  }
-
-  return { error: `User "${targetToken}" not found for private message.` };
-};
+const peopleInChat = (room: Room): ChatPerson[] =>
+  Array.from(room.clients)
+    .filter(([, client]) => !client.isObserver)
+    .map(([userId]) => ({
+      userId,
+      displayName: room.getDisplayNameForUser(userId) || UNNAMED_PARTICIPANT,
+    }));
 
 export const registerChatHandlers = (context: ConnectionContext): void => {
   const { socket } = context;
@@ -704,6 +630,17 @@ export const registerChatHandlers = (context: ConnectionContext): void => {
           rejectMessage("Watch-only attendees cannot send chat messages");
           return;
         }
+        const sendId = sendIdSchema.safeParse(data?.sendId);
+        if (!sendId.success) {
+          rejectMessage("Invalid message");
+          return;
+        }
+        const alreadySent =
+          sendId.data && room.findSentChatMessage(sender.id, sendId.data);
+        if (alreadySent) {
+          respond(callback, { success: true, message: alreadySent });
+          return;
+        }
         if (
           room.isChatLocked &&
           !(context.currentClient instanceof Admin)
@@ -751,10 +688,10 @@ export const registerChatHandlers = (context: ConnectionContext): void => {
           return;
         }
 
-        let dmTarget: { userId: string; displayName: string } | null = null;
+        let dmTarget: ChatPerson | null = null;
         if (destination.kind === "directMessage") {
           const resolvedTarget = resolveDirectMessageTarget(
-            room,
+            peopleInChat(room),
             sender.id,
             destination.targetToken,
           );
@@ -841,11 +778,15 @@ export const registerChatHandlers = (context: ConnectionContext): void => {
           dmTargetDisplayName: dmTarget?.displayName,
         };
 
-        room.recordChatMessage(message);
+        room.recordChatMessage(message, sendId.data);
         if (dmTarget) {
           targetClient!.socket.emit("chatMessage", message);
         } else {
-          socket.to(room.channelId).emit("chatMessage", message);
+          const stage = stageChannelOf(room.channelId);
+          socket.to(stage).emit("chatMessage", message);
+          if (isTtsMessage) {
+            socket.to(room.channelId).except(stage).emit("chatMessage", spokenPartOf(message));
+          }
         }
         Logger.info(
           `${dmTarget ? "Direct message" : "Message"} ${message.id} in room ${room.id}`,
@@ -981,7 +922,7 @@ export const registerChatHandlers = (context: ConnectionContext): void => {
         timestamp: packet.timestamp,
       };
 
-      socket.to(room.channelId).emit("conclaveMessage", {
+      socket.to(stageChannelOf(room.channelId)).emit("conclaveMessage", {
         ...message,
         done: packet.done,
         ...(packet.reasoning ? { reasoning: packet.reasoning } : {}),

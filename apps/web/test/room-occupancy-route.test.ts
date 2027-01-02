@@ -13,7 +13,7 @@ const get = (query = "?sessionId=s1") =>
   GET(new Request(`http://localhost/api/sfu/rooms/room${query}`), {
     params: Promise.resolve({ roomId: "room" }),
   });
-const member = (room: { id: string; userCount: number } | null) =>
+const member = (room: { id: string; userCount: number; viewerIsHere?: boolean } | null) =>
   Response.json({ room, viewerIsMember: true });
 
 beforeEach(() => {
@@ -27,7 +27,13 @@ describe("room occupancy during SFU recovery", () => {
       ? new Response(null, { status: 503 }) : member({ id: "room", userCount: 4 })));
     const response = await get();
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ room: { id: "room", userCount: 4 } });
+    expect(await response.json()).toEqual({ room: { id: "room", userCount: 4, viewerIsHere: false } });
+  });
+
+  it("answers with the room the visitor is in, before a fuller one of the same code", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) =>
+      member({ id: "room", userCount: url.includes("a.test") ? 4 : 0, viewerIsHere: !url.includes("a.test") })));
+    expect(await (await get()).json()).toEqual({ room: { id: "room", userCount: 0, viewerIsHere: true } });
   });
 
   it("does not claim that a room is empty when an instance could not be checked", async () => {

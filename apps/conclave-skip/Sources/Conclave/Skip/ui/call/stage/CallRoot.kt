@@ -73,6 +73,9 @@ internal fun CallRoot(
                 lifetime = lifetime,
                 focus = focus,
                 readout = readout,
+                controls = {
+                    if (!PipController.chromeHiddenForPip) StageControls(shell, stage, chrome, forceScreenReader)
+                },
                 systemBars = { inputs ->
 
                     ConclaveSystemBars(SystemBarPolicy.resolve(rootDark = true, overlayVisible = inputs.overlayVisible,
@@ -194,7 +197,7 @@ private fun StageSurface(
         }
         NoticeLaneSuspension(stage, coverage)
         StageAnnouncementRegion(stage)
-        StageVisibilityReporter(stage, coverage, chrome, origin)
+        StageVisibilityReporter(stage, coverage, origin)
     }
 }
 
@@ -240,9 +243,8 @@ private fun stageAnnouncementText(announcement: StageAnnouncement): String = whe
 }
 
 @Composable
-private fun StageVisibilityReporter(stage: StagePresenter, coverage: PanelStageCoverage, chrome: StageChromeVisibilityState, origin: Offset) {
+private fun StageVisibilityReporter(stage: StagePresenter, coverage: PanelStageCoverage, origin: Offset) {
     val layout = stage.layout
-    val hidden = chrome.state.isHidden
     val inPip = PipController.inPipMode
 
     val choice = stage.pipTarget
@@ -250,14 +252,14 @@ private fun StageVisibilityReporter(stage: StagePresenter, coverage: PanelStageC
     val density = LocalDensity.current.density.toDouble()
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val isGroup = stage.pip.isGroup
-    val report = remember(layout, coverage, hidden, inPip, choice, isGroup, sizeRevision, density, rtl, origin) {
+    val report = remember(layout, coverage, inPip, choice, isGroup, sizeRevision, density, rtl, origin) {
         val viewport = stage.viewport
         val frames = StageLayoutPolicy.frames(viewport = viewport, kind = layout.kind, slots = layout.slots, selfCorner = layout.selfCorner)
         val pipTarget = PipTargetPolicy.frame(choice = choice, frames = frames, canvasWidth = viewport.width,
             originX = origin.x.toDouble(), originY = origin.y.toDouble(), scale = density, isRightToLeft = rtl,
             frameSize = stage.frameSizes.size(slotId = choice.slotId), isGroup = isGroup)
-        StageVisibilityPolicy.report(frames = frames, slots = layout.slots, viewport = viewport, kind = layout.kind,
-            coverage = coverage.rawValue, chromeHidden = hidden, isInPip = inPip, pipTarget = pipTarget)
+        StageVisibilityPolicy.report(frames = frames, slots = layout.slots, viewport = viewport,
+            coverage = coverage.rawValue, isInPip = inPip, pipTarget = pipTarget)
     }
     LaunchedEffect(report) {
         delay(StageVisibilityPolicy.debounceMillis.toLong())
@@ -278,14 +280,7 @@ private fun CallPanelContent(
                 modifier = Modifier.fillMaxSize(), pattern = renderers.pattern)
         }
     } else if (miniTarget != null) {
-        val participant = stage.inputs.participant(miniTarget.userId)
-        val videoKey = participant?.videoKey ?: ""
-        val local = participant?.isLocal == true
-        @Composable {
-            StageLiveVideo(slotId = "mini:${miniTarget.userId}", userId = miniTarget.userId, isLocal = local, isShare = false,
-                videoKey = videoKey, fit = StageVideoFit.fill, mirror = local && LocalVideoMirrorPolicy.mirrors(
-                    isFront = stage.chrome.isFrontCamera, preference = LocalVideoMirrorPreference.shared.isOn))
-        }
+        @Composable { StageMiniTileVideo(stage, miniTarget) }
     } else null
     if (request.panel == MeetingPanel.meetingInfo) {
 
@@ -466,7 +461,8 @@ private fun EffectsPreviewContent(
         val videoKey = stage.inputs.participant(local)?.videoKey ?: ""
         StageLiveVideo(slotId = "effects:${request.presentationID}", userId = local, isLocal = true, isShare = false,
             videoKey = videoKey, fit = StageVideoFit.fill, mirror = LocalVideoMirrorPolicy.mirrors(
-                isFront = stage.chrome.isFrontCamera, preference = LocalVideoMirrorPreference.shared.isOn))
+                isFront = stage.chrome.isFrontCamera, preference = LocalVideoMirrorPreference.shared.isOn),
+            avatarSeed = stage.tileChrome.entry(local).model.avatarSeed)
     } else {
         LocalPreviewSurface(LocalPreviewController.shared.sessionId)
     }
@@ -479,6 +475,25 @@ private fun stageMiniTileModel(stage: StagePresenter): CallMiniTileModel? {
     val name = if (model.isLocal) conclaveString("ds_you") else model.displayName
     return CallMiniTileModel(displayName = name, cameraOff = model.isCameraOff, isLocal = model.isLocal,
         speaking = stage.speaking.state(slot.userId).isSpeaking, avatarSeed = model.avatarSeed)
+}
+
+@Composable
+internal fun StageMiniTileVideo(stage: StagePresenter, slot: StageSlot) {
+    val userId = slot.userId
+    val model = stage.tileChrome.entry(userId).model
+    val videoKey = stage.bindings.binding(slot.id).videoKey
+    val onStage = stage.tileChrome.entry(userId).picture
+    val picture = remember(onStage, onStage.turn) { TilePicture().also { own -> stage.inputs.participant(userId)?.let { own.follow(it) } } }
+    LaunchedEffect(picture, model.isCameraOff, videoKey) { stage.inputs.participant(userId)?.let { picture.follow(it) } }
+    val track = remember(videoKey, userId, model.isLocal) { stageLiveTrack(userId, model.isLocal, isShare = false, videoKey) }
+    Box(Modifier.fillMaxSize()) {
+        VideoTrackView(track = track, mirror = model.isLocal && LocalVideoMirrorPolicy.mirrors(
+            isFront = stage.chrome.isFrontCamera, preference = LocalVideoMirrorPreference.shared.isOn),
+            rendererKey = "stage:mini:$userId", clearBeforeAttach = false, picture = picture)
+        if (picture.isWaiting || !isReceivingStageVideo(userId, model.isLocal, isShare = false, videoKey)) {
+            CallMiniTileFace(model.avatarSeed)
+        }
+    }
 }
 
 private fun stageMiniTileSlot(stage: StagePresenter): StageSlot? {

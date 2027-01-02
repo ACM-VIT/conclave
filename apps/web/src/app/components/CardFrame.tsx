@@ -10,7 +10,9 @@ export const CARD_PRIMARY =
 export const CARD_GHOST =
   "inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl short-screen:h-11 border border-white/10 bg-white/[0.04] text-[15px] font-medium text-[#fafafa] transition-colors duration-150 hover:bg-white/[0.08] disabled:opacity-50";
 export const CARD_JOIN_INLINE =
-  "inline-flex h-12 shrink-0 items-center justify-center rounded-xl px-5 short-screen:h-11 border border-white/10 bg-white/[0.06] text-[15px] font-medium text-[#fafafa] transition-colors duration-150 hover:bg-white/[0.1] disabled:cursor-not-allowed disabled:bg-white/[0.03] disabled:text-[#fafafa]/40";
+  "inline-flex h-12 w-[76px] shrink-0 items-center justify-center rounded-xl short-screen:h-11 border border-white/10 bg-white/[0.06] text-[15px] font-medium text-[#fafafa] transition-colors duration-150 hover:bg-white/[0.1] disabled:cursor-not-allowed disabled:bg-white/[0.03] disabled:text-[#fafafa]/40";
+export const CARD_JOIN_BAR =
+  "max-sm:sticky max-sm:bottom-0 max-sm:z-10 max-sm:-mx-5 max-sm:-my-[11px] max-sm:bg-[#0e0e10] max-sm:px-5 max-sm:py-[11px] max-sm:shadow-[0_0_0_1px_#0e0e10]";
 export const CARD_LABEL = "block text-[11.5px] font-semibold text-[#fafafa]/40";
 export const CARD_PREVIEW =
   "relative flex min-h-[calc(76px+9.25rem)] flex-1 flex-col bg-[#121214] sm:aspect-video sm:h-auto sm:flex-none md:aspect-auto short-screen:aspect-auto short-screen:min-h-[calc(76px+9.25rem)]";
@@ -55,7 +57,7 @@ export function WideCard({
 }) {
   return (
     <main className="flex min-h-dvh w-full flex-col items-stretch px-0 pt-[calc(env(safe-area-inset-top,0px)+5rem)] sm:items-center sm:justify-center sm:px-4 sm:pb-10 short-screen:pb-3">
-      <div className="flex w-full flex-1 flex-col overflow-hidden bg-[#0e0e10] sm:block sm:flex-none sm:max-w-5xl sm:rounded-2xl sm:border sm:border-white/10 md:grid md:grid-cols-2 lg:grid-cols-[4fr_3fr] short-screen:grid short-screen:grid-cols-2">
+      <div className="flex w-full flex-1 flex-col bg-[#0e0e10] sm:block sm:flex-none sm:max-w-5xl sm:overflow-hidden sm:rounded-2xl sm:border sm:border-white/10 md:grid md:grid-cols-2 lg:grid-cols-[4fr_3fr] short-screen:grid short-screen:grid-cols-2">
         {left}
         <div className="flex min-h-0 shrink-0 flex-col gap-3 p-5 pb-3 sm:gap-6 sm:p-8 sm:pb-[calc(2rem+env(safe-area-inset-bottom,0px))] short-screen:gap-2.5 short-screen:p-5 short-screen:pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))]">
           {children}

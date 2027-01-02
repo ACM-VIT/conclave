@@ -4,9 +4,9 @@ import { useSharedVoiceStart, type VoiceKey } from "./hooks/useSharedVoiceStart"
 
 import { VOICE_ASSISTANT_COMPANIES } from "@conclave/meeting-core/ai-consent";
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useHotkey } from "@tanstack/react-hotkeys";
-import { AudioLines, NotebookText } from "lucide-react";
+import { AudioLines, Headphones, NotebookText } from "lucide-react";
 import { isDevicePublishing, retryFailedMediaDevices } from "./lib/media-retry";
 import { fillEmptySlots } from "./lib/media-acquisition";
 import { deviceClaims } from "./lib/device-claim";
@@ -31,12 +31,12 @@ import { watchApp } from "@conclave/apps-sdk/watch/web";
 import { wheelApp } from "@conclave/apps-sdk/wheel/web";
 import { whiteboardApp } from "@conclave/apps-sdk/whiteboard/web";
 import MeetsErrorBanner from "./components/MeetsErrorBanner";
-import MeetsHeader from "./components/MeetsHeader";
 import MeetsMainContent, { type MeetingEntry } from "./components/MeetsMainContent";
 import { JoinCardLoading } from "./components/JoinCardLoading";
 import { WebinarCardLoading } from "./components/WebinarCard";
 import MeetingOutcomeScreen from "./components/MeetingOutcomeScreen";
 import AiConsentDialog from "./components/AiConsentDialog";
+import PresentInsteadDialog from "./components/PresentInsteadDialog";
 import GameAnswersConsent from "./components/games/GameAnswersConsent";
 import InCallNoticeCard from "./components/InCallNoticeCard";
 import PersonSafetyProvider from "./components/PersonSafety";
@@ -55,6 +55,7 @@ const MEETING_APPS =
     : [whiteboardApp, watchApp, wheelApp];
 
 import { useMeetAudioActivity } from "./hooks/useMeetAudioActivity";
+import OneTipPerCall from "./components/OneTipPerCall";
 import { useMeetChat, type ConclaveAssistantContext } from "./hooks/useMeetChat";
 import { formatTranscriptForAssistant } from "./lib/conclave-assistant";
 import { useMeetDisplayName } from "./hooks/useMeetDisplayName";
@@ -80,6 +81,8 @@ import { useMeetTts } from "./hooks/useMeetTts";
 import { useOwnVoice } from "./hooks/useOwnVoice";
 import { mayUseOwnVoice } from "./lib/own-voice";
 import { useWebcamReceiverCapacityProof } from "./hooks/useWebcamReceiverCapacityProof";
+import { useRejoinIntent } from "./hooks/useRejoinIntent";
+import { useAwaitedBackground } from "./hooks/useAwaitedBackground";
 import { useWeakUplinkCamera } from "./hooks/useWeakUplinkCamera";
 import { useWebcamTopLayerDemand } from "./hooks/useWebcamTopLayerDemand";
 import { selectActiveWebcamReceiverCapacityProof } from "./lib/webcam-receiver-capacity-proof";
@@ -122,7 +125,11 @@ import {
   PRODUCER_TRANSPORT_PROFILE_ACK_TIMEOUT_MS,
 } from "./lib/producer-transport-network-profile";
 import { useMirrorMyVideo } from "./hooks/useMirrorMyVideo";
+import { usePresentInstead } from "./hooks/usePresentInstead";
+import { useMutedTalkNote } from "./hooks/useMutedTalkNote";
+import { useSilentMicrophone } from "./hooks/useSilentMicrophone";
 import { useScreenWakeLock } from "./hooks/useScreenWakeLock";
+import { useBackLeavesCall } from "./hooks/useBackLeavesCall";
 import { useMeetingAddress } from "./hooks/useMeetingAddress";
 import { joinCardPhase, meetingOwnsMedia, type EntryAction } from "./lib/join-card";
 import { settledConnectionState } from "./lib/knocking";
@@ -152,10 +159,10 @@ import {
   hasActiveVideoEffects,
   normalizeVideoEffectsState,
   normalizeVideoEffectsStateForStorage,
-  type BackgroundEffectId,
   type VideoEffectsState,
   withCustomBackgroundPicture,
 } from "./lib/video-effects";
+import { keepTrying } from "./lib/keep-trying";
 import { getCustomVideoBackground } from "./lib/video-effects-custom-backgrounds";
 import {
   prewarmVideoEffectsAssetsDeferred,
@@ -167,12 +174,16 @@ import {
 } from "./lib/network-information";
 import { resolveEffectiveCameraPublishSettings } from "./lib/media-quality-settings";
 import { isSelfViewMirrored, writeMirrorMyVideo } from "./lib/mirror-my-video";
+import { findScreenShareBlock } from "./lib/screen-share-block";
 import { ServerError } from "./lib/server-error";
+import { readStoredGuest, storeGuest } from "./lib/stored-guest";
 import {
   clearMediaDeviceError,
   isSystemUserId,
   sanitizeInstitutionDisplayName,
+  startNewSession,
 } from "./lib/utils";
+import { DEFAULT_MEET_VOLUME } from "./lib/meet-volume";
 import type { VideoEffectsBridgeState } from "./components/VideoEffectsBridge";
 import { logCallError } from "./lib/call-error-capture";
 import { deriveInCallAlerts } from "./lib/in-call-alerts";
@@ -180,8 +191,6 @@ import { NETWORK_BLOCKED_MESSAGE } from "./lib/media-path-recovery";
 import type { SetupNotice } from "./lib/setup-notice";
 import type { WebinarDetails } from "./lib/webinar-words";
 import {
-  clearRejoinIntent,
-  readRejoinIntent,
   saveRejoinIntent,
   type RejoinMedia,
 } from "./lib/rejoin-intent";
@@ -216,12 +225,12 @@ const VIDEO_EFFECTS_OFF_STATE: VideoEffectsBridgeState = {
   debugStats: null,
 };
 
+const NOTICE_SHOWN_MS = 10000;
 const MEDIA_BLOCKED_ALERT: MeetError = {
   code: "NETWORK_BLOCKED",
   message: NETWORK_BLOCKED_MESSAGE,
   recoverable: true,
 };
-const GUEST_USER_STORAGE_KEY = "conclave:guest-user";
 const DEBUG_VIDEO_EFFECTS_STORAGE_KEY = "conclave:debug-video-effects";
 const VIDEO_EFFECTS_STORAGE_KEY = "conclave:video-effects";
 
@@ -271,6 +280,12 @@ const getMeetVideoEffectsDebugSnapshot = (effects: VideoEffectsState) => {
   };
 };
 
+const BACKGROUND_FAILED: MeetError = {
+  code: "UNKNOWN",
+  device: "camera",
+  message: "Your background didn't load, so your camera is off",
+  recoverable: true,
+};
 const hasLiveVideoTrack = (stream: MediaStream | null | undefined) =>
   Boolean(stream?.getVideoTracks().some((track) => track.readyState === "live"));
 
@@ -483,21 +498,15 @@ export default function MeetsClient({
   const [currentIsAdmin, setCurrentIsAdmin] = useState(isAdmin);
   const [setupNotice, setSetupNotice] = useState<SetupNotice | null>(null);
   const [entryAction, setEntryAction] = useState<EntryAction | null>(null);
+  const [isSecondDevice, setIsSecondDevice] = useState(false);
   const [inviteCodePrompt, setInviteCodePrompt] = useState<{ wasWrong: boolean } | null>(null);
   const [callOutcome, setCallOutcome] = useState<CallOutcome | null>(null);
   const [hasLeft, setHasLeft] = useState(false);
-  const [rejoinMedia, setRejoinMedia] = useState(() =>
-    typeof window === "undefined"
-      ? null
-      : readRejoinIntent({
-          roomId: initialRoomId ?? "",
-          clientId: resolveMeetingClientId(clientId),
-        }),
-  );
-  useEffect(() => {
-    if (rejoinMedia) clearRejoinIntent();
-  }, [rejoinMedia]);
   const [guestStorageReady, setGuestStorageReady] = useState(false);
+  const rejoin = useRejoinIntent(
+    { roomId: initialRoomId ?? "", clientId: resolveMeetingClientId(clientId) },
+    guestStorageReady ? (authSessionUser?.id ?? currentUser?.id ?? null) : undefined,
+  );
   const [appsSocket, setAppsSocket] = useState<Socket | null>(null);
   const [viewSettings, setViewSettings] = useState<MeetViewSettings>(
     readStoredMeetViewSettings,
@@ -528,12 +537,12 @@ export default function MeetsClient({
     if (guestStorageReady || typeof window === "undefined") return;
     if (isAuthSessionPending) return;
     if (!user && !authSessionUser?.id) {
-      const storedGuestRaw = window.localStorage.getItem(GUEST_USER_STORAGE_KEY);
+      const storedGuestRaw = readStoredGuest();
       const storedGuest = parseGuestUser(storedGuestRaw);
       if (storedGuest) {
         setCurrentUser(storedGuest);
       } else if (storedGuestRaw) {
-        window.localStorage.removeItem(GUEST_USER_STORAGE_KEY);
+        storeGuest(null);
       }
     }
     setGuestStorageReady(true);
@@ -541,26 +550,14 @@ export default function MeetsClient({
 
   useEffect(() => {
     if (!guestStorageReady || typeof window === "undefined") return;
-    if (isGuestUser(currentUser)) {
-      window.localStorage.setItem(
-        GUEST_USER_STORAGE_KEY,
-        JSON.stringify(currentUser),
-      );
-      return;
-    }
-    window.localStorage.removeItem(GUEST_USER_STORAGE_KEY);
+    storeGuest(isGuestUser(currentUser) ? currentUser : null);
   }, [currentUser, guestStorageReady]);
-
-  const clearGuestStorage = useCallback(() => {
-    if (typeof window === "undefined") return;
-    window.localStorage.removeItem(GUEST_USER_STORAGE_KEY);
-  }, []);
 
   useEffect(() => {
     if (!user?.id) return;
     const nextUser = normalizeSessionUser(user);
     if (!nextUser) return;
-    clearGuestStorage();
+    storeGuest(null);
     setCurrentUser((current) => {
       if (
         current?.id === nextUser.id &&
@@ -572,14 +569,14 @@ export default function MeetsClient({
       return nextUser;
     });
     setCurrentIsAdmin(isAdmin);
-  }, [clearGuestStorage, isAdmin, user]);
+  }, [isAdmin, user]);
 
   useEffect(() => {
     const nextUser = authSessionUser
       ? normalizeSessionUser(authSessionUser)
       : undefined;
     if (!nextUser) return;
-    clearGuestStorage();
+    storeGuest(null);
     setCurrentUser((current) => {
       if (
         current?.id === nextUser.id &&
@@ -595,7 +592,6 @@ export default function MeetsClient({
     authSessionUser?.email,
     authSessionUser?.id,
     authSessionUser?.name,
-    clearGuestStorage,
     isAdmin,
   ]);
 
@@ -660,6 +656,8 @@ export default function MeetsClient({
     setIsParticipantUnmuteAllowed,
     isParticipantVideoAllowed,
     setIsParticipantVideoAllowed,
+    isParticipantScreenShareAllowed,
+    setIsParticipantScreenShareAllowed,
     isBrowserAudioMuted,
     setIsBrowserAudioMuted,
     meetVolume,
@@ -668,6 +666,8 @@ export default function MeetsClient({
     setHostUserId,
     hostUserIds,
     setHostUserIds,
+    ownerUserIds,
+    setOwnerUserIds,
     isNetworkOffline,
     setIsNetworkOffline,
     meetingConfig,
@@ -676,8 +676,6 @@ export default function MeetsClient({
     setWebinarConfig,
     webinarRole,
     setWebinarRole,
-    webinarLink,
-    setWebinarLink,
     webinarSpeakerUserId,
     setWebinarSpeakerUserId,
     webinarQaEntries,
@@ -695,7 +693,7 @@ export default function MeetsClient({
     adminNotice,
     setAdminNotice,
   } = useMeetState({ initialRoomId, deviceIntents: refs.deviceIntents });
-  if (rejoinMedia && connectionState === "joined") setRejoinMedia(null);
+  if (rejoin.intent && connectionState === "joined") rejoin.drop();
   const [lastSettledState, setLastSettledState] = useState(connectionState);
   const settledState = settledConnectionState(lastSettledState, connectionState);
   if (settledState !== lastSettledState) setLastSettledState(settledState);
@@ -723,7 +721,6 @@ export default function MeetsClient({
     ],
   );
   const isEnteringMeeting = settledState !== "joined" && meetingOwnsMedia(entryPhase);
-  const consumeRejoinMedia = useCallback(() => setRejoinMedia(null), []);
 
   const [serverActiveSpeakerAvailable, setServerActiveSpeakerAvailable] =
     useState(false);
@@ -764,6 +761,17 @@ export default function MeetsClient({
     },
     [],
   );
+  const hidesRoom = videoEffects.background !== "none";
+  const hidesRoomRef = useRef(hidesRoom);
+  useLayoutEffect(() => {
+    hidesRoomRef.current = hidesRoom;
+  }, [hidesRoom]);
+  const isAwaitingBackground =
+    hidesRoom &&
+    connectionState === "joined" &&
+    !isCameraOff &&
+    hasLiveVideoTrack(localStream) &&
+    !videoEffectsBridgeState.processedTrackReady;
   const getVideoPublishTrackRef = useRef<
     ((stream?: MediaStream | null) => MediaStreamTrack | null) | null
   >(null);
@@ -858,18 +866,11 @@ export default function MeetsClient({
       return;
     }
 
-    let cancelled = false;
     const customBackgroundId = videoEffects.customBackgroundId;
-    void getCustomVideoBackground(customBackgroundId)
-      .catch(() => null)
-      .then((picture) => {
-        if (cancelled) return;
-        setVideoEffects((current) => withCustomBackgroundPicture(current, customBackgroundId, picture));
-      });
-
-    return () => {
-      cancelled = true;
-    };
+    return keepTrying(async () => {
+      const picture = await getCustomVideoBackground(customBackgroundId);
+      setVideoEffects((current) => withCustomBackgroundPicture(current, customBackgroundId, picture));
+    });
   }, [
     videoEffects.background,
     videoEffects.customBackgroundDataUrl,
@@ -885,23 +886,12 @@ export default function MeetsClient({
     if (!isDocumentVisible) return;
     if (shouldDeferVideoEffectsPreload) return;
     restoredVideoEffectsPrewarmDoneRef.current = true;
-    const backgroundNeedsSegmentation =
-      videoEffects.background !== "none" &&
-      (videoEffects.background !== "custom" ||
-        Boolean(videoEffects.customBackgroundDataUrl));
-    const backgrounds: BackgroundEffectId[] =
-      backgroundNeedsSegmentation &&
-      videoEffects.background !== "blur-light" &&
-      videoEffects.background !== "blur-strong" &&
-      videoEffects.background !== "custom"
-        ? [videoEffects.background]
-        : [];
     void prewarmVideoEffectsAssetsDeferred({
-      segmentation: backgroundNeedsSegmentation,
+      segmentation: videoEffects.background !== "none",
       face: videoEffects.filter !== "none" || videoEffects.framing,
       faceFilter:
         videoEffects.filter !== "none" ? videoEffects.filter : undefined,
-      backgrounds,
+      backgrounds: [videoEffects.background],
       reason: "restored-effects-state",
     });
   }, [isDocumentVisible, shouldDeferVideoEffectsPreload, videoEffects]);
@@ -1011,8 +1001,8 @@ export default function MeetsClient({
     networkManagedVideoQualityRef,
     allowNetworkAutoDowngrade:
       connectionState === "disconnected" || connectionState === "waiting",
-    initialAudioInputDeviceId: rejoinMedia?.microphoneId,
-    initialVideoInputDeviceId: rejoinMedia?.cameraId,
+    initialAudioInputDeviceId: rejoin.intent?.microphoneId,
+    initialVideoInputDeviceId: rejoin.intent?.cameraId,
   });
 
   const isMirrorCamera = useMirrorMyVideo();
@@ -1025,16 +1015,6 @@ export default function MeetsClient({
       ),
     [activeVideoEffectsCount, mediaQualitySettings.camera],
   );
-
-  const cameraPreview = useLocalCameraPreview({
-    deviceId: selectedVideoInputDeviceId,
-    publishSettings: cameraPublishSettings,
-  });
-  const stopCameraPreview = cameraPreview.stop;
-  const localStreamHasLiveVideo = hasLiveVideoTrack(localStream);
-  useEffect(() => {
-    if (localStreamHasLiveVideo) stopCameraPreview();
-  }, [localStreamHasLiveVideo, stopCameraPreview]);
 
   const isAdminFlag = Boolean(currentIsAdmin);
   const isWebinarAttendee =
@@ -1207,6 +1187,7 @@ export default function MeetsClient({
   const {
     chatMessages,
     setChatMessages,
+    applyChatHistory,
     chatOverlayMessages,
     setChatOverlayMessages,
     isChatOpen,
@@ -1274,6 +1255,7 @@ export default function MeetsClient({
 
   const handlePreferredVideoPublishTrackRejected = useCallback(
     (track: MediaStreamTrack, reason: string) => {
+      if (hidesRoomRef.current) return;
       const processedTrack = refs.processedVideoTrackRef.current;
       if (!processedTrack || processedTrack.id !== track.id) return;
 
@@ -1298,19 +1280,27 @@ export default function MeetsClient({
     !isAdminFlag && !isParticipantUnmuteAllowed;
   const isParticipantCameraActivationBlocked =
     !isAdminFlag && !isParticipantVideoAllowed;
+  const isScreenShareDisabledByHost =
+    !isAdminFlag && !isParticipantScreenShareAllowed;
 
   const [isCameraHeldBack, setIsCameraHeldBack] = useState(false);
   const {
     showPermissionHint,
     screenShareControlState,
     requestMediaPermissions,
+    adoptLocalStream,
     handleAudioInputDeviceChange,
     handleVideoInputDeviceChange,
     handleAudioOutputDeviceChange,
+    connectedDeviceOffer,
+    switchToConnectedDevice,
+    dismissConnectedDevice,
+    stoppedCamera,
     updateVideoQualityRef,
     runCameraTrackOperation,
     replaceWebcamProducerTopology,
     requestAudioProducerRecovery,
+    applyMicrophoneChoice,
     requestCameraProducerRecovery,
     prepareAudioPublishTrack,
     toggleMute,
@@ -1335,6 +1325,7 @@ export default function MeetsClient({
     cameraDisabled: viewSettings.audioOnlyMode,
     microphoneUnmuteDisabled: isParticipantMicrophoneActivationBlocked,
     cameraEnableDisabled: isParticipantCameraActivationBlocked,
+    screenShareDisabledByHost: isScreenShareDisabledByHost,
     isScreenSharing,
     setIsScreenSharing,
     activeScreenShareId,
@@ -1345,6 +1336,7 @@ export default function MeetsClient({
     setMediaError,
     selectedAudioInputDeviceId,
     setSelectedAudioInputDeviceId,
+    selectedAudioOutputDeviceId,
     setSelectedAudioOutputDeviceId,
     selectedVideoInputDeviceId,
     setSelectedVideoInputDeviceId,
@@ -1357,6 +1349,8 @@ export default function MeetsClient({
     dataSaverMode: effectiveDataSaverMode,
     activeVideoEffectsCount,
     shouldUsePreferredVideoPublishTrack: shouldPublishProcessedVideo,
+    hidesRoomRef,
+    isAwaitingBackground,
     getVideoPublishTrackRef,
     onPreferredVideoPublishTrackRejected:
       handlePreferredVideoPublishTrackRejected,
@@ -1381,6 +1375,18 @@ export default function MeetsClient({
     mediaRecoveryBlockedRef: refs.reconnectInFlightRef,
     isPublishingJoinMedia,
   });
+
+  const cameraPreview = useLocalCameraPreview({
+    deviceId: selectedVideoInputDeviceId,
+    publishSettings: cameraPublishSettings,
+    stoppedCamera,
+    isCallCameraOn: !isCameraOff,
+  });
+  const stopCameraPreview = cameraPreview.stop;
+  const localStreamHasLiveVideo = hasLiveVideoTrack(localStream);
+  useEffect(() => {
+    if (localStreamHasLiveVideo) stopCameraPreview();
+  }, [localStreamHasLiveVideo, stopCameraPreview]);
 
   const handleVideoInputDeviceSelect = useCallback(
     (deviceId: string) => {
@@ -1542,14 +1548,13 @@ export default function MeetsClient({
         stopLocalTrack(track);
       });
 
-      refs.localStreamRef.current = nextStream;
+      adoptLocalStream(nextStream);
       refs.deviceIntents.dispatch({
         type: "set",
         audio: handoff.isMicOn,
         video: handoff.isCameraOn,
       });
       refs.skipMutedMicWarmupRef.current = handoff.skipMutedMicWarmup;
-      setLocalStream(nextStream);
       const joinAudioOnly = handoff.isAudioOnly === true;
       setViewSettings((settings) =>
         settings.audioOnlyMode === joinAudioOnly
@@ -1574,11 +1579,11 @@ export default function MeetsClient({
       });
     },
     [
+      adoptLocalStream,
       localStream,
       refs.deviceIntents,
       refs.localStreamRef,
       refs.skipMutedMicWarmupRef,
-      setLocalStream,
       setMeetError,
       stopLocalTrack,
     ],
@@ -1604,6 +1609,16 @@ export default function MeetsClient({
   const videoEffectsDebugStats = shouldRunVideoEffects
     ? videoEffectsBridgeState.debugStats
     : null;
+  const isBackgroundKeepingCameraBack = useAwaitedBackground({
+    isAwaiting: isAwaitingBackground,
+    hasFailed: Boolean(videoEffectsError),
+    videoProducerRef: refs.videoProducerRef,
+    onFailed: () => {
+      void toggleCamera();
+      setMediaError(BACKGROUND_FAILED);
+    },
+  });
+  const isCameraUnseen = isCameraHeldBack || isBackgroundKeepingCameraBack || stoppedCamera.isStopped;
   const processedSourceIsLocalPreview =
     !hasLiveVideoTrack(localStream) &&
     !devCameraStream &&
@@ -1817,6 +1832,7 @@ export default function MeetsClient({
         });
         refs.processedVideoTrackRef.current = null;
       }
+      if (hidesRoom) return null;
 
       logMeetVideo("select_publish_track_raw", {
         processedTrack: getMeetTrackDebugSnapshot(processedTrack),
@@ -1832,6 +1848,7 @@ export default function MeetsClient({
       return rawTrack;
     },
     [
+      hidesRoom,
       processedSourceIsLocalPreview,
       processedTrackVersion,
       processedTrackReady,
@@ -2233,6 +2250,7 @@ export default function MeetsClient({
           refs.processedVideoTrackRef.current = null;
         }
         if (publishTrackSwitchRef.current.sequence !== sequence) return;
+        if (hidesRoomRef.current) return;
         const rawFallbackTrack = getRawVideoPublishTrack(publishStream);
         if (!rawFallbackTrack || rawFallbackTrack.readyState !== "live") {
           warnMeetVideo("replace_track_raw_fallback_unavailable", {
@@ -2349,9 +2367,26 @@ export default function MeetsClient({
     },
   );
 
-  useHotkey(HOTKEYS.toggleScreenShare.keys, () => {
-    void toggleScreenShare();
-  }, {
+  const presenterId = useMemo(() => {
+    if (isScreenSharing || !activeScreenShareId) return null;
+    for (const { userId: id, screenShareProducerId } of participants.values()) {
+      if (screenShareProducerId === activeScreenShareId && !isSystemUserId(id)) return id;
+    }
+    return null;
+  }, [activeScreenShareId, isScreenSharing, participants]);
+  const screenShareBlock = findScreenShareBlock({
+    isScreenSharing,
+    isWatching: isWebinarAttendee,
+    isDisabledByHost: isScreenShareDisabledByHost,
+    isAudioOnly: viewSettings.audioOnlyMode,
+  });
+  const presentInstead = usePresentInstead({
+    presenterId,
+    isBlocked: screenShareBlock !== null,
+    toggleScreenShare,
+  });
+
+  useHotkey(HOTKEYS.toggleScreenShare.keys, presentInstead.shareScreen, {
     enabled: connectionState === "joined",
     requireReset: true,
     ignoreInputs: true,
@@ -2490,12 +2525,14 @@ export default function MeetsClient({
     adoptJoinIdentity,
     getJoinInfo,
     joinMode,
+    isIdentityReady: guestStorageReady,
     requestInviteCode,
     displayNameInput,
     localStream,
     setLocalStream,
     selectedVideoInputDeviceId,
     getVideoPublishTrack,
+    hidesRoomRef,
     onPreferredVideoPublishTrackRejected:
       handlePreferredVideoPublishTrackRejected,
     dispatchParticipants,
@@ -2508,6 +2545,7 @@ export default function MeetsClient({
     setWaitingRoom,
     setHostUserId,
     setHostUserIds,
+    setOwnerUserIds,
     setServerRestartNotice,
     setAdminNotice,
     setWebinarConfig,
@@ -2536,6 +2574,7 @@ export default function MeetsClient({
     setIsReactionsDisabled,
     setIsParticipantUnmuteAllowed,
     setIsParticipantVideoAllowed,
+    setIsParticipantScreenShareAllowed,
     setActiveScreenShareId,
     setActiveSpeakerId,
     setServerActiveSpeakerAvailable,
@@ -2549,6 +2588,7 @@ export default function MeetsClient({
     updateVideoQualityRef,
     requestMediaPermissions,
     requestAudioProducerRecovery,
+    applyMicrophoneChoice,
     requestCameraProducerRecovery,
     runCameraTrackOperation,
     prepareAudioPublishTrack,
@@ -2560,6 +2600,7 @@ export default function MeetsClient({
     clearReactions,
     chat: {
       setChatMessages,
+      applyChatHistory,
       setChatOverlayMessages,
       setUnreadCount,
       isChatOpenRef,
@@ -2782,8 +2823,24 @@ export default function MeetsClient({
     stopVoiceAgent();
   }, [cancelVoiceKeyStart, stopVoiceAgent]);
 
+  const keepMediaForReload = () => {
+    const isCallRunning = showsCallOutcome && callJoinedAtRef.current !== null;
+    if (!isCallRunning || !currentUser?.id) return;
+    saveRejoinIntent(
+      { roomId, clientId: resolveMeetingClientId(clientId) },
+      {
+        by: "reload",
+        personId: currentUser.id,
+        ...publishIntent(refs.deviceIntents.get()),
+        isAudioOnly: viewSettings.audioOnlyMode,
+        microphoneId: selectedAudioInputDeviceId,
+        cameraId: selectedVideoInputDeviceId,
+      },
+    );
+  };
   const { mounted } = useMeetLifecycle({
     cleanup: socket.closeConnection,
+    keepForReload: keepMediaForReload,
     abortControllerRef: refs.abortControllerRef,
   });
 
@@ -2823,7 +2880,17 @@ export default function MeetsClient({
   const inCallAlerts = deriveInCallAlerts({
     meetError,
     mediaPathHealth: socket.mediaPathHealth,
+    isCallCutOff: socket.isCallCutOff,
   });
+  useEffect(() => {
+    if (!meetError?.isNotice || !isDocumentVisible) return;
+    const timer = window.setTimeout(
+      () => setMeetError((current) => (current === meetError ? null : current)),
+      NOTICE_SHOWN_MS,
+    );
+    return () => window.clearTimeout(timer);
+  }, [isDocumentVisible, meetError, setMeetError]);
+
   const reconnectPhase = socket.reconnectPhase;
   const getMeetingConfig = socket.getMeetingConfig;
   const getWebinarConfig = socket.getWebinarConfig;
@@ -2985,7 +3052,7 @@ export default function MeetsClient({
       activeSpeakerId: effectiveActiveSpeakerId,
       currentUserId: userId,
       isCameraOff,
-      isCameraHeldBack,
+      isCameraHeldBack: isCameraUnseen,
       isMuted,
       isMicrophoneUnmuteDisabled: isParticipantMicrophoneActivationBlocked,
       isCameraEnableDisabled: isParticipantCameraActivationBlocked,
@@ -3192,9 +3259,16 @@ export default function MeetsClient({
       setMeetError(null);
       setSetupNotice(null);
       setEntryAction(action);
+      const joinsBeside = action === "beside";
+      if (joinsBeside) {
+        refs.sessionIdRef.current = startNewSession();
+        earlyConnections.drop();
+      }
+      setIsSecondDevice(joinsBeside);
+      setMeetVolume(joinsBeside ? 0 : DEFAULT_MEET_VOLUME);
       setConnectionState((state) => (state === "error" ? "connecting" : state));
     },
-    [setConnectionState, setMeetError],
+    [earlyConnections, refs.sessionIdRef, setConnectionState, setMeetError, setMeetVolume],
   );
 
   const handleEntryDismiss = useCallback(() => {
@@ -3230,6 +3304,8 @@ export default function MeetsClient({
       },
       hasLeft,
       onStart: handleEntryStart,
+      isSecondDevice,
+      onSecondDeviceNoticeDismiss: () => setIsSecondDevice(false),
       onCancel: handleEntryCancel,
       onDismiss: handleEntryDismiss,
       onInviteCode: answerInviteCodePrompt,
@@ -3243,6 +3319,7 @@ export default function MeetsClient({
       hasLeft,
       isCameraOff,
       isMuted,
+      isSecondDevice,
       localStream,
       setEntryAudioOnly,
       shouldRunVideoEffects,
@@ -3252,6 +3329,17 @@ export default function MeetsClient({
     ],
   );
 
+  const mutedTalkNote = useMutedTalkNote({
+    isMuted,
+    hasAudience: connectionState === "joined" && !isWebinarAttendee && participantCount > 1,
+    localStream,
+    consumersRef: refs.consumersRef,
+  });
+  const silentMicrophone = useSilentMicrophone({
+    isMuted,
+    isInCall: connectionState === "joined" && !isWebinarAttendee,
+    localStream,
+  });
   const isMicrophoneStarting =
     connectionState === "joined" &&
     !isMuted &&
@@ -3268,6 +3356,7 @@ export default function MeetsClient({
     connectionState,
     roomId,
   });
+  useBackLeavesCall({ isInCall: isJoined, onLeave: leaveRoom });
 
   if (!mounted) {
     return hideJoinUI || joinMode === "webinar_attendee" ? (
@@ -3324,10 +3413,16 @@ export default function MeetsClient({
                   askAiUse={askAiUse}
                   {...gameAnswers}
                 >
-                  {content}
+                  <OneTipPerCall isInCall={isJoined && !callOutcome}>{content}</OneTipPerCall>
                 </GameAnswersConsent>
               </PersonSafetyProvider>
               <AiConsentDialog request={aiConsentRequest} answer={answerAiConsent} />
+              {presenterId && presentInstead.isAsking ? (
+                <PresentInsteadDialog
+                  presenterName={resolveDisplayName(presenterId)}
+                  answer={presentInstead.answer}
+                />
+              ) : null}
             </MeetVolumeProvider>
           </AuthorityProvider>
         </GameProvider>
@@ -3352,10 +3447,10 @@ export default function MeetsClient({
       <MeetingOutcomeScreen
         outcome={outcome}
         onRejoin={rejoinPath ? () => {
-          if (outcome.rejoinMedia) {
+          if (outcome.rejoinMedia && currentUser?.id) {
             saveRejoinIntent(
               rejoinDestination,
-              outcome.rejoinMedia,
+              { by: "press", personId: currentUser.id, ...outcome.rejoinMedia, joinsAtOnce: true },
             );
           }
           window.location.assign(rejoinPath);
@@ -3375,7 +3470,6 @@ export default function MeetsClient({
 
   return renderWithApps(
     <div className="flex flex-col h-full w-full bg-[#18181b] text-white">
-      <MeetsHeader isJoined={isJoined} />
       <MeetsMainContent
         entry={entry}
         awaitingTopicConsent={aiConsentRequest?.use === "gameQuestions"}
@@ -3432,6 +3526,10 @@ export default function MeetsClient({
         setDisplayNameInput={setDisplayNameInput}
         presentationStream={presentationStream}
         presenterName={presenterName || ""}
+        hiddenPresenterName={
+          socket.hiddenPresenterId ? resolveDisplayName(socket.hiddenPresenterId) : null
+        }
+        onShowHiddenScreenShare={socket.showHiddenScreenShare}
         presentationProducerId={presentationProducerId}
         screenShareControlState={screenShareControlState}
         screenShareCaptureController={refs.screenShareCaptureControllerRef.current}
@@ -3455,9 +3553,12 @@ export default function MeetsClient({
         onDevCameraStreamChange={setDevCameraStream}
         onPrejoinMediaCommit={handlePrejoinMediaCommit}
         isCameraOff={isCameraOff}
-        isCameraHeldBack={isCameraHeldBack}
+        isCameraHeldBack={isCameraUnseen}
         isMuted={isMuted}
         isMicrophoneStarting={isMicrophoneStarting}
+        mutedTalkNote={mutedTalkNote}
+        silentMicrophone={silentMicrophone}
+        stoppedCamera={stoppedCamera}
         isHandRaised={isHandRaised}
         participants={participants}
         isMirrorCamera={isMirrorCamera}
@@ -3496,7 +3597,8 @@ export default function MeetsClient({
         reactionOptions={reactionOptions}
         toggleMute={toggleMute}
         toggleCamera={toggleCamera}
-        toggleScreenShare={toggleScreenShare}
+        toggleScreenShare={presentInstead.shareScreen}
+        screenShareBlock={screenShareBlock}
         toggleChat={toggleChat}
         toggleHandRaised={toggleHandRaised}
         sendReaction={sendReaction}
@@ -3515,6 +3617,17 @@ export default function MeetsClient({
         sendChat={sendChat}
         askAssistant={askAssistant}
         confirmAiUse={confirmAiUse}
+        connectedDeviceNotice={
+          connectedDeviceOffer ? (
+            <InCallNoticeCard
+              icon={Headphones}
+              title={`${connectedDeviceOffer.label} connected`}
+              actionLabel="Switch"
+              onAction={switchToConnectedDevice}
+              onDismiss={dismissConnectedDevice}
+            />
+          ) : null
+        }
         liveNotesNotice={
           liveNotesNotice.isShown ? (
             <InCallNoticeCard
@@ -3583,6 +3696,14 @@ export default function MeetsClient({
             });
           }
         }}
+        isParticipantScreenShareAllowed={isParticipantScreenShareAllowed}
+        onToggleParticipantScreenShareAllowed={() => {
+          if (canModerateMeeting) {
+            void socket.setParticipantMediaPermissions({
+              screenShareAllowed: !isParticipantScreenShareAllowed,
+            });
+          }
+        }}
         isParticipantVideoAllowed={isParticipantVideoAllowed}
         onToggleParticipantVideoAllowed={() => {
           if (canModerateMeeting) {
@@ -3620,8 +3741,9 @@ export default function MeetsClient({
         onBrowserAudioPlaybackStarted={handleBrowserAudioPlaybackStarted}
         mediaError={mediaError}
         setupNotice={setupNotice}
-        prejoinInitialMedia={rejoinMedia}
-        onPrejoinInitialMediaUsed={consumeRejoinMedia}
+        prejoinInitialMedia={rejoin.isPersonKnown ? rejoin.intent : null}
+        isRejoinPending={!rejoin.isPersonKnown && rejoin.intent?.joinsAtOnce === true}
+        onPrejoinInitialMediaUsed={rejoin.drop}
         onDismissSetupNotice={() => setSetupNotice(null)}
         isPopoutActive={isPopoutActive}
         isPopoutSupported={isPopoutSupported}
@@ -3629,14 +3751,15 @@ export default function MeetsClient({
         onClosePopout={closePopout}
         hostUserId={hostUserId}
         hostUserIds={hostUserIds}
+        ownerUserIds={ownerUserIds}
         isNetworkOffline={isNetworkOffline}
+        isReconnecting={inCallAlerts.isReconnecting}
         serverRestartNotice={serverRestartNotice}
         adminNotice={adminNotice}
         meetingConfig={meetingConfig}
         webinarConfig={webinarConfig}
         webinarRole={webinarRole}
         webinarSpeakerUserId={webinarSpeakerUserId}
-        webinarLink={webinarLink}
         webinar={webinar}
         webinarQaEntries={webinarQaEntries}
         webinarQaListFromThisConnection={webinarQaListFromThisConnection}
@@ -3664,7 +3787,6 @@ export default function MeetsClient({
         onDemoteWebinarParticipant={
           canModerateMeeting ? socket.demoteWebinarParticipant : undefined
         }
-        onSetWebinarLink={setWebinarLink}
         onGetMeetingConfig={
           canModerateMeeting ? socket.getMeetingConfig : undefined
         }

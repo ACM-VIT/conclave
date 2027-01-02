@@ -3,6 +3,7 @@ import {
   MAX_BROWSER_GUEST_PASSES,
 } from "@conclave/meeting-core/guest-join-claims";
 import { isAccountKey, isPersonKey } from "@conclave/meeting-core/meeting-identity.server";
+import { UNNAMED_PARTICIPANT } from "@conclave/meeting-core/public-name";
 import type { WebcamTopLayerDemand } from "@conclave/meeting-core/webcam-top-layer-demand";
 import { isGuestUserKey, userKeyShownIn } from "../../server/identity.js";
 import { AdmissionLedger, type AdmissionScope } from "./AdmissionLedger.js";
@@ -49,6 +50,7 @@ import { config } from "../config.js";
 import { Admin } from "./Admin.js";
 import { Client } from "./Client.js";
 import type { ProducerType } from "./Client.js";
+import type { LostLine } from "./LostLine.js";
 import type { GameSession } from "../../server/games/engine.js";
 import type { AppDocumentPool } from "../../server/apps/documents/pool.js";
 import {
@@ -131,6 +133,7 @@ export type RoomChatImageAsset = {
 
 const WEBINAR_AUDIO_LEVEL_THRESHOLD = -70;
 const WEBINAR_AUDIO_LEVEL_INTERVAL_MS = 350;
+const WEBINAR_SPEAKER_HOLD_MS = 3_000;
 const MAX_WEBINAR_QA_ENTRIES = 300;
 // The most passes a room records as one guest: a join token names the pass
 // a tab joins under and up to 15 others.
@@ -325,16 +328,7 @@ export class Room {
   public recoveryPassesVoidUntil: number | null = null;
   public clients: Map<string, Client> = new Map();
   public pendingClients: Map<string, WaitingRequest> = new Map();
-  public pendingDisconnects: Map<
-    string,
-    {
-      timeout: NodeJS.Timeout;
-      socketId: string;
-      startedAt: number;
-      notificationTimeout?: NodeJS.Timeout;
-      notificationEmittedAt?: number;
-    }
-  > = new Map();
+  readonly lostLines = new Map<string, LostLine>();
   public currentScreenShareProducerId: string | null = null;
   public currentQuality: VideoQuality = "standard";
   public userKeysById: Map<string, string> = new Map();
@@ -402,6 +396,7 @@ export class Room {
   private _reactionsDisabled: boolean = false;
   private _participantUnmuteAllowed: boolean = true;
   private _participantVideoAllowed: boolean = true;
+  private _participantScreenShareAllowed: boolean = true;
   private _meetingInviteCodeHash: string | null = null;
   private _meetingInviteCodeVersion = "";
   public readonly apps: RoomApps;
@@ -422,6 +417,7 @@ export class Room {
   private meetingActiveSpeakerSignalAnnounced = false;
   private webinarActiveSpeakerUserId: string | null = null;
   private webinarDominantSpeakerUserId: string | null = null;
+  private webinarDominantSpeakerSince = 0;
   private webinarFeedProducerIds: string[] = [];
   private webinarAudioLevelObserver: AudioLevelObserver | null = null;
   private webinarAudioLevelObserverInit: Promise<void> | null = null;
@@ -753,7 +749,7 @@ export class Room {
         isObserver: client.isObserver,
         connected:
           client.socket.connected !== false &&
-          !this.hasPendingDisconnect(client.id),
+          !this.isAbsent(client.id),
         transportConnected: this.isWebcamProofTransportConnected(
           client.id === ownerClientId
             ? client.producerTransport
@@ -1459,11 +1455,28 @@ export class Room {
     return linked;
   }
 
+  takeRequestsNeedingNoHost(usesWaitingRoom: boolean): WaitingRequest[] {
+    if (this.isLocked) return [];
+    const released = [...this.pendingClients.values()].filter(
+      ({ userKey }) =>
+        !this.needsReadmission(userKey) &&
+        !(this.noGuests && isGuestUserKey(userKey)) &&
+        (!usesWaitingRoom || this.isAllowed(userKey)),
+    );
+    for (const { userKey } of released) {
+      this.lobbyOutcomes.set(userKey, "admitted");
+      this.removePendingClient(userKey);
+    }
+    return released;
+  }
+
   /** A host turned away the request `userKey` made to be let in. */
   denyWaitingRequest(userKey: string): void {
-    const at = this.tick();
-    for (const principal of this.refusalPrincipalsOf(userKey)) {
-      this.admissions.deny(principal, at);
+    if (!this.isInCharge(userKey, "removal")) {
+      const at = this.tick();
+      for (const principal of this.refusalPrincipalsOf(userKey)) {
+        this.admissions.deny(principal, at);
+      }
     }
     if (this.pendingClients.has(userKey)) {
       this.lobbyOutcomes.set(userKey, "rejected");
@@ -1812,7 +1825,7 @@ export class Room {
       if (client.isWebinarAttendee && !options?.includeWebinarAttendees) {
         continue;
       }
-      const displayName = this.getDisplayNameForUser(userId) || userId;
+      const displayName = this.getDisplayNameForUser(userId) || UNNAMED_PARTICIPANT;
       snapshot.push({ userId, stayId: client.stayId, displayName });
     }
     return snapshot;
@@ -1831,14 +1844,7 @@ export class Room {
 
   removeClient(clientId: string): Client | undefined {
     const client = this.clients.get(clientId);
-    const pending = this.pendingDisconnects.get(clientId);
-    if (pending) {
-      clearTimeout(pending.timeout);
-      if (pending.notificationTimeout) {
-        clearTimeout(pending.notificationTimeout);
-      }
-      this.pendingDisconnects.delete(clientId);
-    }
+    this.regainLine(clientId);
     const departing = this.personAtSeat(clientId);
     if (departing) this.reportEvidence.recordDeparture(departing);
     if (client) {
@@ -1923,7 +1929,7 @@ export class Room {
       if (!client || !client.isWebinarAttendee) continue;
       queue.push({
         userId,
-        displayName: this.getDisplayNameForUser(userId) || userId,
+        displayName: this.getDisplayNameForUser(userId) || UNNAMED_PARTICIPANT,
         raisedAt,
       });
     }
@@ -2247,7 +2253,7 @@ export class Room {
   // or refreshing client can be seeded with prior conversation. Direct messages
   // are intentionally excluded: they are only ever delivered to the sender and
   // target, so they must not be replayed to other participants on join.
-  recordChatMessage(message: ChatMessage): void {
+  recordChatMessage(message: ChatMessage, sendId?: string): void {
     this.reportEvidence.recordMessage(
       message,
       (userId) => this.userKeysById.get(userId) ?? userId,
@@ -2255,7 +2261,7 @@ export class Room {
     if (message.isDirect) {
       return;
     }
-    this.recentChatMessages.push(message);
+    this.recentChatMessages.push(sendId ? { ...message, sendId } : message);
     if (this.recentChatMessages.length > CHAT_HISTORY_LIMIT) {
       this.recentChatMessages.splice(
         0,
@@ -2266,6 +2272,12 @@ export class Room {
 
   getChatHistorySnapshot(): ChatMessage[] {
     return this.recentChatMessages.slice();
+  }
+
+  findSentChatMessage(userId: string, sendId: string): ChatMessage | undefined {
+    return this.recentChatMessages.find(
+      (message) => message.userId === userId && message.sendId === sendId,
+    );
   }
 
   personAtSeat(userId: string): SeatedPerson | null {
@@ -2444,6 +2456,17 @@ export class Room {
     }
   }
 
+  private isHoldingWebinarSpeaker(): boolean {
+    const speaker = this.webinarDominantSpeakerUserId
+      ? this.clients.get(this.webinarDominantSpeakerUserId)
+      : undefined;
+    return (
+      speaker !== undefined &&
+      this.clientHasUnpausedWebcamAudio(speaker) &&
+      performance.now() - this.webinarDominantSpeakerSince < WEBINAR_SPEAKER_HOLD_MS
+    );
+  }
+
   private async ensureWebinarAudioLevelObserver(): Promise<void> {
     if (this.webinarAudioLevelObserver) {
       return;
@@ -2482,11 +2505,15 @@ export class Room {
 
             this.setMeetingActiveSpeakerUserId(ownerUserId);
 
-            if (this.webinarDominantSpeakerUserId === ownerUserId) {
+            if (
+              this.webinarDominantSpeakerUserId === ownerUserId ||
+              this.isHoldingWebinarSpeaker()
+            ) {
               return;
             }
 
             this.webinarDominantSpeakerUserId = ownerUserId;
+            this.webinarDominantSpeakerSince = performance.now();
             this.requestWebinarFeedRefresh();
           });
 
@@ -2872,7 +2899,7 @@ export class Room {
         producer: entry.producer,
         producerId,
         userId: entry.userId,
-        displayName: this.getDisplayNameForUser(entry.userId) || entry.userId,
+        displayName: this.getDisplayNameForUser(entry.userId) || UNNAMED_PARTICIPANT,
         type: entry.type,
         paused: entry.producer.paused,
       });
@@ -3080,6 +3107,14 @@ export class Room {
     this._participantVideoAllowed = allowed;
   }
 
+  get isParticipantScreenShareAllowed(): boolean {
+    return this._participantScreenShareAllowed;
+  }
+
+  setParticipantScreenShareAllowed(allowed: boolean): void {
+    this._participantScreenShareAllowed = allowed;
+  }
+
   get requiresMeetingInviteCode(): boolean {
     return Boolean(this._meetingInviteCodeHash);
   }
@@ -3147,6 +3182,21 @@ export class Room {
       }
     }
     return userIds;
+  }
+
+  get keyInCharge(): string | null {
+    return this.ownerEmail ?? this.primaryHostUserKey;
+  }
+
+  isInCharge(userKey: string, reach: Reach = "rights"): boolean {
+    return this.keyInCharge !== null && this.isSamePerson(this.keyInCharge, userKey, reach);
+  }
+
+  getOwnerUserIds(): string[] {
+    return this.getAdminUserIds().filter((userId) => {
+      const userKey = this.userKeysById.get(userId);
+      return userKey !== undefined && this.isInCharge(userKey);
+    });
   }
 
   get adminUserKeys(): ReadonlySet<string> {
@@ -3233,6 +3283,7 @@ export class Room {
     const roomId = this.id;
     const hostUserId = this.getHostUserId();
     const hostUserIds = this.getAdminUserIds();
+    const ownerUserIds = this.getOwnerUserIds();
     for (const seat of change.promoted ?? []) {
       seat.socket.emit("hostAssigned", { roomId, hostUserId: hostUserId ?? seat.id });
     }
@@ -3241,7 +3292,7 @@ export class Room {
     }
     for (const client of this.clients.values()) {
       client.socket.emit("hostChanged", { roomId, hostUserId });
-      client.socket.emit("adminUsersChanged", { roomId, hostUserIds });
+      client.socket.emit("adminUsersChanged", { roomId, hostUserIds, ownerUserIds });
     }
   }
 
@@ -3678,13 +3729,7 @@ export class Room {
     this.cancelWebcamCodecPolicyUpgrade();
     this.webcamReceiverCapacityProofCoordinator.close();
     this.webcamTopLayerDemand.close();
-    for (const pending of this.pendingDisconnects.values()) {
-      clearTimeout(pending.timeout);
-      if (pending.notificationTimeout) {
-        clearTimeout(pending.notificationTimeout);
-      }
-    }
-    this.pendingDisconnects.clear();
+    for (const userId of this.lostLines.keys()) this.regainLine(userId);
     for (const client of this.clients.values()) {
       client.close();
     }
@@ -3741,71 +3786,51 @@ export class Room {
     this.assignMeetingInviteCodeHash(null);
   }
 
-  scheduleDisconnect(
-    userId: string,
-    socketId: string,
-    delayMs: number,
-    onExpire: () => void,
-  ): void {
-    this.clearPendingDisconnect(userId);
-    const timeout = setTimeout(() => {
-      const pending = this.pendingDisconnects.get(userId);
-      if (!pending || pending.socketId !== socketId) return;
-      this.pendingDisconnects.delete(userId);
-      onExpire();
-    }, delayMs);
-    this.pendingDisconnects.set(userId, {
-      timeout,
-      socketId,
-      startedAt: Date.now(),
+  regainLine(userId: string): LostLine | undefined {
+    const line = this.lostLines.get(userId);
+    line?.end();
+    this.lostLines.delete(userId);
+    return line;
+  }
+
+  isAbsent(userId: string): boolean {
+    const line = this.lostLines.get(userId);
+    return line !== undefined && (line.isClosed || line.isAway);
+  }
+
+  countOthersPresent(ownSeatIds: ReadonlySet<string>): number {
+    let others = 0;
+    for (const userId of this.clients.keys()) {
+      if (!ownSeatIds.has(userId) && !this.lostLines.get(userId)?.isAway) others += 1;
+    }
+    return others;
+  }
+
+  isInTheCall(userId: string): boolean {
+    const seat = this.clients.get(userId);
+    return (
+      seat !== undefined &&
+      !seat.isWebinarAttendee &&
+      seat.socket.connected &&
+      !this.isAbsent(userId)
+    );
+  }
+
+  laterSeatOfSamePerson(userId: string): Client | undefined {
+    const userKey = this.userKeysById.get(userId);
+    const seat = this.clients.get(userId);
+    if (userKey === undefined || !seat) return undefined;
+    return [...this.clients.values()].find((other) => {
+      const otherKey = this.userKeysById.get(other.id);
+      return (
+        other !== seat &&
+        other.seatedAt > seat.heardAt &&
+        otherKey !== undefined &&
+        !this.isAbsent(other.id) &&
+        (seat.isWebinarAttendee || !other.isWebinarAttendee) &&
+        this.isSamePerson(userKey, otherKey, "rights")
+      );
     });
-  }
-
-  schedulePendingDisconnectNotification(
-    userId: string,
-    socketId: string,
-    delayMs: number,
-    onNotify: () => void,
-  ): void {
-    const pending = this.pendingDisconnects.get(userId);
-    if (!pending || pending.socketId !== socketId) return;
-    if (pending.notificationTimeout) {
-      clearTimeout(pending.notificationTimeout);
-    }
-    pending.notificationTimeout = setTimeout(() => {
-      const current = this.pendingDisconnects.get(userId);
-      if (!current || current.socketId !== socketId) return;
-      current.notificationTimeout = undefined;
-      current.notificationEmittedAt = Date.now();
-      onNotify();
-    }, delayMs);
-  }
-
-  clearPendingDisconnect(userId: string, socketId?: string): boolean {
-    const pending = this.pendingDisconnects.get(userId);
-    if (!pending) return false;
-    if (socketId && pending.socketId !== socketId) return false;
-    clearTimeout(pending.timeout);
-    if (pending.notificationTimeout) {
-      clearTimeout(pending.notificationTimeout);
-    }
-    this.pendingDisconnects.delete(userId);
-    return true;
-  }
-
-  hasPendingDisconnect(userId: string, socketId?: string): boolean {
-    const pending = this.pendingDisconnects.get(userId);
-    if (!pending) return false;
-    if (socketId && pending.socketId !== socketId) return false;
-    return true;
-  }
-
-  getPendingDisconnectStartedAt(userId: string): number | null {
-    return this.pendingDisconnects.get(userId)?.startedAt ?? null;
-  }
-
-  wasPendingDisconnectNotified(userId: string): boolean {
-    return this.pendingDisconnects.get(userId)?.notificationEmittedAt != null;
   }
 
   get cleanupDeadline(): number | null {
@@ -4275,7 +4300,8 @@ export class Room {
     guestProof: string | undefined = this.guestProofsByUserKey.get(userKey),
     link?: GuestLinkPlan,
   ): boolean {
-    return this.isKeyOf(this.personOf(userKey, reach, guestProof, link?.passes), otherKey);
+    const passes = reach === "rights" ? rightsPassesOf(link) : link?.passes;
+    return this.isKeyOf(this.personOf(userKey, reach, guestProof, passes), otherKey);
   }
 
   guestPassesFor(userKeys: Iterable<string>): Record<string, string[]> {

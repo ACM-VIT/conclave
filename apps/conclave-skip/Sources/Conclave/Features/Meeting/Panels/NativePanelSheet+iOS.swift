@@ -72,8 +72,10 @@ struct NativePanelInspectorHost<PanelContent: View>: ViewModifier {
     let coordinator: PanelCoordinator
     let adapter: NativePanelHostAdapter
     let window: PanelWindow
+    var foot: CGFloat = 0
     @ViewBuilder let panelContent: (NativePanelPresentation, PanelPresentation) -> PanelContent
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @StateObject private var keyboard = KeyboardFrameObserver()
 
     func body(content: Content) -> some View {
         let style = nativePanelHostStyle(coordinator, window: window)
@@ -91,14 +93,35 @@ struct NativePanelInspectorHost<PanelContent: View>: ViewModifier {
                 if let presentation = adapter.inspectorItem {
                     let resolved = PanelPresentationPolicy.resolve(presentation.request, window: window, platform: .iOS,
                                                                    isAccessibilitySize: accessibilitySize)
+                    let freeFoot = keyboard.keyboardHeight > foot + PanelFoot.homeBarHeight ? nil : foot
                     panelContent(presentation, resolved)
                         .id(presentation.id)
                         .scrollContentBackground(.hidden)
                         .background(Color(uiColor: .systemGroupedBackground), ignoresSafeAreaEdges: .all)
                         .background { RaisedPanelLevel().accessibilityHidden(true) }
+                        .environment(\.panelFoot, freeFoot)
+                        .overlay { PanelFoot(height: freeFoot ?? 0) }
+                        .ignoresSafeArea(freeFoot == nil ? [] : .keyboard)
                         .inspectorColumnWidth(min: 320, ideal: CGFloat(PanelPresentationPolicy.paneWidth), max: 440)
                 }
             }
+    }
+}
+
+private struct PanelFoot: View {
+    static let homeBarHeight: CGFloat = 20
+
+    let height: CGFloat
+
+    var body: some View {
+        if height > 0 {
+            GeometryReader { proxy in
+                HostingTheme.token(DesignTokens.iosInCallStage)
+                    .frame(height: height + proxy.safeAreaInsets.bottom)
+                    .offset(y: proxy.size.height - height)
+            }
+            .accessibilityHidden(true)
+        }
     }
 }
 

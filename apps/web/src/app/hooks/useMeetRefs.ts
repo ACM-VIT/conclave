@@ -9,7 +9,7 @@ import type { ReconnectRequest } from "../lib/reconnect-request-policy";
 import type {
   AudioAnalyserEntry,
   Consumer,
-  JoinMode,
+  JoinOptions,
   Producer,
   ProducerInfo,
   ProducerMapEntry,
@@ -138,13 +138,7 @@ export function useMeetRefs() {
   );
   const lastActiveSpeakerRef = useRef<{ id: string; ts: number } | null>(null);
   const shouldAutoJoinRef = useRef(false);
-  const joinOptionsRef = useRef<{
-    displayName?: string;
-    isRecorder?: boolean;
-    joinMode: JoinMode;
-    webinarInviteCode?: string;
-    meetingInviteCode?: string;
-  }>({
+  const joinOptionsRef = useRef<JoinOptions>({
     displayName: undefined,
     joinMode: "meeting",
   });
@@ -156,8 +150,6 @@ export function useMeetRefs() {
   const processedVideoTrackRef = useRef<MediaStreamTrack | null>(null);
   const sessionIdRef = useRef<string>(getOrCreateSessionId());
   const isHandRaisedRef = useRef(false);
-  const producerTransportDisconnectTimeoutRef = useRef<number | null>(null);
-  const consumerTransportDisconnectTimeoutRef = useRef<number | null>(null);
   const pendingProducerRetryTimeoutRef = useRef<number | null>(null);
   const producerSyncIntervalRef = useRef<number | null>(null);
 
@@ -208,8 +200,6 @@ export function useMeetRefs() {
     processedVideoTrackRef,
     sessionIdRef,
     isHandRaisedRef,
-    producerTransportDisconnectTimeoutRef,
-    consumerTransportDisconnectTimeoutRef,
     pendingProducerRetryTimeoutRef,
     producerSyncIntervalRef,
   };

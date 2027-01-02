@@ -51,7 +51,7 @@ const assistantReply = (
   assistantStatus,
 });
 
-const names = (userId: string) => userId;
+const names = (userId: string) => userId.split("#")[0];
 
 async function show(
   people: Participant[],
@@ -109,6 +109,63 @@ it("announces a join and a leave once the room has settled", async () => {
   await show([person("Ben")]);
   await wait(1300);
   expect(announced()).toBe("Ann left");
+});
+
+it("says nothing when a seat passes on to another tab, and names whoever joins with it", async () => {
+  await show([person("Ann#tab-1")]);
+  await wait(3500);
+
+  const moved = { ...person("Ann#tab-2"), replaces: ["Ann#tab-1"] };
+  await show([moved]);
+  await wait(1300);
+  expect(announced()).toBe("");
+
+  await show([{ ...person("Ann#tab-3"), replaces: ["Ann#tab-1", "Ann#tab-2"] }, person("Ben")]);
+  await wait(1300);
+  expect(announced()).toBe("Ben joined");
+});
+
+it("says that somebody joined who takes over a seat that was already gone", async () => {
+  await show([person("Ann#tab-1"), person("Ben")]);
+  await wait(3500);
+  await show([person("Ben")]);
+  await wait(6000);
+
+  await show([{ ...person("Ann#tab-2"), replaces: ["Ann#tab-1"] }, person("Ben")]);
+  await wait(1300);
+  expect(announced()).toBe("Ann joined");
+});
+
+it("says that the old tab left after it came back as a second device", async () => {
+  const newTab = { ...person("Ann#tab-2"), replaces: ["Ann#tab-1"] };
+  await show([person("Ann#tab-1")]);
+  await wait(3500);
+  await show([newTab]);
+  await show([newTab, person("Ann#tab-1")]);
+  await wait(6000);
+
+  await show([newTab]);
+  await wait(1300);
+  expect(announced()).toBe("Ann left");
+});
+
+it("says nothing when a third tab takes the seat of the old one", async () => {
+  const second = { ...person("Ann#tab-2"), replaces: ["Ann#tab-1"] };
+  await show([second, person("Ann#tab-1")]);
+  await wait(3500);
+
+  await show([second, { ...person("Ann#tab-3"), replaces: ["Ann#tab-1"] }]);
+  await wait(1300);
+  expect(announced()).toBe("");
+});
+
+it("says that somebody left while a namesake joined", async () => {
+  await show([person("Alex#one")]);
+  await wait(3500);
+
+  await show([person("Alex#two")]);
+  await wait(1300);
+  expect(announced()).toBe("Alex joined. Alex left");
 });
 
 it("folds a burst of joins into one sentence", async () => {

@@ -14,12 +14,14 @@ import {
   type NormalizedWebcamCodecCapabilities,
 } from "../../server/webcamCodecPolicy.js";
 import type { ReservedProducerIds } from "@conclave/meeting-core/join-transports";
+import { HostTurnOffs } from "./HostTurnOffs.js";
 
 export interface ClientOptions {
   id: string;
   stayId?: string;
   socket: Socket;
   mode?: ClientMode;
+  viewerKey?: string;
   mediaCapabilities?: ClientMediaCapabilities;
 }
 
@@ -105,6 +107,7 @@ export class Client {
   public readonly stayId: string;
   public readonly socket: Socket;
   public readonly mode: ClientMode;
+  public readonly viewerKey: string | null;
   public mediaCapabilities: NormalizedWebcamCodecCapabilities | null;
 
   public producerTransport: WebRtcTransport | null = null;
@@ -125,9 +128,12 @@ export class Client {
   private consumerStates: Map<string, ConsumerState> = new Map();
   private consumerHandoffs: Map<string, ConsumerHandoffRecord> = new Map();
 
+  readonly seatedAt = Date.now();
+  heardAt = this.seatedAt;
   public isMuted: boolean = false;
   public isCameraOff: boolean = false;
   public takesLargeAppUpdates: boolean | null = null;
+  public readonly turnedOffByHost = new HostTurnOffs();
 
   constructor(options: ClientOptions) {
     this.id = options.id;
@@ -138,6 +144,7 @@ export class Client {
     } else {
       this.mode = "participant";
     }
+    this.viewerKey = options.viewerKey ?? null;
     this.mediaCapabilities = normalizeClientMediaCapabilities(
       options.mediaCapabilities,
     );

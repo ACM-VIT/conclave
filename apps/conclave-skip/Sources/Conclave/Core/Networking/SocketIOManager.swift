@@ -299,6 +299,7 @@ enum SocketError: LocalizedError {
 private struct JoinRoomErrorAck: Decodable {
     let error: String?
     let redirectUrl: String?
+    let roomEnded: RoomEndedNotification?
 }
 
 private struct JoinRoomRedirectAck: LocalizedError {
@@ -319,7 +320,6 @@ final class SocketIOManager {
     var onConnected: (() -> Void)?
     var onDisconnected: ((String?) -> Void)?
     var onError: ((Error) -> Void)?
-    var onReconnectFailed: (() -> Void)?
 
     var onWaitingRoomStatus: ((WaitingRoomStatusNotification) -> Void)?
     var onJoinApproved: ((JoinDecisionNotification) -> Void)?
@@ -451,35 +451,19 @@ final class SocketIOManager {
         self.manager = manager
         self.socket = socket
         registerEventHandlers(socket)
-        watchConnection(socket, manager)
+        watchConnection(socket)
         isConnected = true
         connectionError = nil
         onConnected?()
     }
 
-    private func watchConnection(_ socket: SocketIOClient, _ manager: SocketManager) {
-        var isReconnecting = false
-
-        socket.on(clientEvent: .connect) { [weak self] _, _ in
-            guard let self, self.socket === socket else { return }
-            self.isConnected = true
-            self.connectionError = nil
-            isReconnecting = false
-            self.onConnected?()
-        }
-
+    private func watchConnection(_ socket: SocketIOClient) {
         socket.on(clientEvent: .disconnect) { [weak self] data, _ in
             guard let self, self.socket === socket else { return }
             self.isConnected = false
-            let socketReason = data.first as? String
-            let reason = socketReason == "Got Disconnect" ? "io server disconnect" : socketReason
             guard !self.isIntentionalDisconnect else { return }
-            if isReconnecting, socketReason == "Reconnect Failed" {
-                isReconnecting = false
-                self.onReconnectFailed?()
-            } else {
-                self.onDisconnected?(reason)
-            }
+            let reason = data.first as? String
+            self.onDisconnected?(reason == "Got Disconnect" ? "io server disconnect" : reason)
         }
 
         socket.on(clientEvent: .error) { [weak self] data, _ in
@@ -487,17 +471,6 @@ final class SocketIOManager {
             let error = self.socketClientError(from: data, fallback: "Socket error")
             self.connectionError = error
             self.onError?(error)
-            if isReconnecting, manager.status == .connected {
-                isReconnecting = false
-                self.onReconnectFailed?()
-            }
-        }
-
-        socket.on(clientEvent: .reconnect) { [weak self] data, _ in
-            guard let self, self.socket === socket, self.isConnected, !self.isIntentionalDisconnect else { return }
-            self.isConnected = false
-            isReconnecting = true
-            self.onDisconnected?(data.first as? String)
         }
     }
 
@@ -578,6 +551,7 @@ final class SocketIOManager {
         activeRoomAliases.removeAll()
         pendingRoomAliases = roomAliasSet(requestedRoomId: roomId, resolvedRoomId: nil)
         pendingResolvedRoomAlias = nil
+        let askedSocket = socket
 
         do {
             let data = try await emitAllowingServerError(
@@ -592,7 +566,7 @@ final class SocketIOManager {
                 if let redirectUrl = normalizedJoinRedirectURL(errorAck.redirectUrl) {
                     throw JoinRoomRedirectAck(message: errorMessage, redirectUrl: redirectUrl)
                 }
-                throw SocketError.serverError(errorMessage)
+                throw JoinRefusal(message: errorMessage, endNotice: errorAck.roomEnded.map { $0.message ?? errorMessage })
             }
 
             let response = try JSONDecoder().decode(JoinRoomResponse.self, from: data)
@@ -610,8 +584,10 @@ final class SocketIOManager {
             }
             return response
         } catch {
-            pendingRoomAliases.removeAll()
-            pendingResolvedRoomAlias = nil
+            if socket === askedSocket {
+                pendingRoomAliases.removeAll()
+                pendingResolvedRoomAlias = nil
+            }
             throw error
         }
     }
@@ -867,8 +843,8 @@ final class SocketIOManager {
         _ = try await emit(event: SocketEvent.closeProducer, payload: ["producerId": producerId])
     }
 
-    func sendChat(content: String, gif: ChatGifAttachment? = nil, image: ChatImageAttachment? = nil, recipient: String? = nil, replyTo: ChatReplyPreview? = nil, suppressEmbeds: Bool = false) async throws -> ChatMessage {
-        let request = SendChatRequest(content: content, gif: gif, image: image, recipient: recipient, replyTo: replyTo,
+    func sendChat(content: String, gif: ChatGifAttachment? = nil, image: ChatImageAttachment? = nil, recipient: String? = nil, replyTo: ChatReplyPreview? = nil, suppressEmbeds: Bool = false, sendId: String? = nil) async throws -> ChatMessage {
+        let request = SendChatRequest(sendId: sendId, content: content, gif: gif, image: image, recipient: recipient, replyTo: replyTo,
                                       suppressEmbeds: suppressEmbeds ? true : nil)
         let data = try await emit(event: SocketEvent.sendChat, payload: request)
         let response = try JSONDecoder().decode(SendChatResponse.self, from: data)

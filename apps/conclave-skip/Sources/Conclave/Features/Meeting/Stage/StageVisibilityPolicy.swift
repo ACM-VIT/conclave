@@ -6,8 +6,8 @@ enum StageVisibilityPolicy {
     static let coveragePartial = "partial"
     static let coverageFull = "full"
 
-    static func report(frames: [StageFrame], slots: [StageSlot], viewport: StageViewport, kind: StageKind, coverage: String,
-                       chromeHidden: Bool, isInPip: Bool, pipTarget: PipTargetFrame?) -> StageVisibilityReport {
+    static func report(frames: [StageFrame], slots: [StageSlot], viewport: StageViewport, coverage: String,
+                       isInPip: Bool, pipTarget: PipTargetFrame?) -> StageVisibilityReport {
         var visible: [String] = []
         var share = ""
         if isInPip {
@@ -23,11 +23,9 @@ enum StageVisibilityPolicy {
                                          pipTarget: pipTarget)
         }
         if coverage != coverageFull {
-            let stripHidden = chromeHidden && kind == StageKind.presentation && StageLayoutPolicy.isCompactHeight(viewport)
             for slot in slots {
                 if !slot.role.hostsRenderer || slot.userId.isEmpty { continue }
                 if slot.role == StageSlotRole.selfMinimized { continue }
-                if slot.role == StageSlotRole.rail && stripHidden { continue }
                 guard let frame = StageLayoutPolicy.find(slot.id, in: frames) else { continue }
                 if !isOnCanvas(frame, viewport: viewport) { continue }
                 if slot.id.hasPrefix("share:") {

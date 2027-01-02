@@ -235,7 +235,7 @@ struct HostControlsPanel: View {
                    onPromoteToLarge: { adapter.promoteToLarge() }) {
             ScrollViewReader { proxy in
                 HostControlsContent(people: people, link: { $0 })
-                    .navigationDestination(for: PeopleRoute.self) { page in
+                    .panelDestination(for: PeopleRoute.self) { page in
                         HostPageView(people: people, page: page, link: { $0 })
                             .panelPageBackground()
                     }

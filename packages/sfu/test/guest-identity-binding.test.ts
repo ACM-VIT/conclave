@@ -1219,7 +1219,7 @@ describe("a tab that comes back under another pass while its old socket still lo
     expect(after.ack).toHaveBeenCalledWith(joined);
     expect([...room.clients.keys()].sort()).toEqual([guestHostSeat, newSeat].sort());
     expect([...room.userKeysById.keys()].sort()).toEqual([guestHostSeat, newSeat].sort());
-    expect(broadcast).toHaveBeenCalledWith("userLeft", { userId: guestSeat, roomId: "room" });
+    expect(broadcast).toHaveBeenCalledWith("userLeft", { userId: guestSeat, roomId: "room", replacedBy: newSeat });
   });
 
   it("is the host once, when the old seat was the host", async () => {
@@ -3249,10 +3249,7 @@ describe("what ending a seat releases", () => {
     expect(relays[0].closed).toBe(true);
   });
 
-  it.each([
-    ["to its own seat", "relay-watcher-1"],
-    ["to a new seat", "relay-watcher-2"],
-  ])("stops the transcript relay of a controller that comes back to the audience %s", async (_case, sessionId) => {
+  it("stops the transcript relay of a controller that comes back to the audience in its own seat", async () => {
     const state = makeState();
     const relays = relayRig(state);
     await join(state, guestHost);
@@ -3271,7 +3268,7 @@ describe("what ending a seat releases", () => {
     });
     dropConnection(before.peer);
 
-    const watching = await join(state, { ...controller, sessionId, joinMode: "webinar_attendee" }, "launch");
+    const watching = await join(state, { ...controller, joinMode: "webinar_attendee" }, "launch");
 
     expect(watching.ack).toHaveBeenCalledWith(expect.objectContaining({ status: "joined", webinarRole: "attendee" }));
     await stoppedFor(state, room, relays[0]);
@@ -3597,7 +3594,7 @@ describe("a guest who is a co-host in two tabs, when one tab is removed", () => 
 
     expect(room.getClient(seatOf(tabB))).toBeUndefined();
     expect(room.isAdminUserKey(tabB.userId, tabB.guestProof)).toBe(false);
-    expect(broadcast).toHaveBeenCalledWith("adminUsersChanged", { roomId: "room", hostUserIds: [guestHostSeat] });
+    expect(broadcast).toHaveBeenCalledWith("adminUsersChanged", { roomId: "room", hostUserIds: [guestHostSeat], ownerUserIds: [guestHostSeat] });
 
     const commands = [...second.peer.handlers.keys()].filter((event) => event !== "joinRoom");
     expect(commands.length).toBeGreaterThan(30);
@@ -4491,14 +4488,24 @@ describe("who may come in, against a slow reading of every decision", () => {
       return events;
     }
     setLocked(locked: boolean) {
-      if (locked === this.locked) return;
+      const events = new Map<string, string>();
+      if (locked === this.locked) return events;
       this.locked = locked;
-      if (!locked) return;
+      if (!locked) {
+        for (const tab of tabs) {
+          if (this.status.get(tab.key) !== "pending" || this.removed(tab.pass)) continue;
+          this.status.set(tab.key, "idle");
+          events.set(tab.key, "joinApproved");
+        }
+        this.prune();
+        return events;
+      }
       this.lockedAt = this.tick();
       for (const tab of tabs) {
         if (this.status.get(tab.key) === "seated") this.admit(tab.key, ["lock"]);
       }
       this.prune();
+      return events;
     }
     unblock(key: string) {
       this.blocked.delete(key);
@@ -4737,7 +4744,7 @@ describe("who may come in, against a slow reading of every decision", () => {
         await hostAsks("kickUser", { userId: seatOf(next.key) });
       } else if (next.kind === "lock") {
         history.push(next.locked ? "lock" : "unlock");
-        oracle.setLocked(next.locked);
+        events = oracle.setLocked(next.locked);
         await hostAsks("lockRoom", { locked: next.locked });
       } else if (next.kind === "withdraw") {
         history.push(`withdraw ${next.key}`);

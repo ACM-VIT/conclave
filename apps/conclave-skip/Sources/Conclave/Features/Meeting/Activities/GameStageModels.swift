@@ -13,7 +13,7 @@ enum GameChromePhase: String, CaseIterable, Equatable {
 }
 
 enum GameLobbyReason: String, CaseIterable, Equatable {
-    case none, needsPlayers, joinToStart, hostStarts, reconnecting
+    case none, needsPlayers, joinToStart, hostStarts
 }
 
 struct CountdownModel: Equatable {
@@ -68,7 +68,6 @@ struct GameChromeModel: Equatable {
     let isHost: Bool
     let playerCount: Int
     let pendingCount: Int
-    let isReconnecting: Bool
     let canEnd: Bool
     let endPending: Bool
     let endFailed: Bool
@@ -76,12 +75,12 @@ struct GameChromeModel: Equatable {
 
     static let empty = GameChromeModel(revision: 0, gameId: "", name: "", phase: GameChromePhase.lobby, roundIndex: 0, roundTotal: 0,
                                        seat: SeatState.watching, isHost: false, playerCount: 0, pendingCount: 0,
-                                       isReconnecting: false, canEnd: false, endPending: false, endFailed: false, isKnownGame: true)
+                                       canEnd: false, endPending: false, endFailed: false, isKnownGame: true)
 
     func withRevision(_ next: Int) -> GameChromeModel {
         GameChromeModel(revision: next, gameId: gameId, name: name, phase: phase, roundIndex: roundIndex, roundTotal: roundTotal,
                         seat: seat, isHost: isHost, playerCount: playerCount, pendingCount: pendingCount,
-                        isReconnecting: isReconnecting, canEnd: canEnd, endPending: endPending, endFailed: endFailed,
+                        canEnd: canEnd, endPending: endPending, endFailed: endFailed,
                         isKnownGame: isKnownGame)
     }
 }

@@ -47,7 +47,7 @@ import {
   decisionRecordFull,
   includesSuperAdminUserKey,
   isSuperAdminClient,
-  NO_ONE_ADMITTED_ERROR,
+  NO_ONE_ADMITTED,
   SUPER_ADMIN_REMOVAL_ERROR,
 } from "../admin/moderation.js";
 import { recordAdminAudit } from "../admin/adminAudit.js";
@@ -61,7 +61,7 @@ import {
   ROOM_LEASE_UNCONFIRMED_ERROR,
   withSharedWriteScope,
 } from "../rooms.js";
-import { endRoomForEveryone } from "../endRoom.js";
+import { DEFAULT_END_ROOM_MESSAGE, endRoomForEveryone } from "../endRoom.js";
 import { forceDrainRooms } from "../serverShutdown.js";
 import { resolveCorsOrigins } from "../cors.js";
 import { secretsMatch } from "../secret.js";
@@ -77,6 +77,7 @@ import type { RedisPublisherHealth } from "../socket/redisPublisher.js";
 import { webinarBySlug } from "../controlPlane/webinarCommands.js";
 import { attendeeRoomIdOf } from "../scheduledWebinarScheduler.js";
 import { canonicalizeClientId } from "../clientIds.js";
+import { isGuestUserKey } from "../identity.js";
 import {
   consumeChatImageUploadToken,
   createChatImageReadSignature,
@@ -126,8 +127,6 @@ const MAX_ID_LENGTH = 256;
 const MAX_USER_ID_LENGTH = 512;
 const CONTROL_CHARACTER_PATTERN = /[\u0000-\u001f\u007f]/;
 
-const DEFAULT_END_ROOM_MESSAGE =
-  "This meeting has been ended by the host.";
 const MAX_END_ROOM_DELAY_MS = 30000;
 
 const normalizePlainText = (
@@ -827,11 +826,21 @@ export const createSfuApp = ({
       return res.json({ room: null, viewerIsMember });
     }
 
+    const ownSeatIds = new Set(
+      viewerIsMember
+        ? [
+            ...(viewerKey && !isGuestUserKey(viewerKey)
+              ? room.seatsOfSameGuest(viewerKey, "rights")
+              : []),
+            ...viewerProofs.flatMap((proof) => room.seatsOfSameGuest("", "rights", proof)),
+          ]
+        : [],
+    );
     return res.json({
       room: {
         id: room.id,
-        userCount:
-          room.getMeetingParticipantCount() + room.getWebinarAttendeeCount(),
+        userCount: room.countOthersPresent(ownSeatIds),
+        viewerIsHere: [...ownSeatIds].some((seatId) => room.isInTheCall(seatId)),
       },
       viewerIsMember,
     });
@@ -1215,6 +1224,7 @@ export const createSfuApp = ({
       reactionsDisabled: readBoolean(body, "reactionsDisabled"),
       participantUnmuteAllowed: readBoolean(body, "participantUnmuteAllowed"),
       participantVideoAllowed: readBoolean(body, "participantVideoAllowed"),
+      participantScreenShareAllowed: readBoolean(body, "participantScreenShareAllowed"),
     };
 
     const hasUpdates = Object.values(update).some((value) => value !== undefined);
@@ -1429,7 +1439,7 @@ export const createSfuApp = ({
 
     res.status(allowed.length === 0 ? 409 : 200).json({
       ...(allowed.length === 0
-        ? { success: false, error: NO_ONE_ADMITTED_ERROR }
+        ? NO_ONE_ADMITTED
         : { success: true }),
       roomId: lookup.room.id,
       allowed,
@@ -1561,6 +1571,7 @@ export const createSfuApp = ({
     for (const userKey of userKeys) {
       lookup.room.unblockUser(userKey);
     }
+    emitPendingUsersSnapshot(lookup.room);
 
     res.json({
       success: true,
@@ -1657,6 +1668,7 @@ export const createSfuApp = ({
       io,
       state,
     });
+    emitPendingUsersSnapshot(lookup.room);
 
     res.json({
       success: true,
@@ -1691,6 +1703,8 @@ export const createSfuApp = ({
     }
 
     lookup.room.unblockUser(userKey);
+    emitPendingUsersSnapshot(lookup.room);
+
     res.json({
       success: true,
       roomId: lookup.room.id,

@@ -36,7 +36,6 @@ internal fun gameLobbyCaptionResource(caption: GameLobbyCaption): String? = when
     GameLobbyCaption.none -> null
     GameLobbyCaption.waitingForHost -> "gm_waiting_host"
     GameLobbyCaption.needsPlayers -> "gm_needs_count"
-    GameLobbyCaption.reconnecting -> "gm_reconnecting"
 }
 
 @Composable
@@ -66,7 +65,6 @@ internal fun gameNoticeTitleResource(kind: GameKitNoticeKind): String? = when (k
     GameKitNoticeKind.failure, GameKitNoticeKind.spectator, GameKitNoticeKind.info -> null
     GameKitNoticeKind.privateView -> "gm_private_loading_title"
     GameKitNoticeKind.unsupported -> "gm_unsupported"
-    GameKitNoticeKind.reconnecting -> "gm_reconnecting"
 }
 
 @Composable

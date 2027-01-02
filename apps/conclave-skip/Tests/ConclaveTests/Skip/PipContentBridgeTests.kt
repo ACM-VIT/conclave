@@ -41,11 +41,15 @@ class PipContentBridgeTests {
     private inline fun <reified T> noHandle(): T =
         ReflectionHelpers.callConstructor(T::class.java, ClassParameter.from(Long::class.javaPrimitiveType, 0L))
 
-    private fun showStage() {
+    private fun prepareScreen() {
         EGL14.EGL_NO_DISPLAY = noHandle()
         EGL14.EGL_NO_CONTEXT = noHandle()
         EGL14.EGL_NO_SURFACE = noHandle()
         stage.setViewport(stageViewportFrom(width = 360.0, height = 800.0, top = 24.0, bottom = 48.0, leading = 0.0, trailing = 0.0))
+    }
+
+    private fun showStage() {
+        prepareScreen()
         val chrome = StageChromeVisibilityState()
         val live = StageRenderers(renderers, RendererProbePattern.none, usesProbes = false)
         compose.show {
@@ -176,5 +180,84 @@ class PipContentBridgeTests {
         val picture = stage.tileChrome.entry("maya").picture
         picture.drawn(inTurn = picture.turn)
         assertEquals("[sys_pip_content]", words())
+    }
+
+    private fun mayasFaceInTheSmallWindow(): Boolean {
+        compose.settle()
+        val seed = stage.tileChrome.entry("maya").model.avatarSeed
+        return compose.nodes(merged = false).any { it.config.getOrNull(SemanticsProperties.TestTag) == "call.miniTile.face.$seed" }
+    }
+
+    private fun openChatOverTheCall() {
+        prepareScreen()
+        val slot = stage.layout.slots.first { it.userId == "maya" }!!
+        compose.show { StageMiniTileVideo(stage, slot) }
+    }
+
+    private fun mayasPictureStalls(isStalled: Boolean) {
+        MeetingViewModel.shared.webRTCClient.remoteVideoTracks["maya"]!!.isReceivingFrames = !isStalled
+    }
+
+    @Test
+    fun theSmallWindowOverTheChatShowsThePersonsFaceUntilItsOwnFirstPicture() {
+        mayaSends("camera")
+        val stagePicture = stage.tileChrome.entry("maya").picture
+        stagePicture.drawn(inTurn = stagePicture.turn)
+
+        openChatOverTheCall()
+
+        assertTrue("an empty box until the picture counts as stuck", mayasFaceInTheSmallWindow())
+        mayasPictureNotice()()
+        assertFalse(mayasFaceInTheSmallWindow())
+    }
+
+    @Test
+    fun theSmallWindowOverTheChatShowsThePersonsFaceWhenThePictureStalls() {
+        mayaSends("camera")
+        openChatOverTheCall()
+        mayasPictureNotice()()
+        assertFalse(mayasFaceInTheSmallWindow())
+
+        mayasPictureStalls(true)
+        assertTrue(mayasFaceInTheSmallWindow())
+        mayasPictureStalls(false)
+        assertFalse(mayasFaceInTheSmallWindow())
+    }
+
+    private fun theSmallWindowWaitsForANewPictureAfter(loss: StageInputs) {
+        mayaSends("camera")
+        openChatOverTheCall()
+        val before = mayasPictureNotice()
+        before()
+        assertFalse(mayasFaceInTheSmallWindow())
+
+        stage.apply(loss)
+        stage.apply(call(mayasCamera = "camera", isMayasCameraOff = false))
+
+        assertTrue("the picture from before is still shown", mayasFaceInTheSmallWindow())
+        before()
+        assertTrue("a late picture from before counted as new", mayasFaceInTheSmallWindow())
+        mayasPictureNotice()()
+        assertFalse(mayasFaceInTheSmallWindow())
+    }
+
+    @Test
+    fun aCameraTurnedOffAndOnWithinOneFrameWaitsForANewPictureInTheSmallWindow() =
+        theSmallWindowWaitsForANewPictureAfter(loss = call())
+
+    @Test
+    fun aTrackLostAndRegainedWithinOneFrameWaitsForANewPictureInTheSmallWindow() =
+        theSmallWindowWaitsForANewPictureAfter(loss = call(isMayasCameraOff = false))
+
+    @Test
+    fun aTrackThatArrivesWhileTheChatIsOpenReachesTheSmallWindow() {
+        stage.apply(call(isMayasCameraOff = false))
+        openChatOverTheCall()
+        assertTrue(mayasFaceInTheSmallWindow())
+
+        mayaSends("camera")
+        mayasPictureNotice()()
+
+        assertFalse(mayasFaceInTheSmallWindow())
     }
 }

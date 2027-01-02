@@ -55,6 +55,22 @@ struct StageViewport: Equatable {
     let widthClass: String
     let heightClass: String
     let placement: StageChromePlacement
+    let passingControls: StageChromeInsets
+
+    init(width: Double, height: Double, insetTop: Double, insetBottom: Double, insetLeading: Double, insetTrailing: Double,
+         widthClass: String, heightClass: String, placement: StageChromePlacement,
+         passingControls: StageChromeInsets = StageChromeInsets.zero) {
+        self.width = width
+        self.height = height
+        self.insetTop = insetTop
+        self.insetBottom = insetBottom
+        self.insetLeading = insetLeading
+        self.insetTrailing = insetTrailing
+        self.widthClass = widthClass
+        self.heightClass = heightClass
+        self.placement = placement
+        self.passingControls = passingControls
+    }
 
     static let zero = StageViewport(width: 0, height: 0, insetTop: 0, insetBottom: 0, insetLeading: 0, insetTrailing: 0,
                                     widthClass: StageSizeClass.compact, heightClass: StageSizeClass.regular,
@@ -115,12 +131,14 @@ struct StageLayoutSnapshot: Equatable {
     let showsVideoOverActivity: Bool
     let isAloneConfirmed: Bool
     let meetingLink: String
+    let inviteLink: String
 
     static let empty = StageLayoutSnapshot(revision: 0, kind: StageKind.solo, slots: [], overflowCount: 0, overflowSeeds: [],
                                            capacity: StageCapacity.zero, pinnedUserId: "", featuredUserId: "",
                                            presenterUserId: "", isLocalPresenting: false, selfMode: "auto",
                                            selfCorner: "bottom-right", activityKind: "", hiddenActivityKind: "",
-                                           showsVideoOverActivity: false, isAloneConfirmed: false, meetingLink: "")
+                                           showsVideoOverActivity: false, isAloneConfirmed: false, meetingLink: "",
+                                           inviteLink: "")
 
     func withRevision(_ next: Int) -> StageLayoutSnapshot {
         StageLayoutSnapshot(revision: next, kind: kind, slots: slots, overflowCount: overflowCount, overflowSeeds: overflowSeeds,
@@ -128,7 +146,7 @@ struct StageLayoutSnapshot: Equatable {
                             presenterUserId: presenterUserId, isLocalPresenting: isLocalPresenting, selfMode: selfMode,
                             selfCorner: selfCorner, activityKind: activityKind, hiddenActivityKind: hiddenActivityKind,
                             showsVideoOverActivity: showsVideoOverActivity, isAloneConfirmed: isAloneConfirmed,
-                            meetingLink: meetingLink)
+                            meetingLink: meetingLink, inviteLink: inviteLink)
     }
 
     func slot(id: String) -> StageSlot? {
@@ -139,10 +157,16 @@ struct StageLayoutSnapshot: Equatable {
     }
 }
 
+enum StageAlonePhase: String, Equatable {
+    case company, nobodyYet, everyoneLeft
+}
+
 struct StageAloneSnapshot: Equatable {
     let slotId: String
     let roomLabel: String
     let seed: String
+    let phase: StageAlonePhase
+    let inviteLink: String
 }
 
 struct StageCapsuleModel: Equatable {
@@ -310,6 +334,9 @@ struct StageInputs: Equatable {
     let localUserId: String
     let roomLabel: String
     let meetingLink: String
+    let isWebinarEnabled: Bool
+    let viewerLink: String
+    let viewerCount: Int
     let participants: [StageParticipantInput]
 
     let viewMode: String
@@ -360,6 +387,9 @@ struct StageInputs: Equatable {
         localUserId: String = "",
         roomLabel: String = "",
         meetingLink: String = "",
+        isWebinarEnabled: Bool = false,
+        viewerLink: String = "",
+        viewerCount: Int = 0,
         participants: [StageParticipantInput] = [],
         viewMode: String = "auto",
         viewMaxTiles: Int = 16,
@@ -395,7 +425,8 @@ struct StageInputs: Equatable {
         isEffectsOpen: Bool = false
     ) -> StageInputs {
         StageInputs(callSession: callSession, isInCall: isInCall, localUserId: localUserId, roomLabel: roomLabel,
-                    meetingLink: meetingLink, participants: participants, viewMode: viewMode, viewMaxTiles: viewMaxTiles,
+                    meetingLink: meetingLink, isWebinarEnabled: isWebinarEnabled, viewerLink: viewerLink, viewerCount: viewerCount,
+                    participants: participants, viewMode: viewMode, viewMaxTiles: viewMaxTiles,
                     hideTilesWithoutVideo: hideTilesWithoutVideo, selfViewMode: selfViewMode, selfViewCorner: selfViewCorner,
                     pinnedUserId: pinnedUserId, activeAppId: activeAppId, activeAppName: activeAppName,
                     isBrowserActive: isBrowserActive, isGameActive: isGameActive, gameName: gameName,
@@ -407,6 +438,14 @@ struct StageInputs: Equatable {
                     routeKind: routeKind, routeName: routeName, isHandRaised: isHandRaised,
                     handToggleInFlight: handToggleInFlight, isRecovering: isRecovering, isMediaPending: isMediaPending,
                     joinedAtMillis: joinedAtMillis, alwaysShowControls: alwaysShowControls, isEffectsOpen: isEffectsOpen)
+    }
+
+    var inviteLink: String {
+        isWebinarEnabled ? viewerLink : meetingLink
+    }
+
+    var hasViewers: Bool {
+        isWebinarEnabled && viewerCount > 0
     }
 
     var presentParticipants: [StageParticipantInput] {

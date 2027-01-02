@@ -21,7 +21,12 @@ import {
   useId,
   useRef,
   useState,
+  type Dispatch,
   type FormEvent,
+  type KeyboardEvent,
+  type MouseEvent,
+  type SetStateAction,
+  type RefObject,
 } from "react";
 import { Drawer } from "vaul";
 import { Avatar, ControlButton } from "@conclave/ui-tokens/web";
@@ -34,6 +39,7 @@ import {
 } from "./DeviceCaretMenu";
 import type { ReactionOption, TranscriptSessionStatus } from "../lib/types";
 import { normalizeBrowserUrl } from "../lib/utils";
+import AnchoredPopover from "./AnchoredPopover";
 import HotkeyTooltip from "./HotkeyTooltip";
 import Coachmark from "./Coachmark";
 import MeetingInfoTag from "./MeetingInfoTag";
@@ -83,11 +89,17 @@ function BarButton({ d, size = 48 }: { d: ControlDescriptor; size?: number }) {
 
 function MediaClusterButton({
   d,
+  isMenuOpen,
+  onMenuOpenChange,
+  buttonRef,
   disabled,
   audio,
   video,
 }: {
   d: ControlDescriptor;
+  isMenuOpen: boolean;
+  onMenuOpenChange: (isOpen: boolean) => void;
+  buttonRef?: RefObject<HTMLButtonElement | null>;
   disabled?: boolean;
   audio?: Pick<
     MediaControlClusterProps,
@@ -105,7 +117,10 @@ function MediaClusterButton({
 }) {
   const cluster = (
     <MediaControlCluster
+      mainButtonRef={buttonRef}
       kind={d.id === "mic" ? "mic" : "video"}
+      isOpen={isMenuOpen}
+      onOpenChange={onMenuOpenChange}
       icon={d.icon}
       variant={d.variant}
       label={d.label}
@@ -501,7 +516,7 @@ function useClickOutside(
 ) {
   useEffect(() => {
     if (!open) return;
-    const handler = (event: MouseEvent) => {
+    const handler = (event: globalThis.MouseEvent) => {
       if (ref.current && !ref.current.contains(event.target as Node)) close();
     };
     document.addEventListener("mousedown", handler);
@@ -509,97 +524,96 @@ function useClickOutside(
   }, [open, ref, close]);
 }
 
+function useCloseOnEscape(open: boolean, close: () => void) {
+  useEffect(() => {
+    if (!open) return;
+    const handler = ({ key, defaultPrevented }: globalThis.KeyboardEvent) => {
+      if (key === "Escape" && !defaultPrevented) close();
+    };
+    document.addEventListener("keydown", handler);
+    return () => document.removeEventListener("keydown", handler);
+  }, [open, close]);
+}
+
 function LeaveControl({
   onLeave,
   onEndForEveryone,
-  iconSize,
-  strokeWidth,
+  menuOpen,
+  setMenuOpen,
 }: {
   onLeave: () => void;
   onEndForEveryone?: () => void;
-  iconSize: number;
-  strokeWidth: number;
+  menuOpen: boolean;
+  setMenuOpen: Dispatch<SetStateAction<boolean>>;
 }) {
-  const [menuOpen, setMenuOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const longPressTriggered = useRef(false);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const closeMenu = useCallback(() => setMenuOpen(false), [setMenuOpen]);
 
-  useClickOutside(menuOpen, ref, () => setMenuOpen(false));
-
-  if (!onEndForEveryone) {
-    return (
-      <HotkeyTooltip label="Leave call">
-        <button
-          type="button"
-          onClick={onLeave}
-          aria-label="Leave call"
-          title="Leave call"
-          className="ml-1 inline-flex h-12 w-[68px] items-center justify-center rounded-full bg-[#ea4335] text-white transition-colors duration-[120ms] hover:bg-[#e8533f] active:bg-[#d24a37]"
-        >
-          <PhoneOff size={iconSize} strokeWidth={strokeWidth} />
-        </button>
-      </HotkeyTooltip>
-    );
-  }
-
-  const clearLongPress = () => {
-    if (longPressTimer.current) {
-      clearTimeout(longPressTimer.current);
-      longPressTimer.current = null;
+  const press = (event: MouseEvent<HTMLButtonElement>) => {
+    if (!onEndForEveryone) {
+      onLeave();
+      return;
     }
+    if (event.detail < 2) setMenuOpen((open) => !open);
+  };
+  const moveFocus = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    event.preventDefault();
+    const items = [...event.currentTarget.querySelectorAll("button")];
+    const current = items.findIndex((item) => item === document.activeElement);
+    const step = event.key === "ArrowDown" ? 1 : items.length - 1;
+    items[(current + step) % items.length]?.focus();
   };
 
   return (
-    <div
-      ref={ref}
-      className="relative ml-1"
-      onMouseEnter={() => setMenuOpen(true)}
-      onMouseLeave={() => setMenuOpen(false)}
-    >
-      {menuOpen && (
-        <div className="absolute bottom-full left-1/2 z-50 -translate-x-1/2 pb-2">
-          <button
-            type="button"
-            onClick={() => {
-              setMenuOpen(false);
-              onEndForEveryone();
-            }}
-            className="flex origin-bottom items-center gap-2.5 whitespace-nowrap rounded-full border border-[#ea4335]/40 bg-[#2a1d1d]/95 py-2.5 pl-3.5 pr-4 text-sm font-semibold text-[#ff7a6e] shadow-[0_10px_30px_rgba(0,0,0,0.45)] backdrop-blur-md transition-colors will-change-transform hover:border-[#ea4335] hover:bg-[#ea4335] hover:text-white hover:shadow-[0_10px_30px_rgba(234,67,53,0.4)] animate-[meet-popover-in_150ms_cubic-bezier(0.22,1,0.36,1)]"
-          >
-            <Users size={17} strokeWidth={strokeWidth} className="shrink-0" />
-            End call for everyone
-          </button>
-        </div>
-      )}
+    <>
       <button
+        ref={buttonRef}
         type="button"
-        onClick={() => {
-          if (longPressTriggered.current) {
-            longPressTriggered.current = false;
-            return;
-          }
-          setMenuOpen(false);
-          onLeave();
-        }}
-        onTouchStart={() => {
-          clearLongPress();
-          longPressTriggered.current = false;
-          longPressTimer.current = setTimeout(() => {
-            longPressTriggered.current = true;
-            setMenuOpen(true);
-          }, 450);
-        }}
-        onTouchEnd={clearLongPress}
-        onTouchMove={clearLongPress}
-        onContextMenu={(e) => e.preventDefault()}
+        onClick={press}
         aria-label="Leave call"
+        aria-haspopup={onEndForEveryone ? "menu" : undefined}
+        aria-expanded={onEndForEveryone ? menuOpen : undefined}
         title="Leave call"
-        className="inline-flex h-12 w-[68px] items-center justify-center rounded-full bg-[#ea4335] text-white transition-colors duration-[120ms] hover:bg-[#e8533f] active:bg-[#d24a37]"
+        className="ml-1 inline-flex h-12 w-[68px] items-center justify-center rounded-full bg-[#ea4335] text-white transition-colors duration-[120ms] hover:bg-[#e8533f] active:bg-[#d24a37]"
       >
-        <PhoneOff size={iconSize} strokeWidth={strokeWidth} />
+        <PhoneOff size={ICON} strokeWidth={STROKE} />
       </button>
-    </div>
+      {onEndForEveryone ? (
+        <AnchoredPopover
+          anchorRef={buttonRef}
+          open={menuOpen}
+          onClose={closeMenu}
+          align="center"
+          gap={12}
+          role="menu"
+          ariaLabel="Leave call"
+        >
+          <div
+            onKeyDown={moveFocus}
+            className={popoverPanelClass + " w-60"}
+            style={{ backgroundColor: color.surfaceRaised, borderColor: color.border }}
+          >
+            <OverflowItem
+              role="menuitem"
+              row={{ id: "leave", icon: PhoneOff, label: "Leave call" }}
+              onActivate={() => {
+                closeMenu();
+                onLeave();
+              }}
+            />
+            <OverflowItem
+              role="menuitem"
+              row={{ id: "end", icon: Users, label: "End call for everyone" }}
+              onActivate={() => {
+                closeMenu();
+                onEndForEveryone();
+              }}
+            />
+          </div>
+        </AnchoredPopover>
+      ) : null}
+    </>
   );
 }
 
@@ -614,6 +628,7 @@ function ControlsBar(props: ControlsBarProps) {
     onSendReaction,
     onLeave,
     onEndForEveryone,
+    hasOthersInCall = false,
     isAdmin,
     isBrowserActive = false,
     isBrowserLaunching = false,
@@ -633,6 +648,7 @@ function ControlsBar(props: ControlsBarProps) {
     isMirrorCamera,
     onToggleMirror,
     onToggleDeviceSettings,
+    mutedTalkNote,
   } = props;
   const hasAudioDevicePicker = Boolean(
     onAudioInputDeviceChange ||
@@ -666,22 +682,43 @@ function ControlsBar(props: ControlsBarProps) {
     if (next) onVideoInputDeviceChange(next.deviceId);
   }, [onVideoInputDeviceChange, drawerCameras, selectedVideoInputDeviceId]);
 
+  const [dockFlyoutOpen, setDockFlyoutOpen] = useState(false);
+  const [leaveMenuOpen, setLeaveMenuOpen] = useState(false);
+  const [micMenuOpen, setMicMenuOpen] = useState(false);
+  const [cameraMenuOpen, setCameraMenuOpen] = useState(false);
+  const endForEveryone = isAdmin && hasOthersInCall ? onEndForEveryone : undefined;
+  if (leaveMenuOpen && !endForEveryone) setLeaveMenuOpen(false);
   const reactionRef = useRef<HTMLDivElement>(null);
   const moreRef = useRef<HTMLDivElement>(null);
+  const micRef = useRef<HTMLDivElement>(null);
+  const micButtonRef = useRef<HTMLButtonElement>(null);
   const browserRef = useRef<HTMLDivElement>(null);
 
   useClickOutside(reactionsOpen, reactionRef, () => setReactionsOpen(false));
   useClickOutside(moreOpen && !compact, moreRef, () => setMoreOpen(false));
   useClickOutside(browserOpen, browserRef, () => setBrowserOpen(false));
+  useCloseOnEscape(reactionsOpen, () => setReactionsOpen(false));
+  useCloseOnEscape(browserOpen, () => setBrowserOpen(false));
+  useCloseOnEscape(moreOpen && !compact && !browserOpen, () => setMoreOpen(false));
 
   const moreRows = config.overflow.filter((row) => !row.paletteOnly);
 
   const hasEffects = config.overflow.some(
     (row) => row.id === "effects" && !row.disabled,
   );
-  const mayShowTips = !props.isCallStruggling;
+  const mayShowTips =
+    !props.holdTips &&
+    !props.isToastShowing &&
+    !moreOpen &&
+    !reactionsOpen &&
+    !browserOpen &&
+    !dockFlyoutOpen &&
+    !leaveMenuOpen &&
+    !micMenuOpen &&
+    !cameraMenuOpen &&
+    !mutedTalkNote?.isShown;
   const filtersTip = useOneTimeHint("more-filters", {
-    enabled: mayShowTips && hasEffects,
+    enabled: mayShowTips && !compact && hasEffects,
     delay: 1800,
   });
   const hasChatControl = config.left.some(
@@ -695,8 +732,7 @@ function ControlsBar(props: ControlsBarProps) {
       mayShowTips &&
       !compact &&
       hasGamesControl &&
-      !props.isGamesOpen &&
-      !props.hasActiveGame,
+      !props.isGamesOpen,
     delay: 3000,
   });
   const gifsTip = useOneTimeHint("chat-gifs", {
@@ -708,7 +744,7 @@ function ControlsBar(props: ControlsBarProps) {
     (row) => row.id === "watch" && !row.disabled,
   );
   const watchTip = useOneTimeHint("watch-together", {
-    enabled: mayShowTips && hasWatchControl,
+    enabled: mayShowTips && !compact && hasWatchControl,
     delay: 2200,
   });
 
@@ -749,18 +785,8 @@ function ControlsBar(props: ControlsBarProps) {
   const transcriptState = props.transcriptStatus
     ? TRANSCRIPT_DOCK_STATE[props.transcriptStatus]
     : undefined;
-  const [dockFlyoutOpen, setDockFlyoutOpen] = useState(false);
   const chatRef = useRef<HTMLButtonElement>(null);
   const activitiesRef = useRef<HTMLDivElement>(null);
-  const panelCoachmarkVisible =
-    !moreOpen &&
-    !reactionsOpen &&
-    !browserOpen &&
-    !dockFlyoutOpen &&
-    !filtersTip.visible &&
-    (watchTip.visible ||
-      (gamesTip.visible && !props.isGamesOpen && !props.hasActiveGame) ||
-      (gifsTip.visible && !props.isChatOpen));
 
   const leftById = new Map(config.left.map((d) => [d.id, d]));
   const withTipDismiss = (
@@ -847,20 +873,37 @@ function ControlsBar(props: ControlsBarProps) {
 
       <div className="flex flex-1 items-center justify-center justify-self-center gap-2.5">
         {config.center.map((d) => {
-          if (d.id === "mic" && hasAudioDevicePicker && !compact) {
+          if (d.id === "mic") {
+            const isCluster = hasAudioDevicePicker && !compact;
             return (
-              <MediaClusterButton
-                key={d.id}
-                d={d}
-                audio={{
-                  selectedAudioInputDeviceId,
-                  selectedAudioOutputDeviceId,
-                  onAudioInputDeviceChange,
-                  onAudioOutputDeviceChange,
-                  isNoiseCancellationEnabled,
-                  onToggleNoiseCancellation,
-                }}
-              />
+              <div key={d.id} ref={micRef} className="relative flex">
+                {mutedTalkNote?.isShown ? (
+                  <Coachmark
+                    anchorRef={isCluster ? micButtonRef : micRef}
+                    title="You're muted"
+                    width="w-max"
+                    onDismiss={mutedTalkNote.dismiss}
+                  />
+                ) : null}
+                {isCluster ? (
+                  <MediaClusterButton
+                    d={d}
+                    buttonRef={micButtonRef}
+                    isMenuOpen={micMenuOpen}
+                    onMenuOpenChange={setMicMenuOpen}
+                    audio={{
+                      selectedAudioInputDeviceId,
+                      selectedAudioOutputDeviceId,
+                      onAudioInputDeviceChange,
+                      onAudioOutputDeviceChange,
+                      isNoiseCancellationEnabled,
+                      onToggleNoiseCancellation,
+                    }}
+                  />
+                ) : (
+                  <BarButton d={d} />
+                )}
+              </div>
             );
           }
           if (d.id === "camera" && hasVideoDevicePicker && !compact) {
@@ -868,6 +911,8 @@ function ControlsBar(props: ControlsBarProps) {
               <MediaClusterButton
                 key={d.id}
                 d={d}
+                isMenuOpen={cameraMenuOpen}
+                onMenuOpenChange={setCameraMenuOpen}
                 video={{
                   selectedVideoInputDeviceId,
                   onVideoInputDeviceChange,
@@ -886,6 +931,7 @@ function ControlsBar(props: ControlsBarProps) {
               <ControlButton
                 icon={Smile}
                 variant={reactionsOpen ? "active" : "default"}
+                expanded={reactionsOpen}
                 size={48}
                 iconSize={ICON}
                 label="Reactions"
@@ -936,6 +982,7 @@ function ControlsBar(props: ControlsBarProps) {
           <ControlButton
             icon={MoreHorizontal}
             variant={moreOpen ? "active" : "default"}
+            expanded={moreOpen}
             size={48}
             iconSize={ICON}
             label="More options"
@@ -944,12 +991,7 @@ function ControlsBar(props: ControlsBarProps) {
               setMoreOpen((v) => !v);
             }}
           />
-          {filtersTip.visible &&
-          !watchTip.visible &&
-          !props.isToastShowing &&
-          !moreOpen &&
-          !reactionsOpen &&
-          !browserOpen ? (
+          {filtersTip.visible ? (
             <Coachmark
               anchorRef={moreRef}
               title="New filters to check out!"
@@ -1181,9 +1223,9 @@ function ControlsBar(props: ControlsBarProps) {
 
         <LeaveControl
           onLeave={onLeave}
-          onEndForEveryone={showHost ? onEndForEveryone : undefined}
-          iconSize={ICON}
-          strokeWidth={STROKE}
+          onEndForEveryone={endForEveryone}
+          menuOpen={leaveMenuOpen}
+          setMenuOpen={setLeaveMenuOpen}
         />
       </div>
 
@@ -1199,20 +1241,20 @@ function ControlsBar(props: ControlsBarProps) {
               activitiesRef={activitiesRef}
               onFlyoutOpenChange={setDockFlyoutOpen}
             />
-            {panelCoachmarkVisible && watchTip.visible ? (
+            {watchTip.visible ? (
               <WatchTogetherTip
                 anchorRef={activitiesRef}
                 cast={props.coachAvatars}
                 onDismiss={watchTip.dismiss}
               />
-            ) : panelCoachmarkVisible && gamesTip.visible ? (
+            ) : gamesTip.visible ? (
               <Coachmark
                 anchorRef={activitiesRef}
                 title="Games are here!"
                 description="Start a quick room game with everyone."
                 onDismiss={gamesTip.dismiss}
               />
-            ) : panelCoachmarkVisible && gifsTip.visible ? (
+            ) : gifsTip.visible ? (
               <Coachmark
                 anchorRef={chatRef}
                 title="GIFs are here!"
@@ -1227,11 +1269,20 @@ function ControlsBar(props: ControlsBarProps) {
   );
 }
 
-function OverflowItem({ row, onActivate }: { row: OverflowRow; onActivate: () => void }) {
+function OverflowItem({
+  row,
+  role,
+  onActivate,
+}: {
+  row: OverflowRow;
+  role?: "menuitem";
+  onActivate: () => void;
+}) {
   const Icon = row.icon;
   return (
     <button
       type="button"
+      role={role}
       aria-label={row.label}
       title={row.label}
       disabled={row.disabled}

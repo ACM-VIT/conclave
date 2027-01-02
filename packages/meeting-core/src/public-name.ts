@@ -1,6 +1,12 @@
 const EMAIL_ADDRESS = /[^\s@]@[^\s@]+\.[^\s@]/;
 
 export const UNNAMED_PARTICIPANT = "Participant";
+export const UNNAMED_GUEST = "Guest";
+
+export interface PresenterName {
+  userId: string;
+  displayName: string;
+}
 
 export const holdsEmailAddress = (text: string): boolean => EMAIL_ADDRESS.test(text);
 

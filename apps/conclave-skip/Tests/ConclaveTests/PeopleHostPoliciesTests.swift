@@ -47,6 +47,22 @@ struct PeopleHostPoliciesTests {
         #expect(Array(ids(people, .inMeeting).dropFirst()) == stageOrder)
     }
 
+    @Test func someoneWhoIsAwayKeepsTheirRowAndIsNotCounted() {
+        let people = makePeople()
+        people.apply(roster(local: "me", [
+            PeopleParticipantInput.make(userId: "me", displayName: "Me", isLocal: true),
+            PeopleParticipantInput.make(userId: "a", displayName: "Al", isReconnecting: true),
+        ]))
+        #expect(ids(people, .inMeeting) == ["me", "a"])
+        #expect(people.snapshot.section(.inMeeting)?.count == 1)
+        #expect(PeopleRowPolicy.inMeetingFooter(people.snapshot) == PeopleFooterKind.none)
+        people.apply(roster(local: "me", [
+            PeopleParticipantInput.make(userId: "me", displayName: "Me", isLocal: true),
+            PeopleParticipantInput.make(userId: "a", displayName: "Al"),
+        ]))
+        #expect(people.snapshot.section(.inMeeting)?.count == 2)
+    }
+
     @Test func rolesFollowTheHostIdAndTheHostList() {
         #expect(PeopleOrderPolicy.viewerRole(inputs(.host6)) == .host)
         #expect(PeopleOrderPolicy.viewerRole(inputs(.cohostViewingHost)) == .coHost)
@@ -102,7 +118,7 @@ struct PeopleHostPoliciesTests {
         people.apply(inputs(.host6))
         #expect(people.snapshot.sections.map(\.id) == ["raisedHands", "inMeeting"])
         let meeting = people.snapshot.section(.inMeeting)
-        #expect(meeting?.count == 6)
+        #expect(meeting?.count == 5)
         #expect(meeting?.searchKeys == ["ishaan", "avery lee", "lee park", "sam ito", "priya n.", "omar k."])
         #expect(meeting?.names == ["Ishaan", "Avery Lee", "Lee Park", "Sam Ito", "Priya N.", "Omar K."])
         #expect(ids(people, .raisedHands) == ["u-avery"])

@@ -30,7 +30,6 @@ export type ParticipantConnectionStatus =
   | {
       state: "reconnecting";
       reason?: string;
-      graceMs?: number;
       updatedAt?: number;
     }
   | {
@@ -42,6 +41,7 @@ export type ParticipantConnectionStatus =
 
 export interface ChatMessage {
   id: string;
+  sendId?: string;
   userId: string;
   displayName: string;
   content: string;
@@ -271,6 +271,7 @@ export interface Participant {
   isVideoAdaptivelyPaused: boolean;
   isHandRaised: boolean;
   isLeaving?: boolean;
+  replaces?: string[];
   connectionStatus?: ParticipantConnectionStatus;
 }
 
@@ -419,6 +420,7 @@ export interface WebinarConfigSnapshot {
   requiresInviteCode: boolean;
   inviteCodeVersion?: string;
   linkSlug?: string | null;
+  link?: string | null;
   feedMode: "active-speaker";
   qaEnabled?: boolean;
 }
@@ -638,12 +640,14 @@ export interface MeetError {
     /** Signaling works but this network lets no audio or video through. */
     | "NETWORK_BLOCKED"
     | "JOIN_REJECTED"
+    | "MEETING_ENDED"
     | "UNKNOWN";
   message: string;
   recoverable: boolean;
   /** Set where the cause is known, so reports need not read `message`. */
   reason?: MeetFailureReason;
   device?: MeetMediaDevice;
+  isNotice?: boolean;
   causes?: Partial<Record<"camera" | "microphone", MeetMediaDeviceCause>>;
 }
 

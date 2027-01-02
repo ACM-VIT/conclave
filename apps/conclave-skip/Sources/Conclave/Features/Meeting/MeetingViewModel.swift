@@ -61,6 +61,7 @@ enum PendingPreAckRosterEvent {
     case handRaised(HandRaisedNotification)
     case participantMuted(ParticipantMutedNotification)
     case participantCameraOff(ParticipantCameraOffNotification)
+    case participantConnectionState(ParticipantConnectionStateNotification)
 
     var roomId: String? {
         switch self {
@@ -79,6 +80,8 @@ enum PendingPreAckRosterEvent {
         case .participantMuted(let notification):
             return notification.roomId
         case .participantCameraOff(let notification):
+            return notification.roomId
+        case .participantConnectionState(let notification):
             return notification.roomId
         }
     }
@@ -225,16 +228,6 @@ enum ParticipantConnectionStatusDismissPolicy {
         statusState: ParticipantConnectionState?
     ) -> Bool {
         isSameCallContext && statusState == .reconnected
-    }
-}
-
-enum ReconnectRetryPolicy {
-    static func shouldRun(
-        isCurrentJoinAttempt: Bool,
-        shouldRejoinAfterReconnect: Bool,
-        isIntentionalLeave: Bool
-    ) -> Bool {
-        isCurrentJoinAttempt && shouldRejoinAfterReconnect && !isIntentionalLeave
     }
 }
 
@@ -529,16 +522,24 @@ final class MeetingViewModel {
     private var resumeInFlight = false
     private var resumeRoomId = ""
     private var isHandlingAppTermination = false
-    var shouldRejoinAfterReconnect = false
     var isIntentionalLeave = false
-    var isRejoinInFlight = false {
-        didSet { if oldValue != isRejoinInFlight { requestStageRefresh() } }
+    private(set) var recovery = CallRecovery() {
+        didSet {
+            state.isRecoveringConnection = recovery.isActive
+            if oldValue != recovery { requestStageRefresh() }
+        }
+    }
+    private var recoveryTask: Task<Void, Never>?
+    @ObservationIgnored var recoveryClock: () -> Double = { CallRecoveryClock.seconds() }
+    @ObservationIgnored var recoveryPause: @MainActor (Double) async -> Void = { seconds in
+        try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000.0))
     }
     private var currentJoinInfo: SfuJoinInfo?
     private var roomRecoveryPass = NativeRoomRecoveryPass()
     private var currentRoomAliases: Set<String> = []
     private var earlyJoinAttemptId: UUID? = nil
     @ObservationIgnored var earlyConnections = EarlyConnections()
+    @ObservationIgnored var askLine: (URL) async -> Bool = { await NewLine.isAnswered(at: $0) }
     @ObservationIgnored var askToJoin: (IntendedJoin) async throws -> SfuJoinInfo = { try await $0.fetchInfo() }
     @ObservationIgnored var makeOpening: @MainActor (SfuJoinInfo) -> SfuOpening = { $0.opening() }
     private var activeJoinAttemptId: UUID? = nil {
@@ -550,10 +551,6 @@ final class MeetingViewModel {
     private var meetingLifecycleGeneration = 0 {
         didSet { requestShellRefresh() }
     }
-    private var reconnectAttempts = 0 {
-        didSet { requestStageRefresh() }
-    }
-    private var reconnectRetryTask: Task<Void, Never>?
     private var foregroundResumePresentationTask: Task<Void, Never>?
     private var pendingIceRestartTasks: [String: Task<Void, Never>] = [:]
     private var transportConnectedTimingStartedAt = Date()
@@ -584,9 +581,7 @@ final class MeetingViewModel {
     private var remoteProducerCloseGraceProducers: [String: ProducerInfo] = [:]
     private var pendingDisplayNameSnapshot: DisplayNameSnapshotNotification?
 
-    private var pendingOptimisticChatSends: [(id: String, signature: String)] = []
-
-    private var clearedOptimisticChatIds: Set<String> = []
+    private var clearedChatMessageIds: Set<String> = []
 
     private var chatHistoryMessageIds: Set<String> = []
 
@@ -625,9 +620,6 @@ final class MeetingViewModel {
     private var networkPathRecoveryTask: Task<Void, Never>?
     private var networkPathRecoveryToken: UUID?
     private var networkPathRecoveryPending = false
-    private var recoveryWatchdogTask: Task<Void, Never>?
-    private var recoveryStartedAt: Date?
-    private var lastJoinActivityAt = Date()
     private var pendingPreAckRosterEvents: [PendingPreAckRosterEvent] = []
     private var pendingPreAckWaitingRoomEvents: [PendingPreAckWaitingRoomEvent] = []
     private var pendingChatHistorySnapshot: ChatHistorySnapshotNotification?
@@ -655,7 +647,7 @@ final class MeetingViewModel {
     private var pendingGameVote: GameVoteState?
     private var pendingGameVoteClear = false
     private var webRTCJoinAttemptId: UUID?
-    private var refusedTransportJoinAttemptId: UUID?
+    private var lostMediaJoinAttemptId: UUID?
     private var pendingProducerRetryTask: Task<Void, Never>?
 
     private var muteToggleToken: UUID? = nil {
@@ -679,8 +671,6 @@ final class MeetingViewModel {
     @ObservationIgnored private var micReplay = MicReplaySession()
     @ObservationIgnored private var micReplayTask: Task<Void, Never>?
     @ObservationIgnored private var micReplayPauseToken: UUID?
-    private var isReplacingLocalAudioProducer = false
-    private var localAudioProducerReplacementToken: UUID?
     private var cameraToggleToken: UUID? = nil {
         didSet { requestShellRefresh(); requestStageRefresh() }
     }
@@ -736,10 +726,6 @@ final class MeetingViewModel {
 
     private(set) var lifecycleRefreshCounters = LifecycleRefreshCounters()
 
-    private var isRecoveryRetryPending = false {
-        didSet { if oldValue != isRecoveryRetryPending { requestStageRefresh() } }
-    }
-
     private(set) var systemPressure = SystemPressureState()
 
     private(set) var appliedCameraPublishSettings: NativeResolvedCameraPublishSettings? = nil
@@ -783,9 +769,7 @@ final class MeetingViewModel {
     private var adminNoticeDismissToken: UUID?
     private let reactionCooldownSeconds: TimeInterval = 0.1
     private let maxProducerConsumeRetries = 4
-    private let maxReconnectAttempts = 5
-    private let reconnectBaseDelaySeconds = 1.0
-    private let reconnectMaxDelaySeconds = 8.0
+    private let iceRestartAnswerSeconds = 8.0
     private let transportDisconnectGraceNanoseconds = UInt64(5_000_000_000)
     private let audioUnmuteConfirmationRetryNanoseconds = UInt64(1_000_000_000)
     private let remoteProducerCloseReplacementGraceNanoseconds = UInt64(1_500_000_000)
@@ -963,7 +947,7 @@ final class MeetingViewModel {
                 return normalizedParticipantUserId(notification.userId).map(state.isRemoteParticipantUserId) ?? false
             case .participantCameraOff(let notification):
                 return normalizedParticipantUserId(notification.userId).map(state.isRemoteParticipantUserId) ?? false
-            case .userLeft, .activeSpeakerChanged:
+            case .userLeft, .activeSpeakerChanged, .participantConnectionState:
                 return false
             }
         }) {
@@ -999,7 +983,7 @@ final class MeetingViewModel {
 
     private func persistMeetingResumeSnapshot() {
         guard !isIntentionalLeave, let context = lastJoinContext,
-              MeetingResumePolicy.persists(state.connectionState) else { return }
+              MeetingResumePolicy.persists(heldConnectionState) else { return }
         MeetingResumeStore.save(MeetingResumeSnapshot(
             joinContext: MeetingResumeJoinContext(
                 roomId: context.roomId,
@@ -1495,10 +1479,10 @@ final class MeetingViewModel {
     }
 
     func networkReachabilityChanged(_ isOffline: Bool) async {
-        let wasOffline = state.isNetworkOffline
+        let cameBack = networkMonitorReportsOffline && !isOffline
         networkMonitorReportsOffline = isOffline
         state.isNetworkOffline = effectiveNetworkOffline
-        if wasOffline && !state.isNetworkOffline {
+        if cameBack {
             refreshVersionGate()
             scheduleNetworkPathRecovery()
         }
@@ -1506,7 +1490,7 @@ final class MeetingViewModel {
 
     private func scheduleNetworkPathRecovery() {
         guard !isIntentionalLeave, lastJoinContext != nil,
-              state.connectionState == .joined || state.connectionState == .reconnecting || state.connectionState == .waiting else { return }
+              recovery.isActive || state.connectionState == .joined || state.connectionState == .waiting else { return }
         networkPathRecoveryPending = true
         guard networkPathRecoveryTask == nil else { return }
         let context = currentSocketEventContext()
@@ -1522,23 +1506,20 @@ final class MeetingViewModel {
                 }
             }
             while self.networkPathRecoveryPending {
-                try? await Task.sleep(nanoseconds: 500_000_000)
-                guard !Task.isCancelled, self.isCurrentSocketEvent(context),
-                      !self.networkMonitorReportsOffline, !self.state.isNetworkOffline, !self.isIntentionalLeave else { return }
+                await self.recoveryPause(0.5)
+                guard !Task.isCancelled, !self.networkMonitorReportsOffline, !self.isIntentionalLeave else { return }
+                if self.recovery.isActive {
+                    self.retryRecoveryAtOnce()
+                    return
+                }
+                guard self.isCurrentSocketEvent(context) else { return }
                 if self.isSettingUpJoinMedia && self.socketManager.isConnected { continue }
                 self.networkPathRecoveryPending = false
                 if self.state.connectionState == .joined && self.socketManager.isConnected {
                     self.cancelPendingIceRestartTasks()
-                    let restarted = await self.webRTCClient.restartIce()
-                    guard !Task.isCancelled, self.isCurrentSocketEvent(context),
+                    guard await self.restartIceOrRejoin(context: context),
+                          !Task.isCancelled, self.isCurrentSocketEvent(context),
                           !self.networkMonitorReportsOffline, !self.isIntentionalLeave else { return }
-                    if !restarted {
-                        self.networkPathRecoveryTask = nil
-                        self.networkPathRecoveryToken = nil
-                        self.networkPathRecoveryPending = false
-                        await self.forceRejoinWithFreshToken()
-                        return
-                    }
                     await self.reassertLocalAudioPublishingIfNeeded(context: context)
                     guard !Task.isCancelled, self.isCurrentSocketEvent(context),
                           !self.networkMonitorReportsOffline, !self.isIntentionalLeave else { return }
@@ -1547,7 +1528,7 @@ final class MeetingViewModel {
                     self.networkPathRecoveryTask = nil
                     self.networkPathRecoveryToken = nil
                     self.networkPathRecoveryPending = false
-                    await self.recoverActiveMeetingFromForeground()
+                    self.recoverLostLine()
                     return
                 }
             }
@@ -1690,10 +1671,6 @@ final class MeetingViewModel {
                 guard self.isCurrentSocketEvent(eventContext) else { return }
                 self.state.isNetworkOffline = false
 
-                if self.shouldRejoinAfterReconnect && !self.isIntentionalLeave {
-                    await self.rejoinIfPossible()
-                    return
-                }
                 if self.activeJoinAttemptId != nil && !self.isIntentionalLeave {
                     if self.state.connectionState != .joined && self.state.connectionState != .waiting {
                         self.state.connectionState = ConnectionState.joining
@@ -1717,39 +1694,27 @@ final class MeetingViewModel {
                 self.state.isNetworkOffline = self.effectiveNetworkOffline
                 if self.state.connectionState == ConnectionState.error,
                    self.state.errorMessage != nil {
-                    self.clearConnectionRecovery()
-                    self.shouldRejoinAfterReconnect = false
+                    self.endRecovery()
                     return
                 }
                 if self.lastJoinContext == nil && self.activeJoinAttemptId == nil {
-                    self.clearConnectionRecovery()
                     self.state.connectionState = ConnectionState.disconnected
-                    self.shouldRejoinAfterReconnect = false
+                    self.endRecovery()
                     return
                 }
                 if self.isIntentionalLeave {
                     if self.isIntentionalTeardownInProgress {
                         return
                     }
-                    self.clearConnectionRecovery()
                     self.state.connectionState = ConnectionState.disconnected
+                    self.endRecovery()
                     return
                 }
-                if reason == "io server disconnect" {
-
-                    if self.state.serverRestartNotice != nil,
-                       self.lastJoinContext != nil {
-                        self.beginConnectionRecovery()
-                        self.shouldRejoinAfterReconnect = true
-                        await self.forceRejoinWithFreshToken()
-                        return
-                    }
-
+                if reason == "io server disconnect", self.state.serverRestartNotice == nil {
                     await self.finishServerDisconnect()
                     return
                 }
-                self.beginConnectionRecovery()
-                self.shouldRejoinAfterReconnect = true
+                self.recoverLostLine()
             }
         }
 
@@ -1762,15 +1727,6 @@ final class MeetingViewModel {
                 let classified = MeetingErrorClassifier.classify(error, context: .join, isNetworkOffline: self.state.isNetworkOffline)
                 CallDiagnostics.shared.recordFailure(classified)
                 debugLog("[Meeting] Socket error \(classified.diagnosticCode): \(error.localizedDescription)")
-            }
-        }
-
-        socketManager.onReconnectFailed = { [weak self] in
-            guard let self = self else { return }
-            let eventContext = self.currentSocketEventContext()
-            Task { @MainActor in
-                guard self.isCurrentSocketEvent(eventContext), !self.isJoiningThroughEarlySocket else { return }
-                await self.forceRejoinWithFreshToken()
             }
         }
 
@@ -2241,7 +2197,7 @@ final class MeetingViewModel {
             let eventContext = self.currentSocketEventContext()
             Task { @MainActor in
                 guard self.isCurrentSocketEvent(eventContext, roomId: notification.roomId) else { return }
-                if self.shouldBufferRoomSnapshotDuringJoin {
+                if self.shouldBufferRoomSnapshotDuringJoin, !self.state.isLocalIdentityUserId(notification.userId) {
                     self.appendPendingPreAckRosterEvent(.participantMuted(notification))
                     return
                 }
@@ -2254,7 +2210,7 @@ final class MeetingViewModel {
             let eventContext = self.currentSocketEventContext()
             Task { @MainActor in
                 guard self.isCurrentSocketEvent(eventContext, roomId: notification.roomId) else { return }
-                if self.shouldBufferRoomSnapshotDuringJoin {
+                if self.shouldBufferRoomSnapshotDuringJoin, !self.state.isLocalIdentityUserId(notification.userId) {
                     self.appendPendingPreAckRosterEvent(.participantCameraOff(notification))
                     return
                 }
@@ -2267,6 +2223,10 @@ final class MeetingViewModel {
             let eventContext = self.currentSocketEventContext()
             Task { @MainActor in
                 guard self.isCurrentSocketEvent(eventContext, roomId: notification.roomId) else { return }
+                if self.shouldBufferRoomSnapshotDuringJoin {
+                    self.appendPendingPreAckRosterEvent(.participantConnectionState(notification))
+                    return
+                }
                 self.applyParticipantConnectionState(notification)
             }
         }
@@ -2712,7 +2672,6 @@ final class MeetingViewModel {
                 #endif
                 guard let reportContext, self.isSameCallContext(reportContext) else { return }
                 if heldReport || self.isCameraHoldBlockingVideo { return }
-                self.setLocalCameraOffState(!enabled)
                 self.requestStageRefresh()
                 if enabled {
 
@@ -2725,29 +2684,14 @@ final class MeetingViewModel {
         }
 
         webRTCClient.onLocalAudioEnabledChanged = { [weak self] enabled in
-            let pausedForTest = self?.micReplayPauseToken != nil
             Task { @MainActor in
                 guard let self = self else { return }
                 #if os(macOS) && !SKIP
                 defer { self.testLocalMediaReportHandled?() }
                 #endif
-                if !enabled && pausedForTest { return }
                 if enabled && self.micReplay.isActive {
                     self.webRTCClient.suspendLocalAudioForRecovery()
-                    return
                 }
-                if !enabled,
-                   self.isReplacingLocalAudioProducer,
-                   self.state.connectionState == .joined,
-                   !self.state.mediaPublishingDisabled {
-                    return
-                }
-
-                if enabled, !self.webRTCClient.isLocalAudioPublishingHealthy {
-                    return
-                }
-                self.state.isMuted = !enabled
-                self.syncCallPresenceState()
             }
         }
 
@@ -2814,7 +2758,14 @@ final class MeetingViewModel {
 
         guard muted else { return }
 
+        turnOffPendingEntryMedia(mic: true)
         applyLocalMuteNow(context: context ?? currentSocketEventContext())
+    }
+
+    private func turnOffPendingEntryMedia(mic: Bool = false, camera: Bool = false) {
+        guard let pending = state.pendingEntryMediaIntent else { return }
+        state.pendingEntryMediaIntent = EntryMediaIntent(mic: pending.mic && !mic, camera: pending.camera && !camera,
+                                                         generation: pending.generation)
     }
 
     private func applyLocalMuteNow(context: SocketEventContext) {
@@ -2855,6 +2806,7 @@ final class MeetingViewModel {
     private func applyLocalCameraOffStateFromServer(_ cameraOff: Bool, context: SocketEventContext? = nil) {
 
         guard cameraOff else { return }
+        turnOffPendingEntryMedia(camera: true)
         let eventContext = context ?? currentSocketEventContext()
 
         localCameraIntentRevision += 1
@@ -2888,14 +2840,6 @@ final class MeetingViewModel {
 
     #if os(macOS) && !SKIP
 
-    @discardableResult
-    func testRunRecoveryWatchdogTick(recoveryAgeSeconds: Double, joinActivityAgeSeconds: Double) -> Bool {
-        let now = Date()
-        recoveryStartedAt = now.addingTimeInterval(-recoveryAgeSeconds)
-        lastJoinActivityAt = now.addingTimeInterval(-joinActivityAgeSeconds)
-        return runRecoveryWatchdogTick()
-    }
-
     func testSeedRemoteVideoProducer(userId: String, producerId: String) {
         state.participants[userId] = Participant(id: userId, displayName: "Remote", isMuted: true, isCameraOff: false)
         producerInfosById[producerId] = ProducerInfo(producerId: producerId, producerUserId: userId, kind: "video",
@@ -2904,122 +2848,171 @@ final class MeetingViewModel {
     }
     #endif
 
-    private func resetReconnectRetryState() {
-        reconnectAttempts = 0
-        reconnectRetryTask?.cancel()
-        reconnectRetryTask = nil
-    }
-
     private func closeConsentForLostConnection() {
         shell.aiConsent.roomConnectionLost()
         shell.aiConsent.withdraw(AIConsentKind.gameQuestions)
     }
 
-    private func beginConnectionRecovery() {
+    func recoverLostLine() {
+        guard !isIntentionalLeave, lastJoinContext != nil else { return }
         closeConsentForLostConnection()
-        state.isRecoveringConnection = true
+        abandonJoinAttempt()
+        recovery.lineLost(now: recoveryClock())
         state.connectionState = .reconnecting
-        if recoveryStartedAt == nil {
-            recoveryStartedAt = Date()
-        }
-        lastJoinActivityAt = Date()
-        startRecoveryWatchdogIfNeeded()
+        endScreenShareOfLostLine()
+        driveRecovery()
     }
 
-    private func clearConnectionRecovery() {
-        state.isRecoveringConnection = false
-        recoveryStartedAt = nil
-        stopRecoveryWatchdog()
+    private func endScreenShareOfLostLine() {
+        screenShareToggleToken = nil
+        publishScreenShare(ScreenSharePhasePolicy.ended(screenShare, failure: ScreenShareFailure.none,
+                                                        stopSource: ScreenShareStopSource.recovery))
+        guard state.isScreenSharing else { return }
+        state.isScreenSharing = false
+        clearLocalActiveScreenShareIfNeeded()
+        Task { @MainActor [weak self] in
+            await self?.stopScreenCapture()
+            guard let self, !self.state.isScreenSharing else { return }
+            await self.webRTCClient.closeLocalScreenProducer()
+        }
+    }
+
+    private func retireMediaOfLostLine(keepsAudioRoute: Bool) async {
+        await stopScreenCaptureManager(source: ScreenShareStopSource.recovery)
+        await webRTCClient.cleanup(notifyLocalState: false, preserveCallAudioRouting: keepsAudioRoute)
+        webRTCJoinAttemptId = nil
+    }
+
+    func retryRecoveryNow() {
+        guard recovery.phase == .waiting else { return }
+        retryRecoveryAtOnce()
+    }
+
+    private func retryRecoveryAtOnce() {
+        guard recovery.isActive else { return }
+        recovery.tryAtOnce()
+        driveRecovery()
+    }
+
+    func endRecovery() {
+        recoveryTask?.cancel()
+        recoveryTask = nil
+        recovery = CallRecovery()
+    }
+
+    private func driveRecovery() {
+        recoveryTask?.cancel()
+        recoveryTask = nil
+        guard !isIntentionalLeave else { return }
+        switch recovery.step(now: recoveryClock(), isOffline: networkMonitorReportsOffline) {
+        case .rest:
+            break
+        case .pause(let seconds):
+            let pause = recoveryPause
+            recoveryTask = Task { @MainActor [weak self] in
+                await pause(seconds)
+                guard !Task.isCancelled else { return }
+                self?.driveRecovery()
+            }
+        case .tryNow:
+            guard let context = lastJoinContext else {
+                giveUpRecovery()
+                return
+            }
+            startRecoveryTry(context)
+            driveRecovery()
+        case .askLine:
+            askWhetherTheLineIsBack()
+            driveRecovery()
+        case .dropTry:
+            PerformanceDiagnostics.event("recovery_try_stalled")
+            abandonJoinAttempt()
+            recovery.tryStalled(now: recoveryClock())
+            state.connectionState = .reconnecting
+            driveRecovery()
+        case .giveUp:
+            giveUpRecovery()
+        }
+    }
+
+    private func recoveryTryMoved() {
+        guard recovery.phase == .trying else { return }
+        recovery.tryMoved(now: recoveryClock())
+        driveRecovery()
+    }
+
+    private func askWhetherTheLineIsBack() {
+        let question = recovery.lineAsked(now: recoveryClock())
+        let ask = askLine
+        guard let url = currentJoinInfo?.healthURL ?? VersionGateService.versionURL(joinURL: SfuJoinService.resolveJoinURL())
+        else { return }
+        Task { @MainActor [weak self] in
+            guard await ask(url), let self, self.recovery.phase == .trying else { return }
+            self.recovery.lineAnswered(question)
+            if self.recovery.phase == .waiting { PerformanceDiagnostics.event("recovery_try_outlived") }
+            self.driveRecovery()
+        }
+    }
+
+    private func giveUpRecovery() {
+        PerformanceDiagnostics.event("recovery_gave_up", details: "tries=\(recovery.failedTries)")
+        recoveryTask = Task { @MainActor [weak self] in
+            guard !Task.isCancelled, let self else { return }
+            self.recoveryTask = nil
+            await self.finishJoinFailure(
+                "Couldn't reconnect to the meeting. Check your connection and try again.",
+                outcome: .connectionLost
+            )
+        }
+    }
+
+    private func startRecoveryTry(_ context: JoinContext) {
+        cancelPendingMediaLifecycleWork()
+        abandonJoinAttempt()
+        recovery.tryStarted(now: recoveryClock())
+        state.connectionState = .joining
+        joinRoom(
+            roomId: context.roomId,
+            displayName: context.displayName,
+            socketDisplayName: context.socketDisplayName,
+            user: context.user,
+            isHost: context.isHost,
+            joinMode: context.joinMode,
+            meetingInviteCode: context.meetingInviteCode,
+            webinarInviteCode: context.webinarInviteCode,
+            clientId: context.clientId,
+            allowRoomCreation: context.allowRoomCreation,
+            isRecoveryJoin: true
+        )
+    }
+
+    private func abandonJoinAttempt() {
+        activeJoinAttemptId = UUID()
+        webRTCJoinAttemptId = nil
+        currentJoinInfo = nil
+        socketManager.disconnect()
+    }
+
+    private func recoveryTryFailed(_ error: ClassifiedError, wasRefused: Bool) {
+        guard recovery.phase == .trying, !isIntentionalLeave else { return }
+        debugLog("[Meeting] Rejoin failed: \(error.diagnosticCode)")
+        currentJoinInfo = nil
+        socketManager.disconnect()
+        recovery.tryFailed(now: recoveryClock(), wasRefused: wasRefused, retryAfterSeconds: error.retryAfterSeconds)
+        state.connectionState = .reconnecting
+        state.errorMessage = nil
+        driveRecovery()
     }
 
     private func scheduleForegroundResumePresentationRelease() {
         foregroundResumePresentationTask?.cancel()
         guard state.isResumingFromBackground else { return }
-        let lifecycleGeneration = meetingLifecycleGeneration
+        let pause = recoveryPause
         foregroundResumePresentationTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 3_000_000_000)
-            guard !Task.isCancelled,
-                  let self,
-                  self.meetingLifecycleGeneration == lifecycleGeneration else { return }
+            await pause(3.0)
+            guard !Task.isCancelled, let self else { return }
             self.state.isResumingFromBackground = false
             self.foregroundResumePresentationTask = nil
-        }
-    }
-
-    private func startRecoveryWatchdogIfNeeded() {
-        guard recoveryWatchdogTask == nil else { return }
-        let tickNanoseconds = UInt64(ConnectionRecoveryWatchdogPolicy.tickSeconds * 1_000_000_000.0)
-        recoveryWatchdogTask = Task { @MainActor [weak self] in
-            while true {
-                try? await Task.sleep(nanoseconds: tickNanoseconds)
-                if Task.isCancelled { return }
-                guard let viewModel = self else { return }
-                if !viewModel.runRecoveryWatchdogTick() { return }
-            }
-        }
-    }
-
-    private func stopRecoveryWatchdog() {
-        recoveryWatchdogTask?.cancel()
-        recoveryWatchdogTask = nil
-    }
-
-    private func runRecoveryWatchdogTick() -> Bool {
-        guard let startedAt = recoveryStartedAt else { return false }
-        let action = ConnectionRecoveryWatchdogPolicy.action(
-            secondsSinceRecoveryStarted: Date().timeIntervalSince(startedAt),
-            secondsSinceLastJoinActivity: Date().timeIntervalSince(lastJoinActivityAt),
-            connectionState: state.connectionState,
-            isIntentionalLeave: isIntentionalLeave
-        )
-        switch action {
-        case .wait:
-            return true
-        case .standDown:
-            recoveryStartedAt = nil
-            recoveryWatchdogTask = nil
-            return false
-        case .forceRejoin:
-            PerformanceDiagnostics.event("recovery_watchdog_force_rejoin")
-            breakStalledRecoveryAndRejoin()
-            return true
-        case .fail:
-            PerformanceDiagnostics.event("recovery_watchdog_give_up")
-            recoveryStartedAt = nil
-            recoveryWatchdogTask = nil
-            Task { @MainActor [weak self] in
-                await self?.finishJoinFailure(
-                    "Couldn't reconnect to the meeting. Check your connection and try again.",
-                    outcome: .connectionLost
-                )
-            }
-            return false
-        }
-    }
-
-    func retryRecoveryNow() {
-        guard RecoveryRetryPolicy.acceptsRetryNow(isRecovering: state.isRecoveringConnection,
-                                                  isRejoinInFlight: isRejoinInFlight,
-                                                  isRetryPending: isRecoveryRetryPending) else { return }
-        isRecoveryRetryPending = true
-        reconnectRetryTask?.cancel()
-        reconnectRetryTask = nil
-        shouldRejoinAfterReconnect = true
-        lastJoinActivityAt = Date()
-        Task { @MainActor [weak self] in
-            await self?.forceRejoinWithFreshToken()
-            self?.isRecoveryRetryPending = false
-        }
-    }
-
-    private func breakStalledRecoveryAndRejoin() {
-        reconnectRetryTask?.cancel()
-        reconnectRetryTask = nil
-        isRejoinInFlight = false
-        shouldRejoinAfterReconnect = true
-        lastJoinActivityAt = Date()
-        Task { @MainActor [weak self] in
-            await self?.forceRejoinWithFreshToken()
         }
     }
 
@@ -3079,11 +3072,7 @@ final class MeetingViewModel {
                       self.socketManager.isConnected,
                       !self.isIntentionalLeave,
                       self.webRTCClient.hasBrokenTransport() else { return }
-                let restarted = await self.webRTCClient.restartIce(transportKind: transportKind)
-                if !restarted {
-                    await self.forceRejoinWithFreshToken()
-                    return
-                }
+                guard await self.restartIceOrRejoin(transportKind: transportKind, context: eventContext) else { return }
                 await self.reassertLocalAudioPublishingIfNeeded(context: eventContext)
                 await self.reassertLocalVideoPublishingIfNeeded(context: eventContext)
             }
@@ -3093,26 +3082,42 @@ final class MeetingViewModel {
             guard state.connectionState == .joined,
                   socketManager.isConnected else { return }
             let eventContext = currentSocketEventContext()
-            let restarted = await webRTCClient.restartIce(transportKind: transportKind)
-            if !restarted {
-                await forceRejoinWithFreshToken()
-                return
-            }
+            guard await restartIceOrRejoin(transportKind: transportKind, context: eventContext) else { return }
             await reassertLocalAudioPublishingIfNeeded(context: eventContext)
             await reassertLocalVideoPublishingIfNeeded(context: eventContext)
         case "refused":
             guard state.connectionState == .joined, !isSettingUpJoinMedia else {
-                refusedTransportJoinAttemptId = webRTCJoinAttemptId
+                lostMediaJoinAttemptId = webRTCJoinAttemptId
                 return
             }
             guard socketManager.isConnected else { return }
-            await forceRejoinWithFreshToken()
+            recoverLostLine()
         case "closed":
             pendingIceRestartTasks[transportKind]?.cancel()
             pendingIceRestartTasks[transportKind] = nil
         default:
             break
         }
+    }
+
+    private func restartIceOrRejoin(transportKind: String? = nil, context: SocketEventContext) async -> Bool {
+        let pause = recoveryPause
+        let answerSeconds = iceRestartAnswerSeconds
+        let deadline = Task { @MainActor [weak self] in
+            await pause(answerSeconds)
+            guard !Task.isCancelled, let self, self.isCurrentSocketEvent(context) else { return }
+            self.recoverLostLine()
+        }
+        defer { deadline.cancel() }
+        let restarted: Bool
+        if let transportKind {
+            restarted = await webRTCClient.restartIce(transportKind: transportKind)
+        } else {
+            restarted = await webRTCClient.restartIce()
+        }
+        guard isCurrentSocketEvent(context), !recovery.isActive else { return false }
+        if !restarted { recoverLostLine() }
+        return restarted
     }
 
     private func recordTransportConnectedMilestoneIfNeeded(stateName: String) {
@@ -3129,67 +3134,14 @@ final class MeetingViewModel {
         )
     }
 
-    private func reconnectDelayNanoseconds() -> UInt64 {
-        let cappedAttempt = min(max(reconnectAttempts - 1, 0), 3)
-        return UInt64(
-            min(
-                reconnectBaseDelaySeconds * Double(1 << cappedAttempt),
-                reconnectMaxDelaySeconds
-            ) * 1_000_000_000
-        )
-    }
-
-    private func scheduleRejoinRetry(after error: Error, joinAttemptId: UUID) async {
-        guard isCurrentJoinAttempt(joinAttemptId),
-              isRejoinInFlight,
-              !isIntentionalLeave,
-              lastJoinContext != nil else { return }
-
-        currentJoinInfo = nil
-        socketManager.disconnect()
-
-        guard reconnectAttempts < maxReconnectAttempts else {
-            await finishJoinFailure(error.localizedDescription, outcome: .connectionLost)
-            return
-        }
-
-        reconnectAttempts += 1
-        let delayNanoseconds = reconnectDelayNanoseconds()
-
-        debugLog("[Meeting] Rejoin failed; retrying in \(Double(delayNanoseconds) / 1_000_000_000)s: \(error)")
-        beginConnectionRecovery()
-        lastJoinActivityAt = Date()
-        state.errorMessage = nil
-        shouldRejoinAfterReconnect = true
-        isRejoinInFlight = false
-
-        reconnectRetryTask?.cancel()
-        reconnectRetryTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: delayNanoseconds)
-            guard let self,
-                  !Task.isCancelled,
-                  ReconnectRetryPolicy.shouldRun(
-                    isCurrentJoinAttempt: self.isCurrentJoinAttempt(joinAttemptId),
-                    shouldRejoinAfterReconnect: self.shouldRejoinAfterReconnect,
-                    isIntentionalLeave: self.isIntentionalLeave
-                  ) else { return }
-            await self.rejoinIfPossible()
-        }
-    }
-
     private func handleJoinedRoomResponse(_ response: JoinRoomResponse, joinAttemptId: UUID) async {
         let startedAt = Date()
         guard isCurrentJoinAttempt(joinAttemptId) else { return }
-        let isRecoveryJoin = isRejoinInFlight
+        let isRecoveryJoin = recovery.phase == .trying
         state.waitingFor = nil
 
         if webRTCClient.isConfigured {
-            await stopScreenCaptureManager(source: ScreenShareStopSource.recovery)
-            await webRTCClient.cleanup(
-                notifyLocalState: false,
-                preserveCallAudioRouting: isRecoveryJoin
-            )
-            webRTCJoinAttemptId = nil
+            await retireMediaOfLostLine(keepsAudioRoute: isRecoveryJoin)
             guard isCurrentJoinAttempt(joinAttemptId) else {
                 await cleanupAbandonedJoinAttempt(cleanupMedia: true, joinAttemptId: joinAttemptId)
                 return
@@ -3216,16 +3168,15 @@ final class MeetingViewModel {
         if isRecoveryJoin {
             do {
                 guard try await setUpJoinMedia(response, joinAttemptId: joinAttemptId) else { return }
-                if shouldRejoinAfterReconnect {
-                    throw MeetingActionResponseError(message: "The connection closed while rejoining.")
-                }
             } catch {
                 guard isCurrentJoinAttempt(joinAttemptId) else {
                     await cleanupAbandonedJoinAttempt(cleanupMedia: true, joinAttemptId: joinAttemptId)
                     return
                 }
                 debugLog("[Meeting] WebRTC setup error: \(error)")
-                await scheduleRejoinRetry(after: error, joinAttemptId: joinAttemptId)
+                let classified = MeetingErrorClassifier.classify(error, context: .rejoin, isNetworkOffline: state.isNetworkOffline)
+                CallDiagnostics.shared.recordFailure(classified)
+                recoveryTryFailed(classified, wasRefused: RejoinFailurePolicy.wasRefused(classified))
                 return
             }
             await enterJoinedCall(response, isRecoveryJoin: true)
@@ -3264,9 +3215,7 @@ final class MeetingViewModel {
                 roomId: response.roomId ?? state.roomId
             ))
         }
-        clearConnectionRecovery()
-        isRejoinInFlight = false
-        resetReconnectRetryState()
+        endRecovery()
         let context = currentSocketEventContext()
         await replayPendingPreAckRoomEvents(includeDeferredRoomState: true)
         guard isCurrentSocketEvent(context), state.connectionState == .joined else { return }
@@ -3342,8 +3291,8 @@ final class MeetingViewModel {
             await cleanupAbandonedJoinAttempt(cleanupMedia: true, joinAttemptId: joinAttemptId)
             return false
         }
-        guard refusedTransportJoinAttemptId != joinAttemptId else {
-            throw MeetingActionResponseError(message: "SFU did not accept a transport connection")
+        guard lostMediaJoinAttemptId != joinAttemptId else {
+            throw SfuConnectionError.timedOut
         }
         return true
     }
@@ -3383,7 +3332,7 @@ final class MeetingViewModel {
             MeetingErrorClassifier.classify(error, context: .media, isNetworkOffline: state.isNetworkOffline)
         )
         guard state.connectionState == .joined else { return }
-        await forceRejoinWithFreshToken()
+        recoverLostLine()
     }
 
     private func registerExistingProducerState(_ producers: [ProducerInfo], context: SocketEventContext) {
@@ -3401,11 +3350,10 @@ final class MeetingViewModel {
 
     private func clearRoomConversationStateForFreshJoin() {
         state.chatMessages.removeAll()
-        pendingOptimisticChatSends.removeAll()
         chatHistoryMessageIds.removeAll()
         countedAssistantAnswerIds.removeAll()
         cancelConclaveAssistantRequests()
-        clearedOptimisticChatIds.removeAll()
+        clearedChatMessageIds.removeAll()
         retainedChatWireTexts.removeAll()
         resetChatPhoto()
         state.systemMessages.removeAll()
@@ -3427,7 +3375,7 @@ final class MeetingViewModel {
             }
         } else {
             state.participants.removeAll()
-            state.displayNames.removeAll()
+            state.forgetNames()
             state.voiceAssistantSeats = []
             state.pendingUsers.removeAll()
         }
@@ -3458,6 +3406,7 @@ final class MeetingViewModel {
             state.isImageAttachmentsEnabled = true
             state.isParticipantUnmuteAllowed = true
             state.isParticipantVideoAllowed = true
+            state.isParticipantScreenShareAllowed = true
             applyTtsDisabled(false)
             state.isReactionsDisabled = false
             state.meetingRequiresInviteCode = false
@@ -3674,6 +3623,7 @@ final class MeetingViewModel {
     private func applyParticipantMediaPermissions(_ notification: ParticipantMediaPermissionsChangedNotification) {
         state.isParticipantUnmuteAllowed = notification.unmuteAllowed
         state.isParticipantVideoAllowed = notification.videoAllowed
+        state.isParticipantScreenShareAllowed = notification.screenShareAllowed ?? true
     }
 
     private func applyHandRaisedSnapshot(_ snapshot: HandRaisedSnapshotNotification) {
@@ -3871,6 +3821,8 @@ final class MeetingViewModel {
                 endShellRefreshBatch()
                 await applyParticipantCameraOffNotification(notification, context: replayContext)
                 beginShellRefreshBatch()
+            case .participantConnectionState(let notification):
+                applyParticipantConnectionState(notification)
             }
         }
         endShellRefreshBatch()
@@ -4781,6 +4733,7 @@ final class MeetingViewModel {
                 where state.isRemoteParticipantUserId(userId) &&
                     !participantId(userId, isRepresentedIn: snapshotRemoteUserIds, stableKeys: snapshotRemoteUserKeys) &&
                     !hasActiveProducerPresenceEvidence(for: userId) {
+                state.keepNames(ofDeparting: [userId])
                 nextNames.removeValue(forKey: userId)
             }
         }
@@ -4810,15 +4763,16 @@ final class MeetingViewModel {
         }
         closeRemoteParticipantMedia(userId, aliasIds: explicitAliasIds)
         markRemoteParticipantDeparted(userId)
-        for aliasId in scopedAliasIds {
-            state.participants.removeValue(forKey: aliasId)
-        }
         let displaySourceIds = explicitAliasIds == nil
             ? scopedAliasIds.union([userId, stateId])
             : scopedAliasIds
         let displayAliasIds = Set(
             displaySourceIds.flatMap { displayNameAliasIds(for: $0) }
         )
+        state.keepNames(ofDeparting: displayAliasIds.union(scopedAliasIds))
+        for aliasId in scopedAliasIds {
+            state.participants.removeValue(forKey: aliasId)
+        }
         for aliasId in displayAliasIds {
             state.displayNames.removeValue(forKey: aliasId)
         }
@@ -6132,12 +6086,14 @@ final class MeetingViewModel {
             return true
         }
 
+        let keepsChoice = recovery.isActive && notification.adminEnforced != true
         let wasMuted = state.isMuted
         if await webRTCClient.closeLocalMedia(
             kind: "audio",
             type: ProducerType.webcam.rawValue,
             producerId: notification.producerId
         ) {
+            if keepsChoice { return true }
             if !wasMuted,
                notification.adminEnforced != true,
                state.connectionState == ConnectionState.joined,
@@ -6155,6 +6111,8 @@ final class MeetingViewModel {
                         return true
                     }
                 } catch {
+                    guard isCurrentJoinedCall(actionContext) else { return false }
+                    if rejoinsAfterLineFailure(error) { return true }
                     applyActionError(error, context: actionContext)
                 }
             }
@@ -6172,6 +6130,7 @@ final class MeetingViewModel {
             type: ProducerType.webcam.rawValue,
             producerId: notification.producerId
         ) {
+            if keepsChoice { return true }
 
             if !wasCameraOff,
                notification.adminEnforced != true,
@@ -6200,6 +6159,8 @@ final class MeetingViewModel {
                     showLocalCameraStarted()
                     return true
                 } catch {
+                    guard isCurrentJoinedCall(actionContext) else { return false }
+                    if rejoinsAfterLineFailure(error) { return true }
                     applyActionError(error, context: actionContext)
                 }
             }
@@ -6382,21 +6343,8 @@ final class MeetingViewModel {
 
         if didCloseMedia || !notification.closedProducers.isEmpty {
             state.errorMessage = adminMediaReason(notification.reason)
-
-            var postedKinds: [String] = []
-            for producer in notification.closedProducers {
-                var kind = ""
-                if producer.type == ProducerType.screen.rawValue {
-                    kind = StageEventKind.hostStoppedShare
-                } else if producer.kind == "audio" {
-                    kind = StageEventKind.hostMutedYou
-                } else if producer.kind == "video" {
-                    kind = StageEventKind.hostCameraOff
-                }
-                if !kind.isEmpty && !postedKinds.contains(kind) {
-                    postedKinds.append(kind)
-                    stage.post(StageEvent.make(kind: kind))
-                }
+            for event in MeetingNoticePolicy.events(forEnforcedMedia: notification) {
+                stage.post(event)
             }
         }
     }
@@ -6723,15 +6671,16 @@ final class MeetingViewModel {
         clientId: String? = nil,
         allowRoomCreation: Bool = false,
         reuseExistingSocket: Bool = false,
-        audioOnly: Bool? = nil
+        audioOnly: Bool? = nil,
+        isRecoveryJoin: Bool = false
     ) {
-        if versionGate.updateRequired && !isRejoinInFlight {
+        if versionGate.updateRequired && !isRecoveryJoin {
             PerformanceDiagnostics.event("join_blocked_update_required", details: "room=\(roomId)")
             refreshVersionGate()
             finishUpdateRequiredJoin()
             return
         }
-        let join = intendedJoin(
+        var join = intendedJoin(
             roomId: roomId,
             user: user,
             isHost: isHost,
@@ -6741,8 +6690,9 @@ final class MeetingViewModel {
             meetingInviteCode: meetingInviteCode,
             webinarInviteCode: webinarInviteCode
         )
+        join.isRejoin = isRecoveryJoin
         let joinClientId = join.clientId
-        let earlyOpening = isRejoinInFlight || reuseExistingSocket ? nil : earlyConnections.claim(join)
+        let earlyOpening = isRecoveryJoin || reuseExistingSocket ? nil : earlyConnections.claim(join)
         cancelMicReplay(restore: false)
         cancelAppStageDiscardPrompt()
         let joinStartedAt = Date()
@@ -6751,7 +6701,6 @@ final class MeetingViewModel {
             details: "room=\(roomId) host=\(isHost) mode=\(joinMode) reuseSocket=\(reuseExistingSocket)"
         )
         PerformanceDiagnostics.memory("join_room_start")
-        let isRecoveryJoin = isRejoinInFlight
         if !isRecoveryJoin { roomRecoveryPass.clear() }
         let previousConnectionState = state.connectionState
 
@@ -6772,7 +6721,7 @@ final class MeetingViewModel {
         }
         meetingLifecycleGeneration += 1
         let joinAttemptId = UUID()
-        let shouldStayInMeetingShell = isRejoinInFlight
+        let shouldStayInMeetingShell = isRecoveryJoin
             || previousConnectionState == .waiting
             || previousConnectionState == .reconnecting
             || previousConnectionState == .joined
@@ -6781,16 +6730,14 @@ final class MeetingViewModel {
         activeJoinAttemptId = joinAttemptId
         releaseLocalToggleGuards()
         endShellRefreshBatch()
-        lastJoinActivityAt = Date()
         clearPendingPreAckRoomEvents()
-        if !reuseExistingSocket && (!isRecoveryJoin || socketManager.isConnected) {
+        if !reuseExistingSocket && !isRecoveryJoin {
             socketManager.disconnect()
             cancelPendingMediaLifecycleWork()
         }
         currentJoinInfo = nil
         if !isRecoveryJoin {
-            clearConnectionRecovery()
-            resetReconnectRetryState()
+            endRecovery()
             clearRoomConversationStateForFreshJoin()
         }
         self.state.roomId = roomId
@@ -6814,7 +6761,6 @@ final class MeetingViewModel {
         self.lastJoinFailureCategory = ""
         self.isIntentionalLeave = false
         self.isIntentionalTeardownInProgress = false
-        self.shouldRejoinAfterReconnect = false
 
         let userPayload = user
         let userKey = JoinIdentityPolicy.provisionalUserKey(
@@ -6842,16 +6788,13 @@ final class MeetingViewModel {
         )
 
         state.connectionState = shouldStayInMeetingShell ? ConnectionState.joining : ConnectionState.connecting
-        let shouldCleanupExistingMediaBeforeJoin = !reuseExistingSocket && webRTCClient.isConfigured
+        let shouldCleanupExistingMediaBeforeJoin = !reuseExistingSocket && !isRecoveryJoin && webRTCClient.isConfigured
 
         Task { @MainActor in
             do {
                 if shouldCleanupExistingMediaBeforeJoin {
                     await stopScreenCaptureManager(source: ScreenShareStopSource.recovery)
-                    await webRTCClient.cleanup(
-                        notifyLocalState: false,
-                        preserveCallAudioRouting: isRecoveryJoin
-                    )
+                    await webRTCClient.cleanup(notifyLocalState: false)
                     webRTCJoinAttemptId = nil
                     guard self.activeJoinAttemptId == joinAttemptId else {
                         earlyOpening?.drop()
@@ -6908,9 +6851,18 @@ final class MeetingViewModel {
                     await self.cleanupAbandonedJoinAttempt()
                     return
                 }
+                recoveryTryMoved()
 
                 roomRecoveryPass.accept(response, scope: recoveryScope(for: join), attempt: joinAttemptId)
                 if response.status == "waiting" {
+                    if webRTCClient.isConfigured {
+                        await retireMediaOfLostLine(keepsAudioRoute: recovery.isActive)
+                        LocalPreviewController.shared.resetCallCamera()
+                        guard self.activeJoinAttemptId == joinAttemptId else {
+                            await self.cleanupAbandonedJoinAttempt()
+                            return
+                        }
+                    }
                     resetLiveRoomSnapshotStateForJoin()
                     applyJoinSnapshot(response)
                     redirectContinuationPending = false
@@ -6918,9 +6870,7 @@ final class MeetingViewModel {
                     state.connectionState = ConnectionState.waiting
                     clearMeetingResumeSnapshot()
                     endResumeInFlight()
-                    clearConnectionRecovery()
-                    isRejoinInFlight = false
-                    resetReconnectRetryState()
+                    endRecovery()
                 } else {
                     await handleJoinedRoomResponse(response, joinAttemptId: joinAttemptId)
                     PerformanceDiagnostics.timing("join_room_total", startedAt: joinStartedAt, details: "state=\(state.connectionState)")
@@ -6944,22 +6894,30 @@ final class MeetingViewModel {
                 if isRecoveryJoin {
                     let classified = MeetingErrorClassifier.classify(error, context: .rejoin, isNetworkOffline: state.isNetworkOffline)
                     CallDiagnostics.shared.recordFailure(classified)
-                    if classified.category == .roomEnded {
-
-                        await finishMeetingEnded(
-                            showNotice: true,
-                            message: classified.serverText.isEmpty ? nil : classified.serverText,
-                            outcome: .endedByHost
-                        )
-                        return
-                    }
-                    await scheduleRejoinRetry(after: error, joinAttemptId: joinAttemptId)
+                    await settleRecoveryAnswer(error, classified)
                 } else {
                     let classified = MeetingErrorClassifier.classify(error, context: .join, isNetworkOffline: state.isNetworkOffline)
                     CallDiagnostics.shared.recordFailure(classified)
-                    await finishJoinFailure(error.localizedDescription, classified: classified)
+                    await finishJoinFailure(error.sentence, classified: classified)
                 }
             }
+        }
+    }
+
+    private func settleRecoveryAnswer(_ error: Error, _ classified: ClassifiedError) async {
+        let isAnswer = RejoinFailurePolicy.isAnswer(error, classified)
+        if isAnswer && classified.category == .roomEnded {
+            await finishMeetingEnded(
+                showNotice: true,
+                message: classified.serverText.isEmpty ? nil : classified.serverText,
+                outcome: .endedByHost
+            )
+        } else if isAnswer && classified.serverText == RejoinFailurePolicy.notAllowed {
+            await finishTerminalRoomError(classified.serverText, outcome: .removed)
+        } else if isAnswer && RejoinFailurePolicy.isFinal(classified) {
+            await finishJoinFailure(classified.serverText, outcome: .connectionLost, classified: classified)
+        } else {
+            recoveryTryFailed(classified, wasRefused: isAnswer && RejoinFailurePolicy.wasRefused(classified))
         }
     }
 
@@ -6986,6 +6944,7 @@ final class MeetingViewModel {
             finishUpdateRequiredJoin()
             return false
         }
+        recoveryTryMoved()
         currentJoinInfo = joinInfo
         if let identity = joinInfo.localIdentity(sessionId: join.sessionId) {
             applyLocalJoinIdentity(identity, isHostHint: join.isHost)
@@ -7005,6 +6964,7 @@ final class MeetingViewModel {
             await cleanupAbandonedJoinAttempt()
             return false
         }
+        recoveryTryMoved()
         return true
     }
 
@@ -7060,77 +7020,25 @@ final class MeetingViewModel {
             || message.contains("invalid webinar invite code")
     }
 
-    func rejoinIfPossible() async {
-        guard let context = lastJoinContext, shouldRejoinAfterReconnect, !isIntentionalLeave else { return }
-        if isRejoinInFlight { return }
-        cancelPendingMediaLifecycleWork()
-        isRejoinInFlight = true
-        shouldRejoinAfterReconnect = false
-        await MainActor.run {
-            self.state.isRecoveringConnection = true
-            self.state.connectionState = ConnectionState.joining
-        }
-        joinRoom(
-            roomId: context.roomId,
-            displayName: context.displayName,
-            socketDisplayName: context.socketDisplayName,
-            user: context.user,
-            isHost: context.isHost,
-            joinMode: context.joinMode,
-            meetingInviteCode: context.meetingInviteCode,
-            webinarInviteCode: context.webinarInviteCode,
-            clientId: context.clientId,
-            allowRoomCreation: context.allowRoomCreation
-        )
-    }
-
-    func forceRejoinWithFreshToken() async {
-        guard !isIntentionalLeave,
-              !isRejoinInFlight,
-              lastJoinContext != nil else { return }
-        closeConsentForLostConnection()
-        state.isRecoveringConnection = true
-
-        if recoveryStartedAt == nil {
-            recoveryStartedAt = Date()
-        }
-        lastJoinActivityAt = Date()
-        startRecoveryWatchdogIfNeeded()
-        shouldRejoinAfterReconnect = true
-        socketManager.disconnect()
-        await rejoinIfPossible()
-    }
-
     func recoverActiveMeetingFromForeground() async {
         guard lastJoinContext != nil, !isIntentionalLeave else { return }
 
-        if state.connectionState == ConnectionState.reconnecting {
-            await forceRejoinWithFreshToken()
+        if recovery.isActive {
+            retryRecoveryAtOnce()
             return
         }
 
-        if state.connectionState == ConnectionState.waiting {
-            if !socketManager.isConnected {
-                await forceRejoinWithFreshToken()
-            }
-            return
-        }
-
-        guard state.connectionState == ConnectionState.joined else { return }
+        guard state.connectionState == .joined || state.connectionState == .waiting else { return }
 
         if !socketManager.isConnected {
-            await forceRejoinWithFreshToken()
+            recoverLostLine()
             return
         }
 
-        guard !isSettingUpJoinMedia else { return }
+        guard state.connectionState == .joined, !isSettingUpJoinMedia else { return }
 
         if webRTCClient.hasBrokenTransport() {
-            let restarted = await webRTCClient.restartIce()
-            if !restarted {
-                await forceRejoinWithFreshToken()
-                return
-            }
+            guard await restartIceOrRejoin(context: currentSocketEventContext()) else { return }
         }
 
         await syncProducers(context: currentSocketEventContext())
@@ -7167,10 +7075,11 @@ final class MeetingViewModel {
         let redirectGeneration = meetingLifecycleGeneration
         let keepsEntryMedia = endsBeforeTheCall
         if keepsEntryMedia { settlePendingEntryMediaIntent() }
+        activeJoinAttemptId = nil
         redirectContinuationPending = true
         isIntentionalLeave = true
         isIntentionalTeardownInProgress = true
-        shouldRejoinAfterReconnect = false
+        endRecovery()
         state.connectionState = ConnectionState.joining
         state.errorMessage = nil
         socketManager.disconnect()
@@ -7290,10 +7199,7 @@ final class MeetingViewModel {
         } catch {
             guard isCurrentJoinedCall(actionContext) else { return }
             debugLog("[Meeting] Failed to reassert microphone publishing: \(error)")
-            if shouldForceRejoinAfterAudioPublishingFailure(error) {
-                await forceRejoinWithFreshToken()
-                return
-            }
+            if rejoinsAfterLineFailure(error) { return }
             rollbackLocalUnmuteAfterAudioPublishingFailure(error)
         }
     }
@@ -7339,18 +7245,6 @@ final class MeetingViewModel {
               !state.mediaPublishingDisabled,
               !state.isMuted,
               allowCurrentMuteToggle || !isMuteToggleInFlight else { return }
-        let replacementToken = UUID()
-        localAudioProducerReplacementToken = replacementToken
-        isReplacingLocalAudioProducer = true
-        defer {
-            Task { @MainActor [weak self] in
-                try? await Task.sleep(nanoseconds: 100_000_000)
-                guard let self,
-                      self.localAudioProducerReplacementToken == replacementToken else { return }
-                self.isReplacingLocalAudioProducer = false
-                self.localAudioProducerReplacementToken = nil
-            }
-        }
         await webRTCClient.closeLocalAudioProducer()
         guard isCurrentJoinedCall(actionContext),
               state.connectionState == ConnectionState.joined,
@@ -7367,10 +7261,7 @@ final class MeetingViewModel {
         } catch {
             guard isCurrentJoinedCall(actionContext) else { return }
             debugLog("[Meeting] Failed to recreate microphone producer after unmute confirmation failure: \(error)")
-            if shouldForceRejoinAfterAudioPublishingFailure(error) {
-                await forceRejoinWithFreshToken()
-                return
-            }
+            if rejoinsAfterLineFailure(error) { return }
             rollbackLocalUnmuteAfterAudioPublishingFailure(error)
         }
     }
@@ -7429,20 +7320,10 @@ final class MeetingViewModel {
                 videoPolicyRevision: videoPolicyRevision
             ) else { return }
             debugLog("[Meeting] Failed to reassert camera publishing: \(error)")
-            if shouldDisableCameraIntentAfterPublishingFailure(error) {
-                setLocalCameraOffState(true)
-                reportMediaFailure(error, kind: .camera)
-            }
+            if rejoinsAfterLineFailure(error) { return }
+            setLocalCameraOffState(true)
+            reportMediaFailure(error, kind: .camera)
         }
-    }
-
-    private func shouldDisableCameraIntentAfterPublishingFailure(_ error: Error) -> Bool {
-        let message = error.localizedDescription.lowercased()
-        return message.contains("permission") ||
-            message.contains("no camera") ||
-            message.contains("camera capturer") ||
-            message.contains("video source unavailable") ||
-            message.contains("video track unavailable")
     }
 
     private func syncProducers(context: SocketEventContext? = nil) async {
@@ -7883,12 +7764,28 @@ final class MeetingViewModel {
         } catch {
             guard isCurrentJoinAttempt(joinAttemptId) else { return }
             debugLog("[Meeting] Failed to start audio: \(error)")
+            guard !isLineFailure(error) else {
+                lostMediaJoinAttemptId = joinAttemptId
+                return
+            }
             if !state.isMuted {
                 state.isMuted = true
                 syncCallPresenceState()
                 reportMediaFailure(error, kind: .microphone)
             }
         }
+    }
+
+    private func isLineFailure(_ error: Error) -> Bool {
+        RejoinFailurePolicy.isLineFailure(
+            MeetingErrorClassifier.classify(error, context: .media, isNetworkOffline: state.isNetworkOffline)
+        )
+    }
+
+    private func rejoinsAfterLineFailure(_ error: Error) -> Bool {
+        guard isLineFailure(error) else { return false }
+        recoverLostLine()
+        return true
     }
 
     private func startJoinCamera(joinAttemptId: UUID?) async -> Bool {
@@ -7919,6 +7816,10 @@ final class MeetingViewModel {
                 guard !isCameraHoldBlockingVideo else { return true }
                 if state.connectionState == .joined && localCameraIntentRevision != cameraIntentRevision { return true }
                 debugLog("[Meeting] Failed to start video: \(error)")
+                guard !isLineFailure(error) else {
+                    lostMediaJoinAttemptId = joinAttemptId
+                    return true
+                }
                 setLocalCameraOffState(true)
                 reportMediaFailure(error, kind: .camera)
             }
@@ -7962,10 +7863,7 @@ final class MeetingViewModel {
         recordTerminalOutcome(.left, serverText: "")
         isIntentionalLeave = true
         isIntentionalTeardownInProgress = true
-        shouldRejoinAfterReconnect = false
-        isRejoinInFlight = false
-        clearConnectionRecovery()
-        resetReconnectRetryState()
+        endRecovery()
         clearMeetingResumeSnapshot()
         endResumeInFlight()
         state.meetingEndedNoticeMessage = nil
@@ -7986,13 +7884,10 @@ final class MeetingViewModel {
         let terminalGeneration = beginTerminalTransition()
         let keepsEntryMedia = endsBeforeTheCall
         isIntentionalLeave = true
-        shouldRejoinAfterReconnect = false
-        isRejoinInFlight = false
-        clearConnectionRecovery()
-        resetReconnectRetryState()
         clearMeetingResumeSnapshot()
         endResumeInFlight()
         beginShellRefreshBatch()
+        endRecovery()
         recordTerminalOutcome(outcome, serverText: message)
         state.waitingFor = decidedBy
         state.connectionState = ConnectionState.error
@@ -8013,14 +7908,13 @@ final class MeetingViewModel {
         let keepsEntryMedia = endsBeforeTheCall
         isIntentionalLeave = true
         isIntentionalTeardownInProgress = true
-        shouldRejoinAfterReconnect = false
-        isRejoinInFlight = false
-        clearConnectionRecovery()
-        resetReconnectRetryState()
         clearMeetingResumeSnapshot()
         endResumeInFlight()
+        beginShellRefreshBatch()
+        endRecovery()
         recordTerminalOutcome(.serverDisconnected, serverText: "")
         state.connectionState = ConnectionState.disconnected
+        endShellRefreshBatch()
         state.waitingFor = nil
         state.serverRestartNotice = nil
         socketManager.disconnect()
@@ -8048,14 +7942,13 @@ final class MeetingViewModel {
         let keepsEntryMedia = endsBeforeTheCall
         isIntentionalLeave = true
         isIntentionalTeardownInProgress = true
-        shouldRejoinAfterReconnect = false
-        isRejoinInFlight = false
-        clearConnectionRecovery()
-        resetReconnectRetryState()
         clearMeetingResumeSnapshot()
         endResumeInFlight()
+        beginShellRefreshBatch()
+        endRecovery()
         recordTerminalOutcome(outcome, serverText: message ?? "")
         state.connectionState = ConnectionState.disconnected
+        endShellRefreshBatch()
         state.errorMessage = nil
         state.waitingFor = nil
         state.joinFormErrorMessage = nil
@@ -8103,15 +7996,17 @@ final class MeetingViewModel {
         let preservedRoomId = state.roomId
         let preservedDisplayName = state.displayName
 
-        let preservedJoinContext = lastJoinContext
-
         isIntentionalLeave = true
-        shouldRejoinAfterReconnect = false
-        isRejoinInFlight = false
-        clearConnectionRecovery()
-        resetReconnectRetryState()
         clearMeetingResumeSnapshot()
         endResumeInFlight()
+        beginShellRefreshBatch()
+        endRecovery()
+        lastJoinFailureCode = classification.diagnosticCode
+        lastJoinFailureCategory = classification.category.rawValue
+        recordTerminalOutcome(outcome, serverText: classification.serverText)
+        state.connectionState = ConnectionState.error
+        endShellRefreshBatch()
+        state.errorMessage = MeetingErrorLegacyCopy.message(classification) ?? "Failed to join the meeting."
         socketManager.disconnect()
         await cleanup(lifecycleGeneration: failureGeneration, keepsEntryMedia: true)
         guard meetingLifecycleGeneration == failureGeneration else { return }
@@ -8119,12 +8014,6 @@ final class MeetingViewModel {
 
         state.roomId = preservedRoomId
         state.displayName = preservedDisplayName
-
-        lastJoinFailureCode = classification.diagnosticCode
-        lastJoinFailureCategory = classification.category.rawValue
-        recordTerminalOutcome(outcome, serverText: classification.serverText, joinContext: preservedJoinContext)
-        state.connectionState = ConnectionState.error
-        state.errorMessage = MeetingErrorLegacyCopy.message(classification) ?? "Failed to join the meeting."
     }
 
     private func finishUpdateRequiredJoin() {
@@ -8132,10 +8021,7 @@ final class MeetingViewModel {
         activeJoinAttemptId = nil
         currentJoinInfo = nil
         isIntentionalLeave = true
-        shouldRejoinAfterReconnect = false
-        isRejoinInFlight = false
-        clearConnectionRecovery()
-        resetReconnectRetryState()
+        endRecovery()
         clearMeetingResumeSnapshot()
         endResumeInFlight()
         socketManager.disconnect()
@@ -8172,10 +8058,7 @@ final class MeetingViewModel {
         activeJoinAttemptId = nil
         currentJoinInfo = nil
         isIntentionalLeave = true
-        shouldRejoinAfterReconnect = false
-        isRejoinInFlight = false
-        clearConnectionRecovery()
-        resetReconnectRetryState()
+        endRecovery()
         clearMeetingResumeSnapshot()
         endResumeInFlight()
         socketManager.disconnect()
@@ -8339,6 +8222,7 @@ final class MeetingViewModel {
             isScreenSharing: state.isScreenSharing,
             isHandRaised: state.isHandRaised,
             hasActiveRemoteScreenShare: state.hasActiveRemoteScreenShare,
+            isScreenShareDisabledByHost: !state.isAdmin && !state.isParticipantScreenShareAllowed,
             isScreenShareSupported: screenShareSupported(),
             unreadChatCount: state.unreadChatCount,
             isChatOpen: state.isChatOpen,
@@ -8473,6 +8357,9 @@ final class MeetingViewModel {
             localUserId: localId,
             roomLabel: shell.session.roomLabel,
             meetingLink: state.roomId.isEmpty ? "" : MeetingState.meetingLink(for: state.roomId, clientId: state.meetingClientId),
+            isWebinarEnabled: state.isWebinarEnabled,
+            viewerLink: state.webinarLinkURL ?? "",
+            viewerCount: state.webinarAttendeeCount,
             participants: rows,
             viewMode: state.viewMode.rawValue,
             viewMaxTiles: state.viewMaxTiles,
@@ -8527,10 +8414,8 @@ final class MeetingViewModel {
             isCaptivePortal: state.isCaptivePortal,
             isRecovering: state.isRecoveringConnection,
             isResumingFromBackground: state.isResumingFromBackground,
-            reconnectAttempt: reconnectAttempts,
-            reconnectAttemptLimit: maxReconnectAttempts,
-            isRecoveryAttemptInFlight: RecoveryRetryPolicy.isAttemptInFlight(isRejoinInFlight: isRejoinInFlight,
-                                                                             isRetryPending: isRecoveryRetryPending),
+            reconnectAttempt: recovery.failedTries,
+            isRecoveryAttemptInFlight: recovery.phase == .trying,
             hasServerRestartNotice: state.serverRestartNotice != nil,
             serverRestartText: state.serverRestartNotice ?? "",
 
@@ -9443,7 +9328,6 @@ final class MeetingViewModel {
         pendingDemotionSlug = (notification.webinarLinkSlug ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         isIntentionalLeave = true
         isIntentionalTeardownInProgress = true
-        shouldRejoinAfterReconnect = false
     }
 
     private func cancelDemotionHandoff() {
@@ -9459,9 +9343,7 @@ final class MeetingViewModel {
         let context = lastJoinContext
         let leavingGeneration = meetingLifecycleGeneration
         activeJoinAttemptId = nil
-        isRejoinInFlight = false
-        clearConnectionRecovery()
-        resetReconnectRetryState()
+        endRecovery()
         clearMeetingResumeSnapshot()
         shell.panels.dismiss(cancelPending: true)
         let outcome = PeopleRolePolicy.demotionOutcome(slug: slug)
@@ -9530,11 +9412,8 @@ final class MeetingViewModel {
         let leavingGeneration = meetingLifecycleGeneration
         isIntentionalLeave = true
         isIntentionalTeardownInProgress = true
-        shouldRejoinAfterReconnect = false
         activeJoinAttemptId = nil
-        isRejoinInFlight = false
-        clearConnectionRecovery()
-        resetReconnectRetryState()
+        endRecovery()
         clearMeetingResumeSnapshot()
         shell.panels.dismiss(cancelPending: true)
 
@@ -9939,10 +9818,9 @@ final class MeetingViewModel {
         return supported
     }
 
-    private func recordTerminalOutcome(_ kind: MeetingTerminalOutcomeKind, serverText: String,
-                                       joinContext: JoinContext? = nil) {
+    private func recordTerminalOutcome(_ kind: MeetingTerminalOutcomeKind, serverText: String) {
 
-        captureRejoinContext(kind, joinContext: joinContext ?? lastJoinContext)
+        captureRejoinContext(kind, joinContext: lastJoinContext)
         terminalOutcomeSerial += 1
         redirectContinuationPending = false
         state.terminalOutcome = MeetingTerminalOutcome(
@@ -10174,8 +10052,8 @@ final class MeetingViewModel {
             shell.reportFailure(kind, result)
 
             if result.kind == .failed && !classified.isSilent {
-                stage.post(StageEvent.make(kind: StageEventKind.actionFailed, serverText: result.serverText ?? "",
-                                           detail: kind.rawValue))
+                stage.post(MeetingNoticePolicy.event(forFailedMedia: kind, category: classified.category, serverText: result.serverText ?? "",
+                                                     canAskAgain: { MediaPermissionStatusProvider.canAskAgain($0) }))
             }
         }
         guard let message = MeetingErrorLegacyCopy.message(classified, device: device) else { return }
@@ -10491,6 +10369,9 @@ final class MeetingViewModel {
 
     func handleAppBecameActive() {
         refreshVersionGate()
+        #if SKIP
+        networkMonitor.refresh()
+        #endif
         let refresh = lifecycleRefreshTracker.record(.active)
         lifecycleRefreshCounters.record(refresh)
         #if canImport(UIKit) && !SKIP
@@ -10518,7 +10399,7 @@ final class MeetingViewModel {
         }
         appForegroundAllowsRemoteVideoReceive = true
 
-        switch state.connectionState {
+        switch heldConnectionState {
         case .waiting:
             let context = currentSocketEventContext()
             Task { @MainActor [weak self] in
@@ -10574,7 +10455,7 @@ final class MeetingViewModel {
         persistMeetingResumeSnapshot()
         foregroundResumePresentationTask?.cancel()
         foregroundResumePresentationTask = nil
-        switch state.connectionState {
+        switch heldConnectionState {
         case .joined, .reconnecting, .waiting:
             state.isResumingFromBackground = true
         default:
@@ -10597,8 +10478,12 @@ final class MeetingViewModel {
         scheduleRemoteConsumerBandwidthPolicyUpdate()
     }
 
+    private var heldConnectionState: ConnectionState {
+        recovery.isActive ? ConnectionState.reconnecting : state.connectionState
+    }
+
     private func runLightForegroundRefresh() {
-        switch state.connectionState {
+        switch heldConnectionState {
         case .joined, .reconnecting, .waiting:
             normalizeSelectedAudioDeviceState()
             requestShellRefresh()
@@ -10736,7 +10621,7 @@ final class MeetingViewModel {
         guard meetingLifecycleGeneration == cleanupGeneration else { return }
         roomRecoveryPass.clear()
         cancelMicReplay(restore: false)
-        resetReconnectRetryState()
+        endRecovery()
         cancelPendingMediaLifecycleWork()
         deactivateCallPresence()
         LocalPreviewController.shared.resetCallCamera()
@@ -10762,7 +10647,7 @@ final class MeetingViewModel {
 
         people.resetParticipantAudio()
         state.participants.removeAll()
-        state.displayNames.removeAll()
+        state.forgetNames()
         state.voiceAssistantSeats = []
         state.pendingUsers.removeAll()
         state.hasInitialPresenceSnapshot = false
@@ -10784,19 +10669,15 @@ final class MeetingViewModel {
         currentJoinInfo = nil
         currentRoomAliases.removeAll()
         activeJoinAttemptId = nil
-        isRejoinInFlight = false
         releaseLocalToggleGuards()
-        isReplacingLocalAudioProducer = false
-        localAudioProducerReplacementToken = nil
         isDisplayNameUpdateInFlight = false
         adminActionsInFlight.removeAll()
         state.chatMessages.removeAll()
         state.isChatImageUploading = false
-        pendingOptimisticChatSends.removeAll()
         chatHistoryMessageIds.removeAll()
         countedAssistantAnswerIds.removeAll()
         cancelConclaveAssistantRequests()
-        clearedOptimisticChatIds.removeAll()
+        clearedChatMessageIds.removeAll()
         retainedChatWireTexts.removeAll()
         resetChatPhoto()
 
@@ -10834,6 +10715,7 @@ final class MeetingViewModel {
         state.isImageAttachmentsEnabled = true
         state.isParticipantUnmuteAllowed = true
         state.isParticipantVideoAllowed = true
+        state.isParticipantScreenShareAllowed = true
         state.participantUserKeys = [:]
         state.webinarAttendeeSnapshotUserIds = []
         state.raisedAtByUserId = [:]
@@ -10897,7 +10779,6 @@ final class MeetingViewModel {
         publishConnectionQuality = .unknown
         screenSharePublishConnectionQuality = .unknown
         receiveConnectionQuality = .unknown
-        state.isRecoveringConnection = false
         foregroundResumePresentationTask?.cancel()
         foregroundResumePresentationTask = nil
         state.isResumingFromBackground = false
@@ -10905,7 +10786,7 @@ final class MeetingViewModel {
     }
 
     func resetError() {
-        clearConnectionRecovery()
+        endRecovery()
         state.terminalOutcome = nil
         state.connectionState = ConnectionState.disconnected
         state.errorMessage = nil
@@ -11067,11 +10948,6 @@ final class MeetingViewModel {
         return staleFailures.contains { message.contains($0) }
     }
 
-    private func shouldForceRejoinAfterAudioPublishingFailure(_ error: Error) -> Bool {
-        let classified = MeetingErrorClassifier.classify(error, context: .media, isNetworkOffline: state.isNetworkOffline)
-        return classified.category == .mediaSessionStale
-    }
-
     private func toggleMuteIntentDuringRecovery() {
         guard state.isRecoveringConnection else { return }
         let newState = !state.isMuted
@@ -11087,21 +10963,15 @@ final class MeetingViewModel {
         guard state.isRecoveringConnection else { return }
         let newState = !state.isCameraOff
         localCameraIntentRevision += 1
-        let intentRevision = localCameraIntentRevision
         setLocalCameraOffState(newState)
 
         guard newState else { return }
-        let lifecycleGeneration = meetingLifecycleGeneration
+        webRTCClient.fenceLocalVideoForHold()
         Task { @MainActor [weak self] in
-
-            guard let self,
-                  self.meetingLifecycleGeneration == lifecycleGeneration,
-                  self.localCameraIntentRevision == intentRevision else { return }
-            self.setLocalCameraOffState(true)
-
+            guard let self, self.state.isCameraOff else { return }
             if self.state.connectionState == .joined {
                 await self.webRTCClient.closeLocalVideoProducer()
-            } else {
+            } else if self.state.isRecoveringConnection {
                 await self.webRTCClient.suspendLocalVideoForRecovery()
             }
         }
@@ -11168,6 +11038,7 @@ final class MeetingViewModel {
                 guard isCurrentJoinedCall(roomId: actionRoomId, joinAttemptId: actionJoinAttemptId) else { return }
 
                 guard newState || localMuteIntentRevision == actionMuteRevision else { return }
+                if rejoinsAfterLineFailure(error) { return }
 
                 state.isMuted = true
                 syncCallPresenceState()
@@ -11237,6 +11108,7 @@ final class MeetingViewModel {
                 guard isCurrentJoinedCall(roomId: actionRoomId, joinAttemptId: actionJoinAttemptId) else { return }
 
                 guard newState || localCameraIntentRevision == actionCameraIntentRevision else { return }
+                if rejoinsAfterLineFailure(error) { return }
                 setLocalCameraOffState(!newState)
                 reportMediaFailure(error, kind: .camera)
             }
@@ -11478,7 +11350,6 @@ final class MeetingViewModel {
                         )
                     }
                     try await ScreenCaptureManager.shared.startCapture(webRTCClient: webRTCClient, presentation: presentation)
-                    publishScreenShare(ScreenSharePhasePolicy.starting(screenShare))
                     guard isCurrentJoinedCall(roomId: actionRoomId, joinAttemptId: actionJoinAttemptId) else {
                         if canOrphanedScreenShareToggleStopCapture() {
                             ScreenCaptureManager.shared.onBroadcastStopped = nil
@@ -11486,6 +11357,7 @@ final class MeetingViewModel {
                         }
                         return
                     }
+                    publishScreenShare(ScreenSharePhasePolicy.starting(screenShare))
                     guard actionVideoPolicyRevision == videoPublishingPolicyRevision,
                           !state.isAudioOnlyMode else {
                         ScreenCaptureManager.shared.onBroadcastStopped = nil
@@ -12175,12 +12047,8 @@ final class MeetingViewModel {
                     addSystemMessage(.info(ChatCommand.helpText), notice: ChatNotice.help)
 
                 case .clear:
+                    clearedChatMessageIds.formUnion(state.chatMessages.map { $0.id })
                     state.chatMessages.removeAll()
-
-                    for pending in pendingOptimisticChatSends {
-                        clearedOptimisticChatIds.insert(pending.id)
-                    }
-                    pendingOptimisticChatSends.removeAll()
                     state.systemMessages.removeAll()
                     state.unreadChatCount = 0
                     clearChatOverlayMessages()
@@ -12289,7 +12157,7 @@ final class MeetingViewModel {
                 }
             } catch {
                 guard isSameCallContext(commandContext) else { return }
-                addSystemMessage(.commandFailed(command: parsedCommand.command, reason: error.localizedDescription))
+                addSystemMessage(.commandFailed(command: parsedCommand.command, reason: error.sentence))
             }
         }
     }
@@ -12322,14 +12190,25 @@ final class MeetingViewModel {
         beginChatRefreshBatch()
         defer { endChatRefreshBatch() }
         for message in snapshot.messages { conclaveAssistant.confirmInTheRoom(answerId: message.id) }
-        var existingIds = Set(state.chatMessages.map { $0.id })
-        for message in snapshot.messages.map({ $0.chatMessage(taggedRoomId: snapshot.roomId) }) where !existingIds.contains(message.id) {
-            let normalized = normalizedChatMessage(message)
-            guard isVisibleChatMessage(normalized) else { continue }
-            existingIds.insert(normalized.id)
-
-            chatHistoryMessageIds.insert(normalized.id)
-            state.chatMessages.append(normalized)
+        for message in snapshot.messages {
+            let latest = normalizedChatMessage(message.chatMessage(taggedRoomId: snapshot.roomId))
+            guard isVisibleChatMessage(latest) else { continue }
+            if let index = state.chatMessages.firstIndex(where: { $0.id == latest.id }) {
+                let shown = state.chatMessages[index]
+                var caughtUp = rebuiltChatMessage(latest, clientId: shown.clientId, sendStatus: nil, reactions: latest.reactions)
+                caughtUp.timestamp = shown.timestamp
+                state.chatMessages[index] = caughtUp
+                continue
+            }
+            let sendId = latest.clientId ?? latest.id
+            guard !clearedChatMessageIds.contains(latest.id), !clearedChatMessageIds.contains(sendId) else { continue }
+            if let index = state.chatMessages.firstIndex(where: { $0.clientId == sendId }) {
+                retainedChatWireTexts.removeValue(forKey: sendId)
+                state.chatMessages[index] = latest
+                continue
+            }
+            chatHistoryMessageIds.insert(latest.id)
+            state.chatMessages.append(latest)
         }
         state.chatMessages.sort { $0.timestamp < $1.timestamp }
     }
@@ -12415,6 +12294,7 @@ final class MeetingViewModel {
         } catch {
             guard isCurrentJoinedCall(roomId: actionRoomId, joinAttemptId: actionJoinAttemptId) else { return }
             guard muted || localMuteIntentRevision == actionMuteRevision else { return }
+            if rejoinsAfterLineFailure(error) { return }
 
             state.isMuted = muted ? true : previousMuted
             syncCallPresenceState()
@@ -12469,6 +12349,7 @@ final class MeetingViewModel {
             guard isCurrentJoinedCall(roomId: actionRoomId, joinAttemptId: actionJoinAttemptId) else { return }
 
             guard cameraOff || localCameraIntentRevision == actionCameraIntentRevision else { return }
+            if rejoinsAfterLineFailure(error) { return }
             setLocalCameraOffState(previousCameraOff)
             reportMediaFailure(error, kind: .camera)
         }
@@ -12493,7 +12374,7 @@ final class MeetingViewModel {
             throw MeetingActionResponseError(message: "Reconnect before sending chat.")
         }
         let message = try await socketManager.sendChat(content: content, gif: gif, image: image, replyTo: replyTo,
-                                                       suppressEmbeds: suppressEmbeds)
+                                                       suppressEmbeds: suppressEmbeds, sendId: optimisticMessageId)
         guard isCurrentJoinedCall(actionContext) else {
             if let optimisticMessageId {
                 removeOptimisticChatMessage(id: optimisticMessageId)
@@ -12580,37 +12461,9 @@ final class MeetingViewModel {
             return nil
         }
 
-        if state.isLocalIdentityUserId(normalized.userId),
-           let pendingIndex = pendingOptimisticChatSends.firstIndex(where: {
-               $0.signature == Self.chatEchoSignature(
-                   content: normalized.content,
-                   gif: normalized.gif,
-                   image: normalized.image,
-                   replyTo: normalized.replyTo
-               )
-           }) {
-            let optimisticId = pendingOptimisticChatSends[pendingIndex].id
-            pendingOptimisticChatSends.remove(at: pendingIndex)
-            if let messageIndex = state.chatMessages.firstIndex(where: { $0.id == optimisticId }) {
-
-                let acknowledged = rebuiltChatMessage(normalized, clientId: optimisticId, sendStatus: nil,
-                                                      reactions: normalized.reactions)
-                state.chatMessages[messageIndex] = acknowledged
-                return acknowledged
-            }
-        }
         state.chatMessages.append(normalized)
         playTtsIfNeeded(for: normalized, sourceContent: message.content, shouldSpeakTts: shouldSpeakTts)
         return normalized
-    }
-
-    static func chatEchoSignature(
-        content: String,
-        gif: ChatGifAttachment?,
-        image: ChatImageAttachment?,
-        replyTo: ChatReplyPreview?
-    ) -> String {
-        "\(content)|\(gif?.url ?? "")|\(image?.url ?? "")|\(replyTo?.id ?? "")"
     }
 
     @discardableResult
@@ -12667,24 +12520,10 @@ final class MeetingViewModel {
             sendStatus: ChatSendStatus.sending,
             suppressEmbeds: suppressEmbeds
         )
-        let appended = appendChatMessage(message)
-        if let appended {
-
-            pendingOptimisticChatSends.append((
-                id: appended.id,
-                signature: Self.chatEchoSignature(
-                    content: appended.content,
-                    gif: appended.gif,
-                    image: appended.image,
-                    replyTo: appended.replyTo
-                )
-            ))
-        }
-        return appended
+        return appendChatMessage(message)
     }
 
     private func removeOptimisticChatMessage(id: String) {
-        pendingOptimisticChatSends.removeAll { $0.id == id }
         state.chatMessages.removeAll { $0.id == id }
     }
 
@@ -12695,13 +12534,7 @@ final class MeetingViewModel {
         context: CallActionContext,
         shouldSpeakTts: Bool = false
     ) -> ChatMessage? {
-        pendingOptimisticChatSends.removeAll { $0.id == optimisticMessageId }
-        guard isSameCallContext(context) else { return nil }
-        if clearedOptimisticChatIds.contains(optimisticMessageId) {
-
-            clearedOptimisticChatIds.remove(optimisticMessageId)
-            return nil
-        }
+        guard isSameCallContext(context), !clearedChatMessageIds.contains(optimisticMessageId) else { return nil }
         let normalized = normalizedChatMessage(message)
         guard isCurrentRoomEvent(normalized.roomId), isVisibleChatMessage(normalized) else {
             removeOptimisticChatMessage(id: optimisticMessageId)
@@ -13442,6 +13275,10 @@ final class MeetingViewModel {
             values.append(entry.key)
             values.append(entry.value)
         }
+        for entry in state.departedNames {
+            values.append(entry.key)
+            values.append(entry.value)
+        }
         for id in state.participants.keys {
             values.append(id)
         }
@@ -13765,16 +13602,23 @@ final class MeetingViewModel {
         )
     }
 
+    private func chatAuthorName(for userId: String, namedInMessage name: String) -> String {
+        let isInCall = state.isLocalIdentityUserId(userId) || state.knownDisplayName(for: userId) != nil
+        let current = state.chatDisplayName(for: userId)
+        return name.isEmpty || (isInCall && !current.isEmpty) ? current : name
+    }
+
     func makeChatMessageInput(_ message: ChatMessage) -> ChatMessageInput {
         let isOwn = state.isLocalIdentityUserId(message.userId)
         let isAssistant = message.userId == ConclaveAssistantChatIdentity.userId
-        let fullName = state.chatDisplayName(for: message.userId)
-        let senderName = isAssistant ? ConclaveAssistantChatIdentity.displayName : (fullName.isEmpty ? message.displayName : fullName)
+        let senderName = isAssistant
+            ? ConclaveAssistantChatIdentity.displayName
+            : chatAuthorName(for: message.userId, namedInMessage: message.displayName)
         var reply: ChatReplyRef? = nil
         if let replyTo = message.replyTo {
-            let authorName = state.chatDisplayName(for: replyTo.userId)
+            let authorName = chatAuthorName(for: replyTo.userId, namedInMessage: replyTo.displayName)
             let media = replyTo.hasImage == true ? "photo" : (replyTo.hasGif ? "gif" : "")
-            reply = ChatReplyRef(messageId: replyTo.id, authorName: authorName.isEmpty ? replyTo.displayName : authorName,
+            reply = ChatReplyRef(messageId: replyTo.id, authorName: authorName,
                                  isAuthorYou: state.isLocalIdentityUserId(replyTo.userId), preview: replyTo.content,
                                  media: media, isPrivate: replyTo.isDirect ?? false)
         }
@@ -13869,7 +13713,7 @@ final class MeetingViewModel {
         }
         entries.append(contentsOf: present)
         var absent: [String] = []
-        for userId in state.displayNames.keys {
+        for userId in Set(state.displayNames.keys).union(state.departedNames.keys) {
             if seen.contains(userId) || state.isLocalIdentityUserId(userId) { continue }
             absent.append(userId)
         }
@@ -14021,7 +13865,7 @@ final class MeetingViewModel {
         }
         do {
             let message = try await socketManager.sendChat(content: wireText, gif: gif, image: image, replyTo: replyTo,
-                                                           suppressEmbeds: suppressEmbeds)
+                                                           suppressEmbeds: suppressEmbeds, sendId: clientId)
             guard isCurrentRoomContext(context.roomId) else {
                 removeOptimisticChatMessage(id: clientId)
                 return
@@ -14035,19 +13879,14 @@ final class MeetingViewModel {
 
             let classified = MeetingErrorClassifier.classify(error, context: .chat, isNetworkOffline: state.isNetworkOffline)
             CallDiagnostics.shared.recordFailure(classified)
-            let failure = ChatFailurePolicy.failure(category: classified.category, serverText: error.localizedDescription)
+            let failure = ChatFailurePolicy.failure(category: classified.category, serverText: error.sentence)
             debugLog("[Meeting] Chat send failed \(classified.diagnosticCode)")
             markChatSendFailed(clientId: clientId, failure: failure, serverText: classified.serverText)
         }
     }
 
     private func acknowledgeRetainedChat(clientId: String, with message: ChatMessage) {
-        pendingOptimisticChatSends.removeAll { $0.id == clientId }
         retainedChatWireTexts.removeValue(forKey: clientId)
-        if clearedOptimisticChatIds.contains(clientId) {
-            clearedOptimisticChatIds.remove(clientId)
-            return
-        }
         let normalized = normalizedChatMessage(message)
         var messages = state.chatMessages
         guard let index = messages.firstIndex(where: { $0.clientId == clientId }) else { return }
@@ -14064,7 +13903,6 @@ final class MeetingViewModel {
     }
 
     private func markChatSendFailed(clientId: String, failure: ChatFailure, serverText: String) {
-        pendingOptimisticChatSends.removeAll { $0.id == clientId }
         guard let index = state.chatMessages.firstIndex(where: { $0.clientId == clientId && $0.id == clientId }) else { return }
         let message = state.chatMessages[index]
         let status = ChatSendStatus(delivery: ChatMessageDelivery.failed, failure: failure.rawValue, serverText: serverText,
@@ -14080,11 +13918,6 @@ final class MeetingViewModel {
         let wireText = retainedChatWireTexts[clientId] ?? message.content
         state.chatMessages[index] = rebuiltChatMessage(message, clientId: clientId, sendStatus: ChatSendStatus.sending,
                                                        reactions: message.reactions)
-        pendingOptimisticChatSends.append((
-            id: clientId,
-            signature: Self.chatEchoSignature(content: message.content, gif: message.gif, image: message.image,
-                                              replyTo: message.replyTo)
-        ))
         let context = currentCallActionContext()
         let replyTo = message.replyTo
         Task {
@@ -14094,7 +13927,6 @@ final class MeetingViewModel {
     }
 
     func discardChatSend(clientId: String) {
-        pendingOptimisticChatSends.removeAll { $0.id == clientId }
         retainedChatWireTexts.removeValue(forKey: clientId)
         state.chatMessages.removeAll { $0.clientId == clientId && $0.delivery == ChatMessageDelivery.failed }
     }
@@ -14176,7 +14008,7 @@ final class MeetingViewModel {
             } catch {
                 guard self.chatPhotoGeneration == generation else { return }
 
-                self.failChatPhoto(ChatPhotoFailurePolicy.failure(serverMessage: error.localizedDescription, code: ""),
+                self.failChatPhoto(ChatPhotoFailurePolicy.failure(serverMessage: error.sentence, code: ""),
                                    fileURL: fileURL)
             }
         }
@@ -15393,7 +15225,7 @@ final class MeetingViewModel {
     }
 
     private func gameActionErrorMessage(_ error: Error) -> String {
-        let rawMessage = error.localizedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawMessage = error.sentence.trimmingCharacters(in: .whitespacesAndNewlines)
         return rawMessage.isEmpty ? "Game action failed." : rawMessage
     }
 

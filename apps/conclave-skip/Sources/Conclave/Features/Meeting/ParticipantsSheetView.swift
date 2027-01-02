@@ -633,7 +633,7 @@ struct ParticipantsSheetView: View {
                     }
 
                     VStack(alignment: .leading, spacing: ACMSpacing.xs) {
-                        acmListSectionHeader("In this meeting (\(viewModel.state.participantCount))")
+                        acmListSectionHeader("In this meeting (\(viewModel.state.peopleHereCount))")
 
                         MeetingSheetSectionCard {
                             currentUserRow()

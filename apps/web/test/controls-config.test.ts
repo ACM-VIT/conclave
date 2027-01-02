@@ -18,7 +18,6 @@ const buildProps = (isMuted: boolean): ControlsBarProps => ({
   isMuted,
   isCameraOff: false,
   isScreenSharing: false,
-  activeScreenShareId: null,
   isChatOpen: false,
   unreadCount: 0,
   isHandRaised: false,
@@ -59,6 +58,24 @@ describe("microphone control", () => {
   });
 });
 
+describe("screen sharing", () => {
+  const offers = (props: ControlsBarProps) => {
+    const { center, overflow } = buildControlsConfig(props);
+    return [...center, ...overflow, ...buildPaletteActions(props, NO_DEVICES)].some(
+      ({ label }) => label === "Share screen",
+    );
+  };
+
+  it.each([{ compact: true }, { slim: true }, {}])(
+    "is offered only where the browser can share (%o)",
+    (layout) => {
+      const props = { ...buildProps(false), ...layout };
+      expect(offers(props)).toBe(true);
+      expect(offers({ ...props, onToggleScreenShare: undefined })).toBe(false);
+    },
+  );
+});
+
 describe("shared browser controls", () => {
   it("keeps navigation and close actions available while a browser is active", () => {
     const overflow = buildControlsConfig({
@@ -78,5 +95,13 @@ describe("shared browser controls", () => {
     expect(overflow.find((row) => row.id === "browser")).toMatchObject({
       label: "Close shared browser",
     });
+  });
+});
+
+describe("screen share control", () => {
+  it("says that the host turned sharing off", () => {
+    const props = { ...buildProps(false), screenShareBlock: "host" as const };
+    const share = buildControlsConfig(props).center.find((control) => control.id === "screen-share");
+    expect(share).toMatchObject({ label: "Screen sharing disabled by host", disabled: true });
   });
 });

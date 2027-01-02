@@ -30,6 +30,7 @@ export const attendeeWait = (view: AttendeeView): AttendeeWait | null => {
 export const WEBINAR_START_CHECK_MS = 15_000;
 
 const HOME: AttendeeAction = { label: "Home", does: "home" };
+const REJOIN: AttendeeAction = { label: "Rejoin", does: "reload" };
 const LEAVE: AttendeeAction = { label: "Leave", does: "home" };
 const NOT_STARTED = /not live|not started|not ready/i;
 
@@ -71,12 +72,20 @@ export const attendeeView = ({
   if (notice?.kind === "removed") {
     return { card: "small", title: "You were removed", detail: notice.message, actions: [HOME] };
   }
+  if (notice?.kind === "moved") {
+    return {
+      card: "small",
+      title: `Your ${event} moved`,
+      detail: notice.message,
+      actions: [REJOIN, HOME],
+    };
+  }
   if (hasLeft && phase.kind === "ready") {
     return {
       card: "small",
       title: `You left the ${event}`,
       detail: null,
-      actions: [{ label: "Rejoin", does: "reload" }, HOME],
+      actions: [REJOIN, HOME],
     };
   }
   if (hasNotStarted(phase, webinar) || (waitedFor === "start" && phase.kind === "joining")) {
@@ -90,6 +99,7 @@ export const attendeeView = ({
   }
   switch (phase.kind) {
     case "ready":
+    case "alreadyInCall":
     case "joining":
       return phase.kind === "joining" && waitedFor === "inviteCode"
         ? askForInviteCode(false, true)
@@ -118,6 +128,13 @@ export const attendeeView = ({
         title: isWebinar ? "Webinar not found" : "Meeting not found",
         detail: "Check the link with whoever sent it.",
         actions: [HOME],
+      };
+    case "ended":
+      return {
+        card: "small",
+        title: `This ${event} has ended`,
+        detail: "You can join if the host starts it again.",
+        actions: [{ label: "Try again", does: "reload" }, HOME],
       };
     case "failed":
       return {

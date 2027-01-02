@@ -1,18 +1,21 @@
 // @vitest-environment node
 import { PropertySymbol, Window } from "happy-dom";
+import type { OwnSeats } from "@conclave/meeting-core/own-seats";
 import { act, lazy, StrictMode, Suspense, useEffect, useState, type ComponentProps } from "react";
 import type { Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import JoinScreen from "../src/app/components/JoinScreen";
+import { useRejoinIntent } from "../src/app/hooks/useRejoinIntent";
 import { NO_EARLY_CONNECTIONS } from "./support/early-connections";
 import { CARD_BEFORE_JOINING } from "./support/join-card";
 import { releaseAllCaptures } from "../src/app/lib/media-captures";
-import { clearRejoinIntent, readRejoinIntent, saveRejoinIntent } from "../src/app/lib/rejoin-intent";
+import { clearRejoinIntent, saveRejoinIntent } from "../src/app/lib/rejoin-intent";
 import { DEFAULT_VIDEO_EFFECTS } from "../src/app/lib/video-effects";
 
+const session = vi.hoisted(() => ({ data: null as null | { user: { id: string; name: string; email: string } } }));
 vi.mock("@/lib/auth-client", () => ({
-  signOut: vi.fn(),
-  useSession: () => ({ data: null }),
+  signOut: vi.fn(async () => {}),
+  useSession: () => session,
 }));
 vi.mock("@/lib/site-url", () => import("../src/lib/site-url"));
 vi.mock("@/lib/meeting-links", () => import("../src/lib/meeting-links"));
@@ -24,7 +27,7 @@ vi.mock("../src/app/lib/video-effects-lazy", () => ({
 }));
 
 const target = { roomId: "rejoin-room", clientId: "conclave" };
-const carried = { isMicOn: true, isCameraOn: true, isAudioOnly: false };
+const carried = { by: "press" as "press" | "reload", personId: "member", isMicOn: true, isCameraOn: true, isAudioOnly: false };
 const noop = () => {};
 
 let browser: Window;
@@ -67,6 +70,7 @@ beforeEach(async () => {
   root = createRoot(container);
   getUserMedia.mockReset();
   commitMedia.mockClear();
+  session.data = null;
   saveRejoinIntent(target, carried);
 });
 
@@ -80,18 +84,27 @@ function RoomPage({
   home = false,
   suppliedRoomId,
   onJoin = noop,
+  onOwnSeats = noop,
   onLookup = noop,
+  rooms = [],
+  user = { id: "member", name: "Guest" },
+  isSessionKnown = true,
 }: {
+  isSessionKnown?: boolean;
+  user?: ComponentProps<typeof JoinScreen>["user"] | null;
   home?: boolean;
   suppliedRoomId?: string;
   onJoin?: (id: string) => void;
+  onOwnSeats?: (ownSeats: OwnSeats) => void;
+  rooms?: ComponentProps<typeof JoinScreen>["rooms"];
   onLookup?: (id?: string) => void;
 }) {
   const pageTarget = suppliedRoomId
     ? { roomId: suppliedRoomId, clientId: "acme" }
     : home ? { roomId: "default-room", clientId: "acme" } : target;
   const [roomId, setRoomId] = useState(pageTarget.roomId);
-  const [pendingMedia, setPendingMedia] = useState(() => readRejoinIntent(pageTarget));
+  const [typedName, setTypedName] = useState("");
+  const rejoin = useRejoinIntent(pageTarget, isSessionKnown ? (user?.id ?? null) : undefined);
   const [joined, setJoined] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
   useEffect(() => {
@@ -103,12 +116,13 @@ function RoomPage({
       <JoinScreen
         roomId={roomId}
         onRoomIdChange={setRoomId}
-        onJoinRoom={(id) => {
+        onJoinRoom={(id, ownSeats) => {
           onJoin(id);
+          onOwnSeats(ownSeats);
           setJoined(true);
         }}
         {...CARD_BEFORE_JOINING}
-        user={{ id: "member", name: "Guest" }}
+        user={user ?? undefined}
         userEmail=""
         isAdmin={isAdmin}
         enableRoomRouting={!suppliedRoomId}
@@ -117,16 +131,17 @@ function RoomPage({
         joinMode="meeting"
         clientId={pageTarget.clientId}
         showPermissionHint={false}
-        rooms={[]}
+        rooms={rooms}
         roomsStatus="idle"
         onRefreshRooms={onLookup}
-        displayNameInput=""
-        onDisplayNameInputChange={noop}
+        displayNameInput={typedName}
+        onDisplayNameInputChange={setTypedName}
         onUserChange={noop}
         onIsAdminChange={setIsAdmin}
         onPrejoinMediaCommit={commitMedia}
-        initialMedia={pendingMedia}
-        onInitialMediaUsed={() => setPendingMedia(null)}
+        initialMedia={rejoin.isPersonKnown ? rejoin.intent : null}
+        isRejoinPending={!rejoin.isPersonKnown && rejoin.intent?.joinsAtOnce === true}
+        onInitialMediaUsed={rejoin.drop}
         videoEffects={DEFAULT_VIDEO_EFFECTS}
         onVideoEffectsChange={noop}
       />
@@ -211,6 +226,154 @@ it("moves the address to the room the home page joins after leaving another", as
   expect(previousRoom).not.toBe("next-room");
   expect(join).toHaveBeenLastCalledWith("next-room");
   expect(browser.location.pathname).toBe("/next-room");
+});
+
+describe("Rejoin on the end screen", () => {
+  const refuseCapture = () => getUserMedia.mockRejectedValueOnce(new DOMException("Busy", "NotReadableError"));
+  const rejoin = async (media: Partial<typeof carried> = {}, page: ComponentProps<typeof RoomPage> = {}) => {
+    saveRejoinIntent(target, { ...carried, ...media, joinsAtOnce: true });
+    const join = vi.fn();
+    const show = (shown: ComponentProps<typeof RoomPage>) =>
+      act(async () => root.render(<StrictMode><RoomPage onJoin={join} {...shown} /></StrictMode>));
+    await show(page);
+    return { join, show };
+  };
+
+  it.each([
+    { isMicOn: true, isCameraOn: true, isAudioOnly: false },
+    { isMicOn: false, isCameraOn: true, isAudioOnly: false },
+    { isMicOn: false, isCameraOn: false, isAudioOnly: false },
+    { isMicOn: true, isCameraOn: false, isAudioOnly: true },
+  ])("goes straight back into the call with the devices as they were: %o", async (media) => {
+    const { join } = await rejoin(media);
+    expect(join).toHaveBeenCalledExactlyOnceWith("rejoin-room");
+    expect(commitMedia).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(media));
+  });
+
+  it("does not take the call from another device by itself", async () => {
+    const onOwnSeats = vi.fn();
+    await rejoin({}, { onOwnSeats, rooms: [{ id: target.roomId, userCount: 1, viewerIsHere: true }] });
+    expect(onOwnSeats).toHaveBeenCalledExactlyOnceWith("ask");
+  });
+
+  it("happens once: leaving that call shows the join card again", async () => {
+    const { join } = await rejoin();
+    await click("Leave call");
+    expect(button("Join")).toBeDefined();
+    expect(join).toHaveBeenCalledOnce();
+  });
+
+  const nameField = () => container.querySelector<HTMLInputElement>('input[placeholder="Enter your name"]')!;
+  const nobody = null;
+
+  it("waits until the page knows who is joining", async () => {
+    const { join, show } = await rejoin({ personId: "guest-1" }, { user: nobody, isSessionKnown: false });
+    expect(join).not.toHaveBeenCalled();
+    expect(getUserMedia).not.toHaveBeenCalled();
+    expect(button("Joining…")).toBeDefined();
+    expect(nameField().readOnly).toBe(true);
+    await show({ user: { id: "guest-1", name: "Bo" } });
+    expect(join).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["nobody is known", nobody],
+    ["somebody else is there", { id: "guest-2", name: "Cy" }],
+  ])("is over once %s, and never joins later", async (_who, user) => {
+    const { join, show } = await rejoin({ personId: "guest-1" }, { user: nobody, isSessionKnown: false });
+    await show({ user });
+    expect(button("Join")).toBeDefined();
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(browser.HTMLInputElement.prototype, "value")!.set!;
+      setter.call(nameField(), "B");
+      nameField().dispatchEvent(new browser.Event("input", { bubbles: true }) as unknown as Event);
+    });
+    await show({ user: { id: "guest-1", name: "Bo" } });
+    expect(join).not.toHaveBeenCalled();
+    expect(getUserMedia).not.toHaveBeenCalled();
+  });
+
+  it("does not let a press on Joining… or Enter drop the devices", async () => {
+    const pending = holdCapture();
+    const { join } = await rejoin();
+    await click("Joining…");
+    const code = container.querySelector('input[placeholder="Enter a code or link"]')!;
+    await act(async () => code.dispatchEvent(
+      new browser.KeyboardEvent("keydown", { key: "Enter", bubbles: true }) as unknown as Event,
+    ));
+    expect(join).not.toHaveBeenCalled();
+    await act(async () => pending.resolve(capture("audio")));
+    expect(join).toHaveBeenCalledOnce();
+    expect(commitMedia).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ isMicOn: true, isCameraOn: true }));
+  });
+
+  it("stays on the join card if a device does not open", async () => {
+    refuseCapture();
+    const { join } = await rejoin();
+    expect(join).not.toHaveBeenCalled();
+    expect(button("Turn on microphone")).toBeDefined();
+    expect(button("Turn off camera")).toBeDefined();
+    await click("Join");
+    expect(join).toHaveBeenCalledOnce();
+  });
+
+  it("leaves the last word to someone who changes a device on the way in", async () => {
+    const pending = holdCapture();
+    const { join } = await rejoin();
+    expect(button("Joining…")).toBeDefined();
+    await click("Turn on camera");
+    await act(async () => pending.resolve(capture("audio")));
+    expect(join).not.toHaveBeenCalled();
+    expect(button("Join")?.disabled).toBe(false);
+  });
+});
+
+describe("devices kept for a reload", () => {
+  const openedBy = (type: NavigationTimingType) =>
+    vi.spyOn(performance, "getEntriesByType").mockReturnValue([{ type } as unknown as PerformanceEntry]);
+  const kept = { ...carried, by: "reload" as const };
+
+  it("come back when the same person reloads the same room", async () => {
+    openedBy("reload");
+    saveRejoinIntent(target, kept);
+    await openRoom();
+    expect(button("Turn off microphone")).toBeDefined();
+    expect(button("Turn off camera")).toBeDefined();
+  });
+
+  it.each([
+    ["the room is opened again without a reload", "navigate", {}],
+    ["the browser goes back to the room", "back_forward", {}],
+    ["somebody else is there after the reload", "reload", { user: { id: "someone-else", name: "Cy" } }],
+  ] as const)("stay off when %s", async (_how, type, page) => {
+    openedBy(type);
+    saveRejoinIntent(target, kept);
+    await act(async () => root.render(<RoomPage {...page} />));
+    expect(getUserMedia).not.toHaveBeenCalled();
+  });
+
+  it("are forgotten by the next page of any kind, so a later reload opens nothing", async () => {
+    openedBy("navigate");
+    saveRejoinIntent(target, kept);
+    await openRoom(true);
+    await act(async () => root.render(null));
+    openedBy("reload");
+    await openRoom();
+    expect(getUserMedia).not.toHaveBeenCalled();
+  });
+
+  it("do not open any more once the person signs out", async () => {
+    openedBy("reload");
+    saveRejoinIntent(target, kept);
+    session.data = { user: { id: "member", name: "Ana", email: "ana@example.com" } };
+    const microphone = holdCapture();
+    await openRoom();
+    await click("Sign out");
+    await act(async () => microphone.resolve(capture("audio")));
+    expect(getUserMedia).toHaveBeenCalledOnce();
+    expect(button("Turn on microphone")).toBeDefined();
+    expect(button("Turn on camera")).toBeDefined();
+  });
 });
 
 it("does not reopen either device on the join card after leaving a call", async () => {

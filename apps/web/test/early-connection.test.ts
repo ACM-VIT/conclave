@@ -23,6 +23,7 @@ const tokenExpiringIn = (ms: number): string => {
 
 class FakeSocket {
   connected = false;
+  io = { engine: { transport: { close() {} } } };
   handlers = new Map<string, Array<(value?: unknown) => void>>();
   on(event: string, handler: (value?: unknown) => void) {
     this.handlers.set(event, [...(this.handlers.get(event) ?? []), handler]);

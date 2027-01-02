@@ -318,6 +318,7 @@
     <string name="ctl_reason_audio_only">Off in audio-only mode</string>
     <string name="ctl_reason_host_mic">Disabled by the host</string>
     <string name="ctl_reason_host_camera">Disabled by the host</string>
+    <string name="ctl_reason_host_share">Disabled by the host</string>
     <string name="ctl_reason_permission">Access is off in Settings</string>
     <string name="ctl_toast_reconnecting">Available after the call reconnects.</string>
     <string name="ctl_toast_offline">You’re offline. This will be available when you reconnect.</string>
@@ -325,6 +326,7 @@
     <string name="ctl_toast_audio_only">Your camera is off in audio-only mode.</string>
     <string name="ctl_toast_host_mic">The host turned off microphones for participants.</string>
     <string name="ctl_toast_host_camera">The host turned off cameras for participants.</string>
+    <string name="ctl_toast_host_share">The host turned off screen sharing for participants.</string>
     <string name="ctl_camera_denied_title">Camera access is off</string>
     <string name="ctl_camera_denied_body">Allow camera access in Settings to use video in meetings.</string>
     <string name="ctl_mic_denied_title">Microphone access is off</string>
@@ -618,7 +620,8 @@
         <item quantity="other">%1$d participants</item>
     </plurals>
     <string name="stg_just_you">Just you</string>
-    <string name="stg_waiting_for_others">Waiting for others</string>
+    <string name="stg_alone_nobody_yet">No one else is here yet</string>
+    <string name="stg_alone_everyone_left">Everyone else left</string>
     <string name="stg_you_presenting">You’re presenting</string>
     <string name="stg_activity_running">%1$s is running</string>
     <string name="stg_show_activity">Show %1$s</string>
@@ -627,7 +630,6 @@
     <string name="stg_banner_offline">You’re offline. We’ll reconnect when your connection is back.</string>
     <string name="stg_banner_captive_portal">This Wi-Fi network needs you to sign in.</string>
     <string name="stg_banner_reconnecting">Reconnecting to the meeting…</string>
-    <string name="stg_banner_attempt">Attempt %1$d of %2$d</string>
     <string name="stg_banner_server_restart">The meeting server is restarting. You’ll be reconnected automatically.</string>
     <string name="stg_banner_on_hold">Your call is on hold.</string>
     <string name="stg_banner_audio_paused">Your audio is paused while another call or app uses it.</string>
@@ -648,8 +650,6 @@
     </plurals>
     <string name="stg_banner_audio_only">Audio-only mode is on. Video is paused for you.</string>
     <string name="stg_banner_poor_connection">Your connection is very poor. Audio may cut out.</string>
-    <string name="stg_banner_camera_permission">Camera access is off. Turn it on in Settings.</string>
-    <string name="stg_banner_mic_permission">Microphone access is off. Turn it on in Settings.</string>
     <string name="stg_admit_all">Admit all</string>
     <string name="stg_stop_sharing">Stop sharing</string>
     <string name="stg_turn_off">Turn off</string>
@@ -678,6 +678,7 @@
     <string name="stg_toast_host_camera">A host turned off your camera.</string>
     <string name="stg_toast_host_hand">A host lowered your hand.</string>
     <string name="stg_toast_host_share">A host stopped your screen share.</string>
+    <string name="stg_toast_presenter_replaced">%1$s is presenting now</string>
     <string name="stg_toast_became_host">You’re now a host.</string>
     <string name="stg_toast_lost_host">You’re no longer a host.</string>
     <string name="stg_toast_route">Audio switched to %1$s</string>
@@ -1146,7 +1147,7 @@
     <string name="act_game_live_reason">End the current game to start another.</string>
     <string name="act_games">Games</string>
     <string name="act_host_only_apps">Only hosts can open apps.</string>
-    <string name="act_host_picking">The host is picking a game.</string>
+    <string name="act_host_starts">Only the host can start a game.</string>
     <string name="act_leading">Leading</string>
     <string name="act_live">Live</string>
     <string name="act_loading_games">Loading games</string>
@@ -1381,7 +1382,6 @@
     <string name="gm_private_loading_body">Waiting for the server to send your private view.</string>
     <string name="gm_private_loading_title">Loading your game view</string>
     <string name="gm_progress">%1$d of %2$d</string>
-    <string name="gm_reconnecting">Reconnecting</string>
     <string name="gm_results">Results</string>
     <string name="gm_reveal_word">Reveal word</string>
     <string name="gm_score_row">%1$s place, %2$s, %3$s points</string>

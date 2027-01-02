@@ -20,6 +20,8 @@ export interface StageRailSpec {
 
 export const STAGE_GAP = 12;
 
+export const SHARE_HEADER_HEIGHT = 28;
+
 export const STAGE_MAIN_MIN: StageSize = { width: 160, height: 90 };
 
 export const SIDE_BY_SIDE_PREFERRED_MAIN: StageSize = { width: 400, height: 225 };
@@ -32,23 +34,19 @@ export const PARTICIPANT_RAIL: StageRailSpec = {
   stackMax: 128,
 };
 
-export const COMPANION_RAIL: StageRailSpec = {
-  sideRatio: 0.32,
-  sideMin: 160,
-  sideMax: 448,
-  stackMin: 112,
-  stackMax: 160,
-};
+export interface StagePicture {
+  aspect: number;
+  headerHeight: number;
+}
 
 const clamp = (value: number, min: number, max: number) =>
   Math.min(Math.max(value, min), max);
 
-const fittedWidth = ({ width, height }: StageSize) =>
-  Math.max(0, Math.min(width, (height * 16) / 9));
+const WIDE_PICTURE: StagePicture = { aspect: 16 / 9, headerHeight: 0 };
 
-const fittedArea = (size: StageSize) => {
-  const width = fittedWidth(size);
-  return width * ((width * 9) / 16);
+const fittedArea = ({ width, height }: StageSize, { aspect, headerHeight }: StagePicture) => {
+  const fittedWidth = Math.max(0, Math.min(width, (height - headerHeight) * aspect));
+  return (fittedWidth * fittedWidth) / aspect;
 };
 
 export function stageMainSize(size: StageSize, split: StageSplit): StageSize {
@@ -64,10 +62,15 @@ export function stageMainSize(size: StageSize, split: StageSplit): StageSize {
 export function stageSplitCandidates(
   size: StageSize,
   rail: StageRailSpec,
+  picture: StagePicture | null = null,
 ): StageSplit[] {
+  const sideRoom =
+    picture === null
+      ? size.width * rail.sideRatio
+      : size.width - STAGE_GAP - (size.height - picture.headerHeight) * picture.aspect;
   const side: StageSplit = {
     mode: "side",
-    railSize: clamp(Math.round(size.width * rail.sideRatio), rail.sideMin, rail.sideMax),
+    railSize: clamp(Math.round(sideRoom), rail.sideMin, rail.sideMax),
   };
   const stack: StageSplit = {
     mode: "stack",
@@ -86,24 +89,18 @@ export function stageSplitCandidates(
 export function chooseStageSplit(
   size: StageSize | null,
   rail: StageRailSpec,
+  picture: StagePicture | null = null,
 ): StageSplit {
   if (!size || size.width <= 0 || size.height <= 0) {
     return { mode: "side", railSize: rail.sideMin };
   }
-  const candidates = stageSplitCandidates(size, rail);
+  const candidates = stageSplitCandidates(size, rail, picture);
+  const pictureArea = (split: StageSplit) => fittedArea(stageMainSize(size, split), picture ?? WIDE_PICTURE);
   const side = candidates.find((split) => split.mode === "side");
-  if (
-    side &&
-    fittedWidth(stageMainSize(size, side)) >= SIDE_BY_SIDE_PREFERRED_MAIN.width
-  ) {
-    return side;
-  }
+  if (side && pictureArea(side) >= fittedArea(SIDE_BY_SIDE_PREFERRED_MAIN, WIDE_PICTURE)) return side;
   return candidates.reduce<StageSplit>(
     (best, split) =>
-      best.mode === "main-only" ||
-      fittedArea(stageMainSize(size, split)) > fittedArea(stageMainSize(size, best))
-        ? split
-        : best,
+      best.mode === "main-only" || pictureArea(split) > pictureArea(best) ? split : best,
     { mode: "main-only", railSize: 0 },
   );
 }

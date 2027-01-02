@@ -25,6 +25,58 @@ struct StageChromeArmKey: Equatable {
     let armed: Bool
 }
 
+private struct StageChromeAccess {
+    let blocker: AutoHideBlocker
+    let screenReader: Bool
+    let switchControl: Bool
+
+    @MainActor
+    init(stage: StagePresenter, screenReader: Bool, switchControl: Bool) {
+        self.screenReader = screenReader
+        self.switchControl = switchControl
+        blocker = ChromeAutoHidePolicy.effectiveBlocker(presenter: stage.autoHideBlocker, screenReader: screenReader, focusInChrome: false)
+    }
+
+    var canAutoHideHeader: Bool {
+        ChromeAutoHidePolicy.canAutoHideHeader(blocker: blocker, voiceOver: screenReader, switchControl: switchControl, focusInChrome: false)
+    }
+
+    func controlsHidden(_ state: ChromeVisibilityState) -> Bool {
+        ChromeAutoHidePolicy.controlsHidden(state, canAutoHide: ChromeAutoHidePolicy.canAutoHide(
+            blocker: blocker, voiceOver: screenReader, switchControl: switchControl, focusInChrome: false))
+    }
+}
+
+struct StageControlsLayer: View {
+    let shell: MeetingShellPresenter
+    let stage: StagePresenter
+    let chrome: StageChromeVisibility
+    let forceScreenReader: Bool
+    @State private var layerSize: CGSize = .zero
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
+    var body: some View {
+        let access = StageChromeAccess(stage: stage, screenReader: voiceOver || forceScreenReader, switchControl: switchControl)
+        let hidden = access.controlsHidden(chrome.state)
+        let compactHeight = verticalSizeClass == .compact
+        StageBarSlot(shell: shell, stage: stage, available: layerSize)
+            .opacity(hidden ? 0 : 1)
+            .allowsHitTesting(!hidden)
+            .accessibilityHidden(hidden)
+            .padding(CGFloat(DesignTokens.space12))
+            .padding(.top, compactHeight ? CGFloat(ControlBarPolicy.iosRouteSlot) : 0)
+            .simultaneousGesture(TapGesture().onEnded { chrome.send(ChromeVisibilityEvent.interaction) })
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: compactHeight ? .trailing : .bottom)
+            .animation(ConclaveMotion.fade(ConclaveMotion.chromeFade, reduceMotion: reduceMotion, instantWhenReduced: true), value: hidden)
+            .onGeometryChange(for: CGSize.self) { proxy in proxy.size } action: { size in layerSize = size }
+            .ignoresSafeArea(.keyboard)
+            .environment(\.colorScheme, .dark)
+    }
+}
+
 struct StageChromeLayer: View {
     let shell: MeetingShellPresenter
     let stage: StagePresenter
@@ -39,43 +91,29 @@ struct StageChromeLayer: View {
 
     var body: some View {
         let screenReader = voiceOver || forceScreenReader
-        let blocker = ChromeAutoHidePolicy.effectiveBlocker(presenter: stage.autoHideBlocker, screenReader: screenReader,
-                                                            focusInChrome: false)
-        let canAutoHide = ChromeAutoHidePolicy.canAutoHideHeader(blocker: blocker, voiceOver: screenReader, switchControl: switchControl,
-                                                           focusInChrome: false)
+        let access = StageChromeAccess(stage: stage, screenReader: screenReader, switchControl: switchControl)
+        let canAutoHide = access.canAutoHideHeader
         let state = chrome.state
         let hidden = state.isHidden
-        let controlsHidden = ChromeAutoHidePolicy.controlsHidden(state, canAutoHide:
-            ChromeAutoHidePolicy.canAutoHide(blocker: blocker, voiceOver: screenReader, switchControl: switchControl, focusInChrome: false))
+        let controlsHidden = access.controlsHidden(state)
         let compactHeight = verticalSizeClass == .compact
         let capsuleMax = horizontalSizeClass == .regular ? 360 : max(120, layerSize.width * ConclaveChromeMetrics.capsuleMaxWidthFraction)
-        ZStack {
-            VStack(alignment: .leading, spacing: 8) {
-                StageTopRow(stage: stage, capsuleMaxWidth: capsuleMax)
-                    .opacity(ChromeAutoHidePolicy.chromeOpacity(state))
-                    .allowsHitTesting(!hidden)
-                    .accessibilityHidden(hidden)
-                    .accessibilitySortPriority(6)
-                if stage.chrome.isWatchTogetherHidden {
-                    StageWatchTogetherPill(stage: stage)
-                        .frame(maxWidth: .infinity)
-                        .accessibilitySortPriority(5.5)
-                        .transition(.opacity)
-                }
+        VStack(alignment: .leading, spacing: 8) {
+            StageTopRow(stage: stage, capsuleMaxWidth: capsuleMax)
+                .opacity(ChromeAutoHidePolicy.chromeOpacity(state))
+                .allowsHitTesting(!hidden)
+                .accessibilityHidden(hidden)
+                .accessibilitySortPriority(6)
+            if stage.chrome.isWatchTogetherHidden {
+                StageWatchTogetherPill(stage: stage)
+                    .frame(maxWidth: .infinity)
+                    .accessibilitySortPriority(5.5)
+                    .transition(.opacity)
             }
-            .padding(.horizontal, CGFloat(DesignTokens.space12))
-            .padding(.top, CGFloat(DesignTokens.space12))
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            StageBarSlot(shell: shell, stage: stage, available: layerSize)
-                .opacity(controlsHidden ? 0 : 1)
-                .allowsHitTesting(!controlsHidden)
-                .accessibilityHidden(controlsHidden)
-                .accessibilitySortPriority(0.5)
-                .padding(CGFloat(DesignTokens.space12))
-
-                .padding(.top, compactHeight ? CGFloat(ControlBarPolicy.iosRouteSlot) : 0)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: compactHeight ? .trailing : .bottom)
         }
+        .padding(.horizontal, CGFloat(DesignTokens.space12))
+        .padding(.top, CGFloat(DesignTokens.space12))
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
 
         .simultaneousGesture(TapGesture().onEnded { chrome.send(ChromeVisibilityEvent.interaction) })
         .animation(ConclaveMotion.fade(ConclaveMotion.chromeFade, reduceMotion: reduceMotion, instantWhenReduced: true), value: hidden)
@@ -194,7 +232,7 @@ struct StageCapsuleButton: View {
         let isAttendee = model.subtitleKind == AttendeeViewerPolicy.capsuleLiveKind
         ConclaveMeetingCapsule(title: isAttendee ? AttendeeViewerCopy.title(model.title) : model.title,
                                subtitle: StageCapsuleText.subtitle(model), isLocked: model.isLocked,
-                               captionsOn: model.captionsOn, isLive: isAttendee, maxWidth: maxWidth, identifier: "stage.capsule") {
+                               captionsOn: model.captionsOn, maxWidth: maxWidth, identifier: "stage.capsule") {
             stage.openMeetingInfo()
         }
         .accessibilityHint(ConclaveStrings.text("Shows meeting details."))
@@ -266,13 +304,6 @@ struct StageActivityButton: View {
             ConclaveChromeButton(title: ConclaveStrings.format("Show %@", name), value: ConclaveStrings.format("%@ Is Running", name),
                                  systemImage: StageActivityButton.symbol(chip.kind), identifier: "stage.activity") {
                 stage.showHiddenActivity()
-            }
-            .overlay(alignment: .topTrailing) {
-                Circle()
-                    .fill(HostingTheme.inCallCoralText)
-                    .frame(width: 10, height: 10)
-                    .overlay(Circle().strokeBorder(HostingTheme.token(DesignTokens.iosInCallStage), lineWidth: 2))
-                    .accessibilityHidden(true)
             }
             .transition(.opacity)
         }

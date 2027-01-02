@@ -79,6 +79,7 @@ export const SFU_EVENTS = {
     rejectUser: "rejectUser",
     kickUser: "kickUser",
     promoteHost: "promoteHost",
+    demoteHost: "demoteHost",
     redirectUser: "redirectUser",
     muteAll: "muteAll",
 
@@ -223,6 +224,7 @@ export const SFU_EVENTS = {
 
     // Session lifecycle / disruptive
     kicked: "kicked",
+    seatMoved: "seatMoved",
     roomClosed: "roomClosed",
     roomEnded: "roomEnded",
     redirect: "redirect",

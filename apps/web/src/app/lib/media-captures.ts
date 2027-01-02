@@ -1,6 +1,7 @@
 import { logCallError } from "./call-error-capture";
 
 const heldTracks = new Set<MediaStreamTrack>();
+const clonedFrom = new WeakMap<MediaStreamTrack, MediaStreamTrack>();
 const releaseListeners = new Set<() => void>();
 const returnOwners = new Set<(tracks: MediaStreamTrack[]) => void>();
 let generation = 0;
@@ -80,13 +81,23 @@ export const createHeldTrackGenerator = <Init, Track extends MediaStreamTrack>(
 export const holdClone = (track: MediaStreamTrack, requestedIn: number): MediaStreamTrack => {
   const clone = track.clone();
   holdDerived(requestedIn, [clone]);
+  clonedFrom.set(clone, track);
   return clone;
+};
+
+export const stopClonesOf = (track: MediaStreamTrack): void => {
+  for (const held of heldTracks) {
+    if (clonedFrom.get(held) === track) stopTrack(held);
+  }
 };
 
 export const captureUserMedia = (
   constraints: MediaStreamConstraints,
   requestedIn = generation,
 ): Promise<MediaStream> => hold(requestedIn, () => navigator.mediaDevices.getUserMedia(constraints));
+
+export const canShareScreen = (): boolean =>
+  typeof navigator.mediaDevices?.getDisplayMedia === "function";
 
 export const captureDisplayMedia = (
   options?: DisplayMediaStreamOptions,

@@ -176,6 +176,7 @@ struct ToggleMediaRequest: Codable {
 }
 
 struct SendChatRequest: Codable {
+    let sendId: String?
     let content: String
     let gif: ChatGifAttachment?
     let image: ChatImageAttachment?
@@ -186,6 +187,7 @@ struct SendChatRequest: Codable {
     let suppressEmbeds: Bool?
 
     init(
+        sendId: String? = nil,
         content: String,
         gif: ChatGifAttachment? = nil,
         image: ChatImageAttachment? = nil,
@@ -193,6 +195,7 @@ struct SendChatRequest: Codable {
         replyTo: ChatReplyPreview? = nil,
         suppressEmbeds: Bool? = nil
     ) {
+        self.sendId = sendId
         self.content = content
         self.gif = gif
         self.image = image
@@ -1133,6 +1136,11 @@ struct RoomPolicyMutationResponse: Codable {
     }
 }
 
+struct PresenterName: Codable, Equatable {
+    let userId: String
+    let displayName: String
+}
+
 struct AdminMediaEnforcedNotification: Codable {
     let roomId: String?
     let userId: String?
@@ -1141,6 +1149,7 @@ struct AdminMediaEnforcedNotification: Codable {
     let type: String?
     let action: String?
     let reason: String?
+    let replacedBy: PresenterName?
     let producers: [AdminMediaProducer]?
 
     var closedProducers: [AdminMediaProducer] {
@@ -1317,6 +1326,8 @@ struct ChatMessageNotification: Codable {
     var ttsVoiceToken: String? = nil
 
     var suppressEmbeds: Bool? = nil
+
+    var sendId: String? = nil
 }
 
 struct ConclaveAssistantMessageNotification: Codable {
@@ -1377,7 +1388,7 @@ extension ChatMessageNotification {
             dmTargetDisplayName: dmTargetDisplayName,
             roomId: roomId ?? taggedRoomId,
             replyTo: replyTo,
-            clientId: nil,
+            clientId: sendId,
             sendStatus: nil,
             reactions: reactions ?? [],
             ttsVoiceToken: ttsVoiceToken,
@@ -1476,6 +1487,7 @@ struct ImageAttachmentsStateChangedNotification: Codable {
 struct ParticipantMediaPermissionsChangedNotification: Codable {
     let unmuteAllowed: Bool
     let videoAllowed: Bool
+    let screenShareAllowed: Bool?
     let roomId: String?
 }
 

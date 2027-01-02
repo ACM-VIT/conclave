@@ -267,7 +267,7 @@ struct ChatPanel: View {
             .conclaveComposerBar {
                 ChatComposer(chat: chat, actions: actions)
             }
-            .navigationDestination(for: ChatPage.self) { page in
+            .panelDestination(for: ChatPage.self) { page in
                 ChatPageView(page: page, chat: chat, actions: actions)
                     .panelPageBackground()
             }

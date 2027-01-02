@@ -83,8 +83,10 @@ enum StageLayoutPolicy {
         switch kind {
         case .grid:
             return StageCapacity(gridSlots: gridCap(viewport: viewport, viewMaxTiles: viewMaxTiles), railSlots: 0)
-        case .spotlight, .sidebar, .presentation, .game, .app, .browser:
+        case .spotlight, .sidebar:
             return StageCapacity(gridSlots: 0, railSlots: railCapacity(viewport: viewport))
+        case .presentation, .game, .app, .browser:
+            return StageCapacity(gridSlots: 0, railSlots: SharedStagePolicy.plan(viewport: viewport, kind: kind).capacity)
         case .solo, .oneOnOne, .attendeeWaiting, .attendeeLive:
             return StageCapacity(gridSlots: 0, railSlots: 0)
         }
@@ -143,7 +145,9 @@ enum StageLayoutPolicy {
             }
         }
         let gridFrames = kind == StageKind.grid ? gridFramesFor(viewport: viewport, slots: gridSlots) : []
-        let railFrames = railFramesFor(viewport: viewport, slots: railSlots)
+        let railFrames = SharedStagePolicy.isShared(kind)
+            ? SharedStagePolicy.frames(SharedStagePolicy.plan(viewport: viewport, kind: kind), slots: railSlots)
+            : railFramesFor(viewport: viewport, slots: railSlots)
         let mainFrame = mainFrameFor(viewport: viewport, kind: kind, hasRail: !railSlots.isEmpty)
         let selfLift = selfNameTagLift(viewport: viewport, kind: kind, slots: slots, corner: selfCorner)
         for slot in slots {
@@ -172,7 +176,10 @@ enum StageLayoutPolicy {
 
     static func mainFrameFor(viewport: StageViewport, kind: StageKind, hasRail: Bool) -> StageFrame {
         switch kind {
-        case .sidebar, .game, .app, .browser:
+        case .presentation, .game, .app, .browser:
+            return hasRail ? SharedStagePolicy.plan(viewport: viewport, kind: kind).shared
+                : SharedStagePolicy.sharedAlone(viewport: viewport, kind: kind)
+        case .sidebar:
             let area = contentFrame(viewport)
             if !hasRail { return area }
             let gap = StageLayoutPolicy.gap(viewport)
@@ -376,6 +383,7 @@ enum StageAlonePolicy {
     static let toastClearance = 52.0
     static let titleLineHeight = 28.0
     static let statusLineHeight = 20.0
+    static let actionHeight = 48.0
     static let maxTitleLines = 2
     static let centeredAvatarDiameter = 96.0
     static let centeredMinWidth = 600.0
@@ -386,6 +394,10 @@ enum StageAlonePolicy {
     static func usesCenteredLayout(_ viewport: StageViewport) -> Bool {
         let usableWidth = viewport.width - viewport.insetLeading - viewport.insetTrailing
         return usableWidth >= centeredMinWidth && bandHeight(viewport) >= centeredMinBandHeight
+    }
+
+    static func labelWidthBesideActions(titleLine: Double) -> Double {
+        avatarSpacing + 160.0 * titleLine / titleLineHeight
     }
 
     static func bottomPadding(_ viewport: StageViewport) -> Double {
@@ -402,7 +414,8 @@ enum StageAlonePolicy {
 
     static func compositionHeight(compact: Bool, titleLines: Int, titleLine: Double, statusLine: Double) -> Double {
         let text = titleLine * Double(titleLines) + lineSpacing + statusLine
-        return compact ? max(compactAvatarDiameter, text) : avatarDiameter + avatarSpacing + text
+        let actions = max(actionHeight, titleLine)
+        return compact ? max(actions, text) : avatarDiameter + avatarSpacing + text + avatarSpacing + actions
     }
 
     static func usesCompactLayout(_ viewport: StageViewport, titleLine: Double, statusLine: Double) -> Bool {
@@ -415,12 +428,17 @@ enum StageAlonePolicy {
         return full <= bandHeight(viewport) ? maxTitleLines : 1
     }
 
-    static func snapshot(_ inputs: StageInputs, kind: StageKind) -> StageAloneSnapshot? {
-        if kind != StageKind.solo || !inputs.isAloneConfirmed || inputs.isWebinarAttendee { return nil }
+    static func phase(_ inputs: StageInputs, kind: StageKind, hadCompany: Bool) -> StageAlonePhase {
+        if kind != StageKind.solo || !inputs.isAloneConfirmed || inputs.isWebinarAttendee || inputs.hasViewers { return StageAlonePhase.company }
+        return hadCompany ? StageAlonePhase.everyoneLeft : StageAlonePhase.nobodyYet
+    }
+
+    static func snapshot(_ inputs: StageInputs, phase: StageAlonePhase) -> StageAloneSnapshot? {
+        if phase == StageAlonePhase.company { return nil }
         if inputs.roomLabel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return nil }
         guard let local = inputs.participant(inputs.localUserId) else { return nil }
         if !local.isCameraOff { return nil }
         return StageAloneSnapshot(slotId: StageSlot.participantId(inputs.localUserId), roomLabel: inputs.roomLabel,
-                                  seed: inputs.roomLabel)
+                                  seed: inputs.roomLabel, phase: phase, inviteLink: inputs.inviteLink)
     }
 }

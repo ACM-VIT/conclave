@@ -868,7 +868,7 @@ export default function DeviceSettingsPanel({
                         <span className="text-[14px] font-medium">
                           {isCameraPermissionBlocked
                             ? "Camera access is blocked"
-                            : "Camera is off"}
+                            : (cameraPreviewError ?? "Camera is off")}
                         </span>
                         {isCameraPermissionBlocked ? (
                           <span
@@ -885,7 +885,7 @@ export default function DeviceSettingsPanel({
                             className="inline-flex items-center gap-2 rounded-full bg-[#F95F4A] px-4 py-2 text-[13px] font-medium text-white transition-[filter] duration-[120ms] hover:brightness-105"
                           >
                             <Video size={16} strokeWidth={ICON_STROKE} />
-                            Start preview
+                            {cameraPreviewError ? "Try again" : "Start preview"}
                           </button>
                         ) : null}
                       </>
@@ -901,22 +901,6 @@ export default function DeviceSettingsPanel({
                   </span>
                 ) : null}
               </div>
-              {cameraPreviewError ? (
-                <div className="mt-2 flex items-center justify-between gap-3 rounded-xl border border-[#F95F4A]/30 bg-[#F95F4A]/[0.14] px-3 py-2">
-                  <span className="text-[12px] leading-snug">
-                    {cameraPreviewError}
-                  </span>
-                  {onStartCameraPreview ? (
-                    <button
-                      type="button"
-                      onClick={onStartCameraPreview}
-                      className="shrink-0 rounded-full px-2.5 py-1 text-[12px] font-medium text-[#F95F4A] transition-colors duration-[120ms] hover:bg-[#F95F4A]/[0.14]"
-                    >
-                      Try again
-                    </button>
-                  ) : null}
-                </div>
-              ) : null}
               <div className="mt-2.5">
                 <DeviceSelect
                   icon={Camera}

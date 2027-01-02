@@ -66,7 +66,7 @@ struct LiveNotesNoticeTests {
 
     private func busy(_ providers: String, agreed: String = "", pending: [String] = ["w1"], recovering: Bool = false) -> StageNoticeInputs {
         StageNoticeInputs.make(callSession: 1, isHost: true, localUserId: "you", participantCount: 4, hasInitialPresenceSnapshot: true,
-                               isRecovering: recovering, reconnectAttempt: recovering ? 2 : 0, reconnectAttemptLimit: 5,
+                               isRecovering: recovering, reconnectAttempt: recovering ? 2 : 0,
                                pendingUserIds: pending, pendingFirstName: pending.isEmpty ? "" : "Sam",
                                liveNotesProviders: providers, agreedLiveNotesProviders: agreed)
     }
@@ -101,8 +101,7 @@ struct LiveNotesNoticeTests {
                                            isRecapPosting: true, isOnHold: true, pendingUserIds: ["w1"], pendingFirstName: "Sam",
                                            isScreenSharing: true, shareIssue: MeetingNoticePolicy.shareIssueRestoreFailed,
                                            shareIssueSerial: 1, liveNotesProviders: "Sarvam", catchUpMinutes: 3, isAudioOnly: true,
-                                           connectionQuality: .emergency, cameraPermissionRevoked: true,
-                                           microphonePermissionRevoked: true, showsNotificationsPrime: true)
+                                           connectionQuality: .emergency, showsNotificationsPrime: true)
         for platform in [NoticePlatform.ios, NoticePlatform.android] {
             let center = MeetingNoticeCenter(platform: platform)
             _ = center.post(StageEvent.make(kind: StageEventKind.hostNotice, userId: "r1", name: "Avery", serverText: "Five minutes",

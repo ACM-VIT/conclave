@@ -124,7 +124,8 @@ enum LobbyAudioPolicy {
 enum LobbySnapshotPolicy {
 
     static func media(routeId: Int, micIntentOn: Bool, cameraIntentOn: Bool, device: LobbyDeviceInputs,
-                      avatarName: String, avatarSeed: String, audioOnlyOn: Bool = false) -> LobbyMediaSnapshot {
+                      avatarName: String, avatarSeed: String, audioOnlyOn: Bool = false,
+                      refusedKind: LobbyMediaKind? = nil) -> LobbyMediaSnapshot {
         let cameraOn = cameraIntentOn && !audioOnlyOn
         var preview = device.previewState
         if audioOnlyOn {
@@ -157,7 +158,8 @@ enum LobbySnapshotPolicy {
             interruption: preview == .interrupted ? device.interruption : PreviewInterruption.none,
             canAskAgainMicrophone: device.canAskAgainMicrophone,
             canAskAgainCamera: device.canAskAgainCamera,
-            audioOnlyOn: audioOnlyOn
+            audioOnlyOn: audioOnlyOn,
+            refusedKind: refusedKind
         )
     }
 

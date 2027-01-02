@@ -4,6 +4,7 @@ import type { Consumer, Router, Worker } from "mediasoup/types";
 import type { Server as SocketIOServer, Socket } from "socket.io";
 import { Admin } from "../config/classes/Admin.js";
 import { Client } from "../config/classes/Client.js";
+import { LostLine } from "../config/classes/LostLine.js";
 import { Room } from "../config/classes/Room.js";
 import { config } from "../config/config.js";
 import { NO_HOST_LEFT_MESSAGE } from "../server/admin/controlPlane.js";
@@ -71,7 +72,7 @@ const makeState = (workers: Worker[] = []): SfuState => {
 const broadcast = vi.fn();
 const disconnectRoom = vi.fn();
 const io = {
-  to: () => ({ emit: broadcast }),
+  to: () => ({ emit: broadcast, except: () => ({ emit: broadcast }) }),
   in: () => ({ disconnectSockets: disconnectRoom }),
 } as unknown as SocketIOServer;
 
@@ -124,6 +125,13 @@ it("acknowledges an overtaken join only once after a schedule read", async () =>
   expect(ack.mock.calls).toEqual([[{ error: "A newer join from this connection took over." }]]);
 });
 
+const closedLine = (room: Room, userId: string) => {
+  const line = new LostLine("transport close");
+  line.isClosed = true;
+  room.lostLines.set(userId, line);
+  return line;
+};
+
 describe("host roster on join", () => {
   it("updates the old room's roster when its host switches rooms on the same socket", async () => {
     const state = makeState();
@@ -153,7 +161,7 @@ describe("host roster on join", () => {
     );
     expect(oldRoomEvents).toHaveBeenCalledWith("userLeft", { roomId: oldRoom.id, userId: "alice#a" });
     expect(oldRoomEvents).toHaveBeenCalledWith("hostChanged", { roomId: oldRoom.id, hostUserId: "bob#b" });
-    expect(oldRoomEvents).toHaveBeenCalledWith("adminUsersChanged", { roomId: oldRoom.id, hostUserIds: ["bob#b"] });
+    expect(oldRoomEvents).toHaveBeenCalledWith("adminUsersChanged", { roomId: oldRoom.id, hostUserIds: ["bob#b"], ownerUserIds: [] });
     expect(nextRoomEvents).not.toHaveBeenCalled();
   });
 
@@ -185,6 +193,7 @@ describe("host roster on join", () => {
     expect(guest.peer.emit).toHaveBeenCalledWith("adminUsersChanged", {
       roomId: room.id,
       hostUserIds: [host.id],
+      ownerUserIds: [host.id],
     });
     expect(broadcast).not.toHaveBeenCalledWith("hostChanged", expect.anything());
     expect(broadcast).not.toHaveBeenCalledWith("adminUsersChanged", expect.anything());
@@ -199,6 +208,7 @@ describe("host roster on join", () => {
     expect(broadcast).toHaveBeenCalledWith("adminUsersChanged", {
       roomId: room.id,
       hostUserIds: [host.id, "carol#cohost"],
+      ownerUserIds: [host.id],
     });
   });
 
@@ -224,7 +234,7 @@ describe("host roster on join", () => {
       userId: "bob", clientId: "conclave", sessionId: "b", isForcedHost: true,
     });
     const returningUser = { userId: "carol", clientId: "conclave", sessionId: "c" };
-    const returning = await join(state, "returning-host", {
+    await join(state, "returning-host", {
       ...returningUser, isForcedHost: true,
     });
 
@@ -235,7 +245,7 @@ describe("host roster on join", () => {
     );
     expect(kickAck).toHaveBeenCalledWith({ success: true });
     expect(room.getHostUserId()).toBe("bob#b");
-    room.scheduleDisconnect("carol#c", returning.peer.socket.id, 10_000, vi.fn());
+    closedLine(room, "carol#c");
     broadcast.mockClear();
 
     const rejoined = await join(state, "rejoined-host", returningUser);
@@ -277,7 +287,7 @@ describe("reconnect grace timer", () => {
     room.setUserIdentity(oldSeat.id, "guest-abc", "Guest");
     room.addClient(oldSeat);
     const onExpire = vi.fn(() => room.removeClient(guestSeatId));
-    room.scheduleDisconnect(guestSeatId, oldSocket.id, 10_000, onExpire);
+    closedLine(room, guestSeatId).after("endSeat", 10_000, onExpire);
     return { state, room, oldSeat, onExpire };
   };
 
@@ -298,7 +308,7 @@ describe("reconnect grace timer", () => {
     const { ack } = await join(h.state, "new-guest-socket", guest);
 
     expect(ack).toHaveBeenCalledWith(expected);
-    expect(h.room.hasPendingDisconnect(guestSeatId)).toBe(true);
+    expect(h.room.isAbsent(guestSeatId)).toBe(true);
     expect(h.room.getClient(guestSeatId)).toBe(h.oldSeat);
 
     vi.advanceTimersByTime(10_000);
@@ -313,7 +323,7 @@ describe("reconnect grace timer", () => {
 
     expect(ack).toHaveBeenCalledWith(expect.objectContaining({ status: "waiting" }));
     expect(h.room.pendingClients.has("guest-abc")).toBe(true);
-    expect(h.room.hasPendingDisconnect(guestSeatId)).toBe(true);
+    expect(h.room.isAbsent(guestSeatId)).toBe(true);
 
     vi.advanceTimersByTime(10_000);
     expect(h.onExpire).toHaveBeenCalledOnce();
@@ -325,7 +335,7 @@ describe("reconnect grace timer", () => {
     const { ack, context } = await join(h.state, "new-guest-socket", guest);
 
     expect(ack).toHaveBeenCalledWith(expect.objectContaining({ status: "joined" }));
-    expect(h.room.hasPendingDisconnect(guestSeatId)).toBe(false);
+    expect(h.room.isAbsent(guestSeatId)).toBe(false);
     expect(h.room.getClient(guestSeatId)).toBe(context.currentClient);
     expect(context.currentClient).not.toBe(h.oldSeat);
 

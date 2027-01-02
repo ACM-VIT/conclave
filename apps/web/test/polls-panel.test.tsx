@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { PollItem } from "@conclave/apps-sdk/polls/web";
 import { PollsPanel, type PollsPanelProps } from "../src/app/components/polls/PollsPanel";
+import { useMeetingDrafts } from "../src/app/hooks/useMeetingDrafts";
 
 let root: Root;
 let container: HTMLDivElement;
@@ -41,8 +42,14 @@ const tallied = (yes: number, no: number): Pick<PollItem, "results" | "voterCoun
   };
 };
 
-const render = async (props: Partial<PollsPanelProps>) => {
+type CallProps = Partial<PollsPanelProps> & { isJoined?: boolean; isPanelOpen?: boolean };
+
+function Call({ isJoined = true, isPanelOpen = true, ...props }: CallProps) {
+  const { pollDraft, setPollDraft, launchingPoll } = useMeetingDrafts({ isJoined, pollsConnection: props.connection });
   const full: PollsPanelProps = {
+    draft: pollDraft,
+    onDraftChange: setPollDraft,
+    launching: launchingPoll,
     polls: [],
     isHost: false,
     canVote: true,
@@ -55,8 +62,10 @@ const render = async (props: Partial<PollsPanelProps>) => {
     onExport: ok,
     ...props,
   };
-  await act(async () => root.render(<PollsPanel {...full} />));
-};
+  return isPanelOpen ? <PollsPanel {...full} /> : null;
+}
+
+const render = (props: CallProps) => act(async () => root.render(<Call {...props} />));
 
 const byTestId = (id: string) =>
   container.querySelector<HTMLElement>(`[data-testid="${id}"]`);
@@ -304,4 +313,57 @@ it("keeps a new composer and its draft when a poll launched from a cancelled one
 
   expect(byTestId("poll-composer")).not.toBeNull();
   expect((byTestId("poll-question-input") as HTMLInputElement).value).toBe("Dinner?");
+});
+
+it("keeps a half-written poll while the panel is closed, until it is launched or the call ends", async () => {
+  const host = { isHost: true };
+  const written = () =>
+    ["poll-question-input", "poll-option-input"].flatMap((id) =>
+      [...container.querySelectorAll<HTMLInputElement>(`[data-testid="${id}"]`)].map((input) => input.value),
+    );
+  const write = async () => {
+    await type(byTestId("poll-question-input") as HTMLInputElement, "Lunch?");
+    const [first, second] = container.querySelectorAll<HTMLInputElement>('[data-testid="poll-option-input"]');
+    await type(first, "Tacos");
+    await type(second, "Ramen");
+  };
+  await render(host);
+  await click(byTestId("poll-start"));
+  await write();
+  await render({ ...host, isPanelOpen: false });
+  await render(host);
+  expect(written()).toEqual(["Lunch?", "Tacos", "Ramen"]);
+
+  const answer = later<{ ok: true }>();
+  await render({ ...host, onCreate: () => answer.promise });
+  await click(byTestId("poll-launch"));
+  await render({ ...host, isPanelOpen: false });
+  await act(async () => answer.settle({ ok: true }));
+  await render(host);
+  expect(byTestId("poll-composer")).toBeNull();
+
+  await click(byTestId("poll-start"));
+  await write();
+  await render({ isJoined: false, isPanelOpen: false });
+  await render(host);
+  expect(byTestId("poll-composer")).toBeNull();
+});
+
+it("launches a poll once when the host reopens the panel before the answer", async () => {
+  const answer = later<{ ok: true }>();
+  const onCreate = vi.fn(() => answer.promise);
+  await render({ isHost: true, onCreate });
+  await click(byTestId("poll-start"));
+  await type(byTestId("poll-question-input") as HTMLInputElement, "Lunch?");
+  const [first, second] = container.querySelectorAll<HTMLInputElement>('[data-testid="poll-option-input"]');
+  await type(first, "Tacos");
+  await type(second, "Ramen");
+  await click(byTestId("poll-launch"));
+  await render({ isHost: true, onCreate, isPanelOpen: false });
+  await render({ isHost: true, onCreate });
+  await click(byTestId("poll-launch"));
+  expect(onCreate).toHaveBeenCalledTimes(1);
+
+  await act(async () => answer.settle({ ok: true }));
+  expect(byTestId("poll-composer")).toBeNull();
 });

@@ -1,9 +1,8 @@
 import type { RenderCommand } from "../../core/exports/renderList";
+import { BOARD_FONT_STACK, STICKY_LINE_HEIGHT, STICKY_TEXT_INSET, wrapStickyText } from "./stickyText";
 
 type Point = { x: number; y: number };
 
-const FONT_STACK =
-  'Virgil, "Segoe Print", "Comic Sans MS", "Marker Felt", cursive';
 const ROTATION_EPSILON = 0.0001;
 
 const seedFrom = (value: string): number => {
@@ -361,11 +360,10 @@ const renderStickyNote = (
 ) => {
   const { x, y, width: w, height: h } = element;
   const r = 3;
-  const textInset = 8;
-  const contentX = x + textInset;
-  const contentY = y + textInset;
-  const contentW = Math.max(0, w - textInset * 2);
-  const contentH = Math.max(0, h - textInset * 2);
+  const contentX = x + STICKY_TEXT_INSET;
+  const contentY = y + STICKY_TEXT_INSET;
+  const contentW = Math.max(0, w - STICKY_TEXT_INSET * 2);
+  const contentH = Math.max(0, h - STICKY_TEXT_INSET * 2);
   const scrollOffset = Math.max(0, element.stickyScrollOffset ?? 0);
 
   ctx.save();
@@ -399,17 +397,17 @@ const renderStickyNote = (
   ctx.fill();
 
   ctx.fillStyle = element.textColor;
-  ctx.font = `${element.fontSize}px ${FONT_STACK}`;
+  ctx.font = `${element.fontSize}px ${BOARD_FONT_STACK}`;
   ctx.globalAlpha = 0.95;
-  const lines = element.text.split("\n");
-  const lh = element.fontSize * 1.3;
+  const lineHeight = element.fontSize * STICKY_LINE_HEIGHT;
+  const { fontBoundingBoxAscent: ascent, fontBoundingBoxDescent: descent } = ctx.measureText("x");
+  const firstBaseline = contentY + (lineHeight + ascent - descent) / 2 - scrollOffset;
   ctx.save();
   ctx.beginPath();
   ctx.rect(contentX, contentY, contentW, contentH);
   ctx.clip();
-  lines.forEach((line, i) => {
-    const baseline = contentY + element.fontSize + i * lh - scrollOffset;
-    ctx.fillText(line, contentX + 2, baseline, Math.max(0, contentW - 4));
+  wrapStickyText(element, ctx).forEach((line, index) => {
+    ctx.fillText(line, contentX, firstBaseline + index * lineHeight);
   });
   ctx.restore();
 
@@ -549,7 +547,7 @@ export const renderCanvas = (
         applyRotation(ctx, rotation, center, () => {
           ctx.save();
           ctx.fillStyle = element.color;
-          ctx.font = `${element.fontSize}px ${FONT_STACK}`;
+          ctx.font = `${element.fontSize}px ${BOARD_FONT_STACK}`;
           ctx.globalAlpha = 1;
           lines.forEach((line, index) => {
             if (line.length === 0) return;

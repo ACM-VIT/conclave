@@ -20,7 +20,7 @@ struct ActivitiesPanel: View {
                    onClose: { session.shell.panels.dismiss(cancelPending: true) },
                    onPromoteToLarge: { adapter.promoteToLarge() }) {
             ActivitiesRootList(session: session)
-                .navigationDestination(for: ActivitiesPage.self) { page in
+                .panelDestination(for: ActivitiesPage.self) { page in
                     ActivitiesPageView(page: page, session: session)
                         .navigationBarTitleDisplayMode(.inline)
                         .panelPageBackground()
@@ -304,7 +304,7 @@ private struct GamesSection: View {
                         .accessibilityIdentifier("activities.openVote")
                 }
             } else {
-                Text(ConclaveStrings.text("The host is picking a game.")).foregroundStyle(.secondary)
+                Text(ConclaveStrings.text("Only the host can start a game.")).foregroundStyle(.secondary)
             }
         } header: {
             Text(ConclaveStrings.text("Games"))
