@@ -43,12 +43,6 @@ export default function MeetingInfoTag({
     [],
   );
 
-  useEffect(() => {
-    if (!hint.visible) return;
-    const t = window.setTimeout(() => hint.dismiss(), 5000);
-    return () => window.clearTimeout(t);
-  }, [hint.visible, hint.dismiss]);
-
   const canHover =
     typeof window !== "undefined" &&
     window.matchMedia?.("(hover: hover)").matches === true;

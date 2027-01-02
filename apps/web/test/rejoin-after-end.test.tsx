@@ -67,7 +67,7 @@ describe("a connection that dropped as the host ended the meeting", () => {
     rig = await startRig();
     rig.joinRefusal = ended(THE_USUAL);
     await expect(rig.join()).resolves.toBeUndefined();
-    expect(rig.meetErrors.at(-1)).toMatchObject({ message: THE_USUAL });
+    expect(rig.meetErrors.at(-1)).toMatchObject({ code: "MEETING_ENDED", message: THE_USUAL });
     rig.joinRefusal = null;
     await rig.join();
     expect(rig.joinPayloads.map(({ roomRecoveryPass }) => roomRecoveryPass)).toEqual([

@@ -100,6 +100,7 @@ const FAILURE_CODES: Record<MeetError["code"], JoinFailureReason> = {
   CONNECTION_FAILED: "connection_failed",
   JOIN_REJECTED: "rejected",
   ROOM_NOT_FOUND: "room_not_found",
+  MEETING_ENDED: "room_unavailable",
   UNKNOWN: "unknown",
 };
 

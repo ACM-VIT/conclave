@@ -268,7 +268,7 @@ function GifPicker({
         <Images size={18} strokeWidth={1.75} />
       </button>
 
-      {stickersClipsTip.visible && !isOpen ? (
+      {stickersClipsTip.visible ? (
         <Coachmark
           anchorRef={rootRef}
           title="Stickers & clips, too"

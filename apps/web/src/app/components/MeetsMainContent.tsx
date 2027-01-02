@@ -60,6 +60,7 @@ import { PollsPanel } from "./polls/PollsPanel";
 import ToastQueue, { type ToastItem } from "./ToastQueue";
 import KnockPrompt from "./KnockPrompt";
 import MeetingAnnouncer from "./MeetingAnnouncer";
+import MeetsHeader from "./MeetsHeader";
 import MeetingInvite, { useMeetingInvite } from "./MeetingInvite";
 import RoomAiPanel from "./RoomAiPanel";
 import { buildMeetingPath } from "../../lib/meeting-links";
@@ -340,6 +341,7 @@ interface MeetsMainContentProps {
   mediaError?: MeetError | null;
   setupNotice?: SetupNotice | null;
   prejoinInitialMedia?: RejoinMedia | null;
+  isRejoinPending?: boolean;
   onPrejoinInitialMediaUsed?: () => void;
   onDismissSetupNotice?: () => void;
   browserAudioNeedsGesture: boolean;
@@ -630,6 +632,7 @@ export default function MeetsMainContent({
   mediaError,
   setupNotice,
   prejoinInitialMedia,
+  isRejoinPending,
   onPrejoinInitialMediaUsed,
   onDismissSetupNotice,
   isPopoutActive,
@@ -2026,6 +2029,13 @@ export default function MeetsMainContent({
     isAudioOnly: viewSettings.audioOnlyMode,
     connectionStats,
   });
+  const isShowingTogether =
+    Boolean(activeScreenShareId) ||
+    isScreenSharing ||
+    Boolean(browserState?.active) ||
+    isGameActive ||
+    Boolean(appsState.activeAppId);
+  const holdTips = isCallStruggling || isShowingTogether;
   const openWhiteboard = useCallback(() => {
     void handleOpenWhiteboard();
   }, [handleOpenWhiteboard]);
@@ -2117,6 +2127,8 @@ export default function MeetsMainContent({
     onSendReaction: sendReaction,
     onLeave: leaveRoom,
     onEndForEveryone: endRoomForEveryone ? handleEndRoomForEveryone : undefined,
+    hasOthersInCall:
+      nonSystemParticipants.length > 0 || (webinarConfig?.attendeeCount ?? 0) > 0,
     selectedAudioInputDeviceId,
     selectedAudioOutputDeviceId,
     selectedVideoInputDeviceId,
@@ -2175,7 +2187,7 @@ export default function MeetsMainContent({
     hasActiveApp: Boolean(appsState.activeAppId),
     hasAppWaiting: hasPollAwaitingVote || hasUnseenQuestion,
     isToastShowing: isJoined && toasts.some(Boolean),
-    isCallStruggling,
+    holdTips,
     onToggleApps: handleToggleApps,
     isDevPlaygroundEnabled,
     isDevPlaygroundActive,
@@ -2214,6 +2226,7 @@ export default function MeetsMainContent({
       }`}
       style={mainContentStyle}
     >
+      <MeetsHeader isJoined={isJoined} />
       {isJoined && !isWebinarAttendee ? (
         <MeetingAnnouncer
           isLive={connectionState === "joined"}
@@ -2464,6 +2477,7 @@ export default function MeetsMainContent({
             mediaError={mediaError}
             setupNotice={setupNotice}
             initialMedia={prejoinInitialMedia}
+            isRejoinPending={isRejoinPending}
             onInitialMediaUsed={onPrejoinInitialMediaUsed}
             onDismissSetupNotice={onDismissSetupNotice}
             videoEffects={videoEffects}
@@ -2847,7 +2861,7 @@ export default function MeetsMainContent({
             onSubmitAssistantApiKey={onSubmitAssistantApiKey}
             onCancelAssistantApiKey={onCancelAssistantApiKey}
             onAssistantToolApproval={onAssistantToolApproval}
-            isCallStruggling={isCallStruggling}
+            holdTips={holdTips}
           />
         </MeetingPanelBoundary>
       )}
