@@ -38,6 +38,7 @@ import type {
   WebinarLinkResponse,
   WebinarUpdateRequest,
 } from "../lib/types";
+import type { MutedTalkNote } from "../hooks/useMutedTalkNote";
 import { HOTKEYS } from "../lib/hotkeys";
 import type { ScreenShareBlock } from "../lib/screen-share-block";
 
@@ -51,6 +52,7 @@ export interface ControlsBarProps {
   isMuted: boolean;
   isMicrophoneUnmuteDisabled?: boolean;
   isMicrophoneStarting?: boolean;
+  mutedTalkNote?: MutedTalkNote;
   isCameraOff: boolean;
   isCameraEnableDisabled?: boolean;
   isAudioOnly?: boolean;
