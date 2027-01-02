@@ -630,7 +630,6 @@
     <string name="stg_banner_offline">You’re offline. We’ll reconnect when your connection is back.</string>
     <string name="stg_banner_captive_portal">This Wi-Fi network needs you to sign in.</string>
     <string name="stg_banner_reconnecting">Reconnecting to the meeting…</string>
-    <string name="stg_banner_attempt">Attempt %1$d of %2$d</string>
     <string name="stg_banner_server_restart">The meeting server is restarting. You’ll be reconnected automatically.</string>
     <string name="stg_banner_on_hold">Your call is on hold.</string>
     <string name="stg_banner_audio_paused">Your audio is paused while another call or app uses it.</string>

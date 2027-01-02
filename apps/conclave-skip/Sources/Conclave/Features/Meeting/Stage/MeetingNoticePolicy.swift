@@ -153,7 +153,6 @@ struct MeetingNotice: Equatable, Identifiable {
     let userId: String
     let name: String
     let count: Int
-    let total: Int
     let serverText: String
     let actions: [NoticeAction]
     let isDismissible: Bool
@@ -166,25 +165,25 @@ struct MeetingNotice: Equatable, Identifiable {
 
     static func make(id: String = "", kind: String, lane: NoticeLane = NoticeLane.toast, priority: Int = 2,
                      severity: NoticeSeverity = NoticeSeverity.info, userId: String = "", name: String = "", count: Int = 0,
-                     total: Int = 0, serverText: String = "", actions: [NoticeAction] = [], isDismissible: Bool = true,
+                     serverText: String = "", actions: [NoticeAction] = [], isDismissible: Bool = true,
                      messageId: String = "", detail: String = "", isPrivate: Bool = false, senderCount: Int = 0,
                      expiresAtMillis: Double = 0.0, announcement: String = NoticeAnnouncement.polite) -> MeetingNotice {
         MeetingNotice(id: id, kind: kind, lane: lane, priority: priority, severity: severity, userId: userId, name: name,
-                      count: count, total: total, serverText: serverText, actions: actions, isDismissible: isDismissible,
+                      count: count, serverText: serverText, actions: actions, isDismissible: isDismissible,
                       messageId: messageId, detail: detail, isPrivate: isPrivate, senderCount: senderCount,
                       expiresAtMillis: expiresAtMillis, announcement: announcement)
     }
 
     func withId(_ next: String) -> MeetingNotice {
         MeetingNotice(id: next, kind: kind, lane: lane, priority: priority, severity: severity, userId: userId, name: name,
-                      count: count, total: total, serverText: serverText, actions: actions, isDismissible: isDismissible,
+                      count: count, serverText: serverText, actions: actions, isDismissible: isDismissible,
                       messageId: messageId, detail: detail, isPrivate: isPrivate, senderCount: senderCount,
                       expiresAtMillis: expiresAtMillis, announcement: announcement)
     }
 
     func withExpiry(_ next: Double) -> MeetingNotice {
         MeetingNotice(id: id, kind: kind, lane: lane, priority: priority, severity: severity, userId: userId, name: name,
-                      count: count, total: total, serverText: serverText, actions: actions, isDismissible: isDismissible,
+                      count: count, serverText: serverText, actions: actions, isDismissible: isDismissible,
                       messageId: messageId, detail: detail, isPrivate: isPrivate, senderCount: senderCount,
                       expiresAtMillis: next, announcement: announcement)
     }
@@ -192,14 +191,14 @@ struct MeetingNotice: Equatable, Identifiable {
     func coalesced(count nextCount: Int, senderCount nextSenders: Int, messageId nextMessage: String, detail nextDetail: String,
                    isPrivate nextPrivate: Bool) -> MeetingNotice {
         MeetingNotice(id: id, kind: kind, lane: lane, priority: priority, severity: severity, userId: userId, name: name,
-                      count: nextCount, total: total, serverText: serverText, actions: actions, isDismissible: isDismissible,
+                      count: nextCount, serverText: serverText, actions: actions, isDismissible: isDismissible,
                       messageId: nextMessage, detail: nextDetail, isPrivate: nextPrivate, senderCount: nextSenders,
                       expiresAtMillis: expiresAtMillis, announcement: announcement)
     }
 
     func mergedPreview(with newest: MeetingNotice, count nextCount: Int, senderCount nextSenders: Int) -> MeetingNotice {
         MeetingNotice(id: id, kind: kind, lane: lane, priority: priority, severity: severity, userId: newest.userId,
-                      name: newest.name, count: nextCount, total: total, serverText: newest.serverText, actions: actions,
+                      name: newest.name, count: nextCount, serverText: newest.serverText, actions: actions,
                       isDismissible: isDismissible, messageId: newest.messageId.isEmpty ? messageId : newest.messageId,
                       detail: newest.detail, isPrivate: newest.isPrivate, senderCount: nextSenders,
                       expiresAtMillis: expiresAtMillis, announcement: announcement)
@@ -244,7 +243,6 @@ struct StageNoticeInputs: Equatable {
     let isResumingFromBackground: Bool
 
     let reconnectAttempt: Int
-    let reconnectAttemptLimit: Int
     let isRecoveryAttemptInFlight: Bool
     let hasServerRestartNotice: Bool
     let serverRestartText: String
@@ -280,7 +278,7 @@ struct StageNoticeInputs: Equatable {
     static func make(callSession: Int = 0, isAttendee: Bool = false, isHost: Bool = false, localUserId: String = "",
                      participantCount: Int = 1, hasInitialPresenceSnapshot: Bool = true, isOffline: Bool = false,
                      isCaptivePortal: Bool = false, isRecovering: Bool = false, isResumingFromBackground: Bool = false,
-                     reconnectAttempt: Int = 0, reconnectAttemptLimit: Int = 5, isRecoveryAttemptInFlight: Bool = false,
+                     reconnectAttempt: Int = 0, isRecoveryAttemptInFlight: Bool = false,
                      hasServerRestartNotice: Bool = false, serverRestartText: String = "", isRecapPosting: Bool = false,
                      recapFailure: Int = 0, isOnHold: Bool = false, isAudioPaused: Bool = false, pendingUserIds: [String] = [],
                      pendingFirstName: String = "", isScreenSharing: Bool = false, shareIssue: String = "",
@@ -294,7 +292,7 @@ struct StageNoticeInputs: Equatable {
                           participantCount: participantCount, hasInitialPresenceSnapshot: hasInitialPresenceSnapshot,
                           isOffline: isOffline, isCaptivePortal: isCaptivePortal, isRecovering: isRecovering,
                           isResumingFromBackground: isResumingFromBackground, reconnectAttempt: reconnectAttempt,
-                          reconnectAttemptLimit: reconnectAttemptLimit, isRecoveryAttemptInFlight: isRecoveryAttemptInFlight,
+                          isRecoveryAttemptInFlight: isRecoveryAttemptInFlight,
                           hasServerRestartNotice: hasServerRestartNotice, serverRestartText: serverRestartText,
                           isRecapPosting: isRecapPosting, recapFailure: recapFailure, isOnHold: isOnHold,
                           isAudioPaused: isAudioPaused,
@@ -406,16 +404,13 @@ enum MeetingNoticePolicy {
                                  announcement: NoticeAnnouncement.assertiveOnce))
         }
         if inputs.isRecovering && !inputs.isResumingFromBackground {
-            let showsAttempt = inputs.reconnectAttempt >= 2
             var actions: [NoticeAction] = []
-            if showsAttempt {
+            if inputs.reconnectAttempt >= 2 {
                 actions.append(NoticeAction.make(NoticeAction.retryRecovery, isEnabled: !inputs.isRecoveryAttemptInFlight))
             }
             result.append(MeetingNotice.make(id: NoticeKind.reconnecting + ":", kind: NoticeKind.reconnecting,
                                              lane: NoticeLane.banner, priority: 3, severity: NoticeSeverity.progress,
-                                             count: showsAttempt ? inputs.reconnectAttempt : 0,
-                                             total: showsAttempt ? inputs.reconnectAttemptLimit : 0, actions: actions,
-                                             isDismissible: false))
+                                             actions: actions, isDismissible: false))
         }
         if inputs.hasServerRestartNotice {
             result.append(MeetingNotice.make(id: NoticeKind.serverRestart + ":", kind: NoticeKind.serverRestart,
