@@ -19,6 +19,11 @@ export const runsOn = (track: MediaStreamTrack, device: MediaDeviceInfo): boolea
   return !deviceId || deviceId === device.deviceId;
 };
 
+export const microphoneKey = (track: MediaStreamTrack): string => {
+  const { deviceId, groupId } = track.getSettings();
+  return [deviceId, groupId, track.label].join(" ");
+};
+
 const identity = ({ kind, deviceId, groupId }: MediaDeviceInfo): string => `${kind} ${deviceId} ${groupId}`;
 
 export const isSameDeviceList = (before: readonly MediaDeviceInfo[], now: readonly MediaDeviceInfo[]): boolean =>

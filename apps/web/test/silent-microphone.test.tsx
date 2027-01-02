@@ -62,9 +62,10 @@ class Context extends EventTarget {
 
 const call = { isShown: false };
 
-function Call({ microphone, isLive }: { microphone: Microphone; isLive: boolean }) {
+function Call({ microphone, isMuted, isInCall }: { microphone: Microphone; isMuted: boolean; isInCall: boolean }) {
   const silent = useSilentMicrophone({
-    isLive,
+    isMuted,
+    isInCall,
     localStream: { getAudioTracks: () => [microphone] } as unknown as MediaStream,
   });
   call.isShown = silent.isShown;
@@ -72,8 +73,8 @@ function Call({ microphone, isLive }: { microphone: Microphone; isLive: boolean 
   return null;
 }
 
-const use = (microphone: Microphone, isLive = true) =>
-  act(async () => root.render(<Call microphone={microphone} isLive={isLive} />));
+const use = (microphone: Microphone, { isMuted = false, isInCall = true } = {}) =>
+  act(async () => root.render(<Call microphone={microphone} isMuted={isMuted} isInCall={isInCall} />));
 const hear = async (next: number, seconds: number) => {
   level = next;
   for (let passed = 0; passed < seconds; passed += 0.25) {
@@ -138,7 +139,7 @@ describe("ADR 0109: a live microphone that gives no sound", () => {
     expect(call.isShown).toBe(false);
     await hear(SILENCE, 6);
     expect(call.isShown).toBe(true);
-    await use(new Microphone("Laptop"), false);
+    await use(new Microphone("Laptop"), { isMuted: true });
     expect(call.isShown).toBe(false);
   });
 
@@ -151,6 +152,34 @@ describe("ADR 0109: a live microphone that gives no sound", () => {
     await hear(VOICE, 0.5);
     await hear(SILENCE, 30);
     expect(call.isShown).toBe(false);
+    await hear(SILENCE, 31);
+    expect(call.isShown).toBe(true);
+
+    await hear(VOICE, 1);
+    await hear(SILENCE, 90);
+    expect(call.isShown).toBe(false);
+  });
+
+  it("is reported although its own button muted it for three coughs before", async () => {
+    await use(new Microphone("Headset with a button"));
+    for (let cough = 0; cough < 3; cough += 1) {
+      await hear(VOICE, 20);
+      await hear(SILENCE, 2);
+    }
+    await hear(VOICE, 20);
+    await hear(SILENCE, 6);
+    expect(call.isShown).toBe(true);
+  });
+
+  it("is reported although another microphone without a name cuts its pauses", async () => {
+    await use(new Microphone("", "gate"));
+    for (let word = 0; word < 4; word += 1) {
+      await hear(VOICE, 0.5);
+      await hear(SILENCE, 0.5);
+    }
+    await use(new Microphone("", "dead"));
+    await hear(SILENCE, 6);
+    expect(call.isShown).toBe(true);
   });
 
   it.each([
@@ -175,6 +204,19 @@ describe("ADR 0109: a live microphone that gives no sound", () => {
     expect(call.isShown).toBe(true);
   });
 
+  it("is not claimed when the browser no longer lets the page listen", async () => {
+    const microphone = new Microphone("iPad");
+    await use(microphone);
+    isInterrupted = true;
+    microphone.muted = true;
+    contexts.at(-1)!.setState("interrupted");
+    await hear(SILENCE, 3);
+    expect(call.isShown).toBe(true);
+    microphone.muted = false;
+    await hear(SILENCE, 3);
+    expect(call.isShown).toBe(false);
+  });
+
   it("stays closed once the person closed it, until the microphone worked again", async () => {
     await use(new Microphone("Headset"));
     await hear(SILENCE, 6);
@@ -182,6 +224,22 @@ describe("ADR 0109: a live microphone that gives no sound", () => {
     await hear(SILENCE, 30);
     expect(call.isShown).toBe(false);
     await hear(VOICE, 1);
+    await hear(SILENCE, 6);
+    expect(call.isShown).toBe(true);
+  });
+
+  it("stays closed for that microphone alone, also when it is opened again or the connection drops", async () => {
+    await use(new Microphone("First dead headset"));
+    await hear(SILENCE, 6);
+    await act(async () => dismiss());
+    await use(new Microphone("First dead headset"));
+    await hear(SILENCE, 6);
+    expect(call.isShown).toBe(false);
+    await use(new Microphone("First dead headset"), { isInCall: false });
+    await use(new Microphone("First dead headset"));
+    await hear(SILENCE, 6);
+    expect(call.isShown).toBe(false);
+    await use(new Microphone("Second dead headset"));
     await hear(SILENCE, 6);
     expect(call.isShown).toBe(true);
   });

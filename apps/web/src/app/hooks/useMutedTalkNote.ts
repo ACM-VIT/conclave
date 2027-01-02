@@ -6,6 +6,7 @@ import { detectBrowserFamily } from "../lib/blocked-media";
 import { createLoudspeakerMeter } from "../lib/loudspeaker-level";
 import { watchMutedTalk } from "../lib/muted-talk";
 import { getNoiseCancellationSourceTrack } from "../lib/noise-cancellation";
+import { usePageVisible } from "./usePageVisible";
 
 const NOTE_MS = 6_000;
 const SAME_TALK_MS = 60_000;
@@ -13,25 +14,27 @@ const SAME_TALK_MS = 60_000;
 export type MutedTalkNote = { isShown: boolean; dismiss: () => void };
 
 export function useMutedTalkNote({
-  isListening,
+  isMuted,
+  hasAudience,
   localStream,
   consumersRef,
 }: {
-  isListening: boolean;
+  isMuted: boolean;
+  hasAudience: boolean;
   localStream: MediaStream | null;
   consumersRef: RefObject<ReadonlyMap<string, Consumer>>;
 }): MutedTalkNote {
   const [isShown, setIsShown] = useState(false);
-  const isDismissedRef = useRef(false);
+  const [isDismissed, setIsDismissed] = useState(false);
+  const lastTalkAtRef = useRef(-Infinity);
+  const isPageVisible = usePageVisible();
   const microphone = localStream?.getAudioTracks()[0];
+  const isListening = isMuted && hasAudience && isPageVisible && !isDismissed;
 
   useEffect(() => {
     if (!isListening || !microphone || detectBrowserFamily(navigator.userAgent) === "firefox") return;
     const loudest = createLoudspeakerMeter();
-    let lastTalkAt = -Infinity;
-    let hiding: number | undefined;
-    isDismissedRef.current = false;
-    const stop = watchMutedTalk(
+    return watchMutedTalk(
       getNoiseCancellationSourceTrack(microphone) ?? microphone,
       () =>
         loudest(
@@ -40,23 +43,28 @@ export function useMutedTalkNote({
           ),
         ),
       () => {
-        const isSameTalk = performance.now() - lastTalkAt < SAME_TALK_MS;
-        lastTalkAt = performance.now();
-        if (isSameTalk || isDismissedRef.current) return;
-        setIsShown(true);
-        hiding = window.setTimeout(() => setIsShown(false), NOTE_MS);
+        const isSameTalk = performance.now() - lastTalkAtRef.current < SAME_TALK_MS;
+        lastTalkAtRef.current = performance.now();
+        if (!isSameTalk) setIsShown(true);
       },
     );
-    return () => {
-      stop();
-      window.clearTimeout(hiding);
-      setIsShown(false);
-    };
   }, [isListening, microphone, consumersRef]);
 
-  const dismiss = useCallback(() => {
-    isDismissedRef.current = true;
-    setIsShown(false);
-  }, []);
-  return { isShown, dismiss };
+  useEffect(() => {
+    if (!isShown) return;
+    const hiding = window.setTimeout(() => setIsShown(false), NOTE_MS);
+    return () => window.clearTimeout(hiding);
+  }, [isShown]);
+
+  useEffect(
+    () => () => {
+      lastTalkAtRef.current = -Infinity;
+      setIsShown(false);
+      setIsDismissed(false);
+    },
+    [isMuted],
+  );
+
+  const dismiss = useCallback(() => setIsDismissed(true), []);
+  return { isShown: isShown && isListening, dismiss };
 }

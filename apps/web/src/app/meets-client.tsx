@@ -3259,12 +3259,14 @@ export default function MeetsClient({
   );
 
   const mutedTalkNote = useMutedTalkNote({
-    isListening: connectionState === "joined" && !isWebinarAttendee && isMuted && participantCount > 1,
+    isMuted,
+    hasAudience: connectionState === "joined" && !isWebinarAttendee && participantCount > 1,
     localStream,
     consumersRef: refs.consumersRef,
   });
   const silentMicrophone = useSilentMicrophone({
-    isLive: connectionState === "joined" && !isWebinarAttendee && !isMuted,
+    isMuted,
+    isInCall: connectionState === "joined" && !isWebinarAttendee,
     localStream,
   });
   const isMicrophoneStarting =

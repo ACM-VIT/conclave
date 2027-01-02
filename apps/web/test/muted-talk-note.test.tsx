@@ -38,24 +38,30 @@ let world: World;
 let microphone: FakeTrack;
 let stream: FakeStream;
 
-function Call({ isMuted }: { isMuted: boolean }) {
+function Call({ isMuted, hasAudience }: { isMuted: boolean; hasAudience: boolean }) {
   const consumersRef = useRef(new Map());
   const mutedTalkNote = useMutedTalkNote({
-    isListening: isMuted,
+    isMuted,
+    hasAudience,
     localStream: stream as unknown as MediaStream,
     consumersRef,
   });
   return <ControlsBar {...bar} isMuted={isMuted} mutedTalkNote={mutedTalkNote} />;
 }
 
-const setMuted = async (isMuted: boolean) => {
+const setMuted = async (isMuted: boolean, hasAudience = true) => {
   microphone.enabled = !isMuted;
-  await act(async () => root.render(<Call isMuted={isMuted} />));
+  await act(async () => root.render(<Call isMuted={isMuted} hasAudience={hasAudience} />));
 };
 const useMicrophone = async (next: FakeTrack) => {
   microphone = next;
   stream = new FakeStream([next]);
   await setMuted(true);
+};
+const close = () => act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Dismiss tip"]')!.click());
+const showPage = async (isShown: boolean) => {
+  vi.spyOn(document, "hidden", "get").mockReturnValue(!isShown);
+  await act(async () => document.dispatchEvent(new Event("visibilitychange")));
 };
 const talk = async (seconds: number) => {
   ear.hearsTalk = true;
@@ -125,11 +131,46 @@ describe("ADR 0109: talking while muted", () => {
   it("stays away for the rest of this mute once it was closed", async () => {
     await setMuted(true);
     await talk(1);
-    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Dismiss tip"]')!.click());
+    await close();
     expect(isTold()).toBe(false);
     await quiet(120);
     await talk(5);
     expect(isTold()).toBe(false);
+    expect(openEars()).toEqual({ clones: 0, contexts: 0 });
+  });
+
+  it.each([
+    ["another microphone is used", () => useMicrophone(world.track("audio", "device", "headset"))],
+    ["everybody else is gone for a moment", async () => {
+      await setMuted(true, false);
+      await setMuted(true);
+    }],
+  ])("does not come back when %s", async (_, change) => {
+    await setMuted(true);
+    await talk(1);
+    await quiet(6);
+    await change();
+    await talk(1);
+    expect(isTold()).toBe(false);
+
+    await quiet(61);
+    await talk(1);
+    expect(isTold()).toBe(true);
+    await close();
+    await change();
+    await quiet(61);
+    await talk(1);
+    expect(isTold()).toBe(false);
+  });
+
+  it("does not listen while the page is out of sight", async () => {
+    await setMuted(true);
+    await showPage(false);
+    expect(openEars()).toEqual({ clones: 0, contexts: 0 });
+    await showPage(true);
+    expect(openEars()).toEqual({ clones: 1, contexts: 1 });
+    await talk(1);
+    expect(isTold()).toBe(true);
   });
 
   it.each(["AudioContext", "createMediaStreamSource"])("keeps nothing open when the browser fails at %s", async (step) => {
