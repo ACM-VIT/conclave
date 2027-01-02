@@ -32,7 +32,7 @@ const fixture = () => {
   const ana = member(Client.prototype, "ana");
   const ben = member(Client.prototype, "ben");
   const roomEmit = vi.fn();
-  const pendingDisconnects = new Set<string>();
+  const absences = new Set<string>();
   const room = {
     channelId: "room-1",
     clients: new Map([
@@ -41,7 +41,7 @@ const fixture = () => {
       ["ben", ben.client],
     ]),
     getDisplayNameForUser: (id: string) => id,
-    hasPendingDisconnect: (id: string) => pendingDisconnects.has(id),
+    isAbsent: (id: string) => absences.has(id),
     gameSession: null as GameSession | null,
     gameTickTimer: null as Room["gameTickTimer"],
     gameVote: null,
@@ -80,7 +80,7 @@ const fixture = () => {
     const states = roomEmit.mock.calls.filter(([event]) => event === "game:state");
     return states.at(-1)?.[1] as GamePublicState | undefined;
   };
-  return { room, host, ana, ben, roomEmit, pendingDisconnects, move, lastBroadcast };
+  return { room, host, ana, ben, roomEmit, absences, move, lastBroadcast };
 };
 
 describe("game:move", () => {
@@ -126,7 +126,7 @@ describe("game:move", () => {
     const f = fixture();
     expect(await f.move(f.host.client, "start", null)).toEqual({ success: true });
     f.ben.socket.connected = false;
-    f.pendingDisconnects.add("ben");
+    f.absences.add("ben");
 
     expect(await f.move(f.host.client, "answer", { choice: 0 })).toEqual({ success: true });
     expect(await f.move(f.ana.client, "answer", { choice: 1 })).toEqual({ success: true });
@@ -148,7 +148,7 @@ describe("game:move", () => {
     expect(f.lastBroadcast()).toBeUndefined();
 
     f.ben.socket.connected = false;
-    f.pendingDisconnects.add("ben");
+    f.absences.add("ben");
     vi.advanceTimersByTime(triviaModule.tickMs!);
 
     expect(f.lastBroadcast()?.phase).toBe("reveal");

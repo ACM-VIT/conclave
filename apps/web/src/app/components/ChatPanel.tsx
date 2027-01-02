@@ -19,6 +19,7 @@ import { toRenderableReactions } from "../lib/chat-reactions";
 import {
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -56,6 +57,8 @@ import {
   isConclaveAssistantModel,
 } from "../lib/conclave-assistant";
 import { extractEmbedUrls } from "../lib/link-embeds";
+import { isSamePerson, normalizeLookupToken, type ChatPerson } from "@conclave/meeting-core/chat-destination";
+import { findPrivateRecipient, mentionTokenFor } from "../lib/private-chat";
 import { formatDisplayName } from "../lib/utils";
 import {
   Conversation,
@@ -71,12 +74,6 @@ import { configureRoomAiForFeature, type RoomAiController } from "../hooks/useRo
 import PanelNoticeSlot from "./PanelNoticeSlot";
 import PanelHeader, { PANEL_ICON_BUTTON_CLASS } from "./PanelHeader";
 
-
-interface MentionableParticipant {
-  userId: string;
-  displayName: string;
-  mentionToken: string;
-}
 
 type MentionInputMode = "at" | "dm";
 
@@ -106,7 +103,7 @@ interface ChatPanelProps {
     answerId: string,
     decision: AssistantCardAnswer,
   ) => void;
-  mentionableParticipants?: MentionableParticipant[];
+  people?: ChatPerson[];
   replyTarget?: ChatReplyPreview | null;
   onReply?: (message: ChatMessage) => void;
   onCancelReply?: () => void;
@@ -120,6 +117,8 @@ interface ChatPanelProps {
   isTtsDisabled?: boolean;
   holdTips?: boolean;
 }
+
+const NOBODY: ChatPerson[] = [];
 
 type LocalRenderChatMessage = ChatMessage & {
   clientRenderKey?: string;
@@ -152,7 +151,7 @@ function ChatPanel({
   onSubmitAssistantApiKey,
   onCancelAssistantApiKey,
   onAssistantToolApproval,
-  mentionableParticipants = [],
+  people = NOBODY,
   replyTarget = null,
   onReply,
   onCancelReply,
@@ -166,6 +165,7 @@ function ChatPanel({
   isTtsDisabled = false,
   holdTips = false,
 }: ChatPanelProps) {
+  const privateLabelId = useId();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const pendingImageUrlRef = useRef<string | null>(null);
@@ -249,6 +249,11 @@ function ChatPanel({
     return { length, overLimit: length > TTS_MAX_TEXT_LENGTH };
   }, [chatInput]);
 
+  const privateRecipient = useMemo(
+    () => (isChatDisabled || !isDmEnabled ? null : findPrivateRecipient(chatInput, people, currentUserId)),
+    [chatInput, currentUserId, isChatDisabled, isDmEnabled, people],
+  );
+
   const mentionContext = useMemo<{ mode: MentionInputMode; query: string } | null>(() => {
     if (isChatDisabled || !isDmEnabled) return null;
     const value = chatInput.trimStart();
@@ -274,31 +279,22 @@ function ChatPanel({
 
   const mentionSuggestions = useMemo(() => {
     if (mentionQuery === null) return [];
-    const normalizedMentionQuery = mentionQuery.replace(/[^a-z0-9._-]/g, "");
-    return mentionableParticipants
-      .filter((participant) => {
-        if (!mentionQuery) return true;
-        const displayNameMatch = participant.displayName
-          .toLowerCase()
-          .includes(mentionQuery);
-        const mentionTokenMatch = participant.mentionToken
-          .toLowerCase()
-          .includes(normalizedMentionQuery);
-        return displayNameMatch || mentionTokenMatch;
-      })
-      .sort((left, right) => {
-        const leftStartsWith = left.mentionToken
-          .toLowerCase()
-          .startsWith(normalizedMentionQuery);
-        const rightStartsWith = right.mentionToken
-          .toLowerCase()
-          .startsWith(normalizedMentionQuery);
-        if (leftStartsWith !== rightStartsWith) {
-          return leftStartsWith ? -1 : 1;
-        }
-        return left.displayName.localeCompare(right.displayName);
-      });
-  }, [mentionQuery, mentionableParticipants]);
+    const normalizedQuery = normalizeLookupToken(mentionQuery);
+    const startsWithQuery = ({ displayName }: ChatPerson) =>
+      normalizeLookupToken(displayName).startsWith(normalizedQuery);
+    return people
+      .filter(
+        ({ userId, displayName }) =>
+          !isSamePerson(userId, currentUserId) &&
+          (displayName.toLowerCase().includes(mentionQuery) ||
+            (normalizedQuery !== "" && normalizeLookupToken(displayName).includes(normalizedQuery))),
+      )
+      .sort(
+        (left, right) =>
+          Number(startsWithQuery(right)) - Number(startsWithQuery(left)) ||
+          left.displayName.localeCompare(right.displayName),
+      );
+  }, [currentUserId, mentionQuery, people]);
 
   const showMentionSuggestions =
     !showCommandSuggestions && mentionQuery !== null && mentionSuggestions.length > 0;
@@ -574,6 +570,7 @@ function ChatPanel({
       const [firstUrl] = extractEmbedUrls(chatInput, 1);
       const suppressEmbeds = Boolean(firstUrl) && firstUrl === dismissedEmbedUrl;
       onSend(chatInput, suppressEmbeds ? { suppressEmbeds: true } : undefined);
+      setImageUploadError(null);
       onInputChange("");
       setDismissedEmbedUrl(null);
     }
@@ -582,6 +579,7 @@ function ChatPanel({
   const handleSendGif = (gif: ChatGifAttachment) => {
     if (isChatDisabled) return;
     onSendGif(gif);
+    setImageUploadError(null);
     onInputChange("");
     setDismissedEmbedUrl(null);
   };
@@ -589,11 +587,8 @@ function ChatPanel({
   const applyMentionSuggestion = (index: number) => {
     const suggestion = mentionSuggestions[index];
     if (!suggestion || !mentionMode) return;
-    const nextValue =
-      mentionMode === "dm"
-        ? `/dm ${suggestion.mentionToken} `
-        : `@${suggestion.mentionToken} `;
-    onInputChange(nextValue);
+    const token = mentionTokenFor(suggestion, people, currentUserId);
+    if (token) onInputChange(mentionMode === "dm" ? `/dm ${token} ` : `@${token} `);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -1167,7 +1162,15 @@ function ChatPanel({
               ) : null}
             </div>
           ) : null}
-          <div className="flex items-end gap-2 rounded-2xl border border-white/10 bg-white/[0.04] py-2 pl-3 pr-2 transition-colors focus-within:border-white/20 focus-within:bg-white/[0.055]">
+          <div className="relative flex items-end gap-2 rounded-2xl border border-white/10 bg-white/[0.04] py-2 pl-3 pr-2 transition-colors focus-within:border-white/20 focus-within:bg-white/[0.055]">
+            {privateRecipient ? (
+              <p
+                id={privateLabelId}
+                className="pointer-events-none absolute -top-2 left-3 isolate max-w-[calc(100%-1.5rem)] truncate px-1 text-[11px] font-medium leading-4 text-amber-300/80 before:absolute before:inset-x-0 before:top-0 before:-z-10 before:h-2 before:bg-[#18181b]"
+              >
+                Private to {privateRecipient.displayName}
+              </p>
+            ) : null}
             <input
               ref={imageInputRef}
               type="file"
@@ -1191,10 +1194,11 @@ function ChatPanel({
             >
               <Paperclip size={17} strokeWidth={1.8} />
             </button>
-            <GifPicker disabled={isChatDisabled} showHint={!holdTips && !assistantApiKeyPrompt.visible && !settingsOpen} onSelect={handleSendGif} />
+            <GifPicker disabled={isChatDisabled || privateRecipient !== null} showHint={!holdTips && !assistantApiKeyPrompt.visible && !settingsOpen} onSelect={handleSendGif} />
             <textarea
               ref={textareaRef}
               value={chatInput}
+              aria-describedby={privateRecipient ? privateLabelId : undefined}
               onChange={(e) => onInputChange(e.target.value)}
               onKeyDown={handleKeyDown}
               onPaste={handlePaste}

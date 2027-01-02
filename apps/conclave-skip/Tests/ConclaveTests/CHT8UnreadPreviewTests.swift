@@ -178,12 +178,12 @@ struct CHT8UnreadPreviewTests {
         _ = center.post(preview("m1", "Can you share the deck?"), nowMillis: 0)
         #expect(center.toast?.kind == NoticeKind.chatPreview)
 
-        center.setToastLaneSuspended(true)
+        center.setToastLaneSuspended(true, nowMillis: 50)
         #expect(center.toast == nil && center.queue.isEmpty)
         _ = center.post(preview("m2", "Still there?"), nowMillis: 100)
         _ = center.post(StageEvent.make(kind: StageEventKind.userJoined, userId: "j1", name: "Dev"), nowMillis: 200)
         #expect(center.queue.count == 1 && center.queue.first?.kind == NoticeKind.joined, "events queue, previews drop")
-        center.setToastLaneSuspended(false)
+        center.setToastLaneSuspended(false, nowMillis: 300)
         #expect(center.toast?.kind == NoticeKind.joined)
         #expect(!MeetingNoticePolicy.suspendsToastLane(style: .inspector) && !MeetingNoticePolicy.suspendsToastLane(style: .sidePane),
                 "the inspector and the side pane keep the lane")

@@ -853,9 +853,10 @@ internal class SocketIOManager {
         image: ChatImageAttachment? = null,
         recipient: String? = null,
         replyTo: ChatReplyPreview? = null,
-        suppressEmbeds: Boolean = false
+        suppressEmbeds: Boolean = false,
+        sendId: String? = null
     ): ChatMessage {
-        val request = SendChatRequest(content = content, gif = gif, image = image, recipient = recipient, replyTo = replyTo,
+        val request = SendChatRequest(sendId = sendId, content = content, gif = gif, image = image, recipient = recipient, replyTo = replyTo,
             suppressEmbeds = if (suppressEmbeds) true else null)
         val data = emit(SocketEvent.sendChat, request)
         val response = JSONDecoder().decode(SendChatResponse::class, from = data)
@@ -2821,7 +2822,8 @@ internal class SocketIOManager {
             replyTo = obj.optJSONObject("replyTo")?.let { decodeChatReplyPreviewObject(it) },
             reactions = decodeChatReactionsArray(obj.optJSONArray("reactions")),
             ttsVoiceToken = stringField(obj, "ttsVoiceToken"),
-            suppressEmbeds = boolField(obj, "suppressEmbeds")
+            suppressEmbeds = boolField(obj, "suppressEmbeds"),
+            sendId = stringField(obj, "sendId")
         )
     }
 
@@ -3381,7 +3383,7 @@ internal class SocketIOManager {
             dmTargetDisplayName = dmTargetDisplayName,
             roomId = roomId ?: taggedRoomId,
             replyTo = replyTo,
-            clientId = null,
+            clientId = sendId,
             sendStatus = null,
             reactions = reactions ?: skip.lib.Array(),
             ttsVoiceToken = ttsVoiceToken,

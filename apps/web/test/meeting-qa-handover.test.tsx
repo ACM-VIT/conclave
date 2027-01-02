@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AuthorityProvider } from "@conclave/apps-sdk";
 import { AUTHORITY_EVENTS, type AuthoritySocket } from "@conclave/apps-sdk/authority";
 import { QaPanel } from "../src/app/components/qa/QaPanel";
+import { useConnectionRequest } from "../src/app/hooks/useConnectionRequest";
 import { useMeetingQa } from "../src/app/hooks/useMeetingQa";
 import { WAITING_FOR_VIEW, useReconnectHold } from "../src/app/hooks/useHeldThroughReconnect";
 import type {
@@ -86,6 +87,7 @@ function Probe({
   legacyQa: typeof legacy;
 }) {
   const hold = useReconnectHold({ isJoined, connectionState });
+  const [question, setQuestion] = useState("");
   const [list, setList] = useState<WebinarQaList>(legacyQa.entries);
   const [sent, setSent] = useState<WebinarQaList>(legacyQa.entries);
   const [fromThisConnection, setFromThisConnection] = useState(legacyQa.fromThisConnection);
@@ -110,6 +112,7 @@ function Probe({
     hold,
     currentUserId: "me",
   });
+  const asking = useConnectionRequest(qa.connection);
   renders.push(qa.entries.map((entry) => entry.id));
   availability.push(qa.isAvailable);
   offers.push({
@@ -119,6 +122,9 @@ function Probe({
   });
   return withPanel ? (
     <QaPanel
+      draft={question}
+      onDraftChange={setQuestion}
+      asking={asking}
       audience="webinar"
       entries={qa.entries}
       qaEnabled

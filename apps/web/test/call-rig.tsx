@@ -1071,6 +1071,7 @@ export class CallRig {
       updateVideoQualityRef: { current: async () => {} },
       requestMediaPermissions: async () => null,
       requestAudioProducerRecovery: () => this.requestRepublish("audio"),
+      applyMicrophoneChoice: () => {},
       requestCameraProducerRecovery: () => this.requestRepublish("video"),
       setMeetError: (error: { code?: string } | null) => {
         this.meetErrors.push(error);

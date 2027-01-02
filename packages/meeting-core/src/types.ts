@@ -30,7 +30,6 @@ export type ParticipantConnectionStatus =
   | {
       state: "reconnecting";
       reason?: string;
-      graceMs?: number;
       updatedAt?: number;
     }
   | {
@@ -42,6 +41,7 @@ export type ParticipantConnectionStatus =
 
 export interface ChatMessage {
   id: string;
+  sendId?: string;
   userId: string;
   displayName: string;
   content: string;
@@ -271,6 +271,7 @@ export interface Participant {
   isVideoAdaptivelyPaused: boolean;
   isHandRaised: boolean;
   isLeaving?: boolean;
+  replaces?: string[];
   connectionStatus?: ParticipantConnectionStatus;
 }
 
