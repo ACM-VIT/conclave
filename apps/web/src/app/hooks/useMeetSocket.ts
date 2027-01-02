@@ -9948,7 +9948,7 @@ export function useMeetSocket({
             resolve(socket);
           } catch (err) {
             if (!isWanted()) {
-              const { reason } = request.signal;
+              const reason: unknown = request.signal.reason;
               reject(reason instanceof DialAgain ? reason : new ConnectionCancelled());
               return;
             }
