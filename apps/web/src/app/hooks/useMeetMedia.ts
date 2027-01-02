@@ -2419,7 +2419,7 @@ export function useMeetMedia({
           stagedTracks.add(newAudioTrack);
           if (!switchHolds() || !microphoneInUse()) return;
 
-          setNoiseCancellationTrackEnabled(newAudioTrack, microphoneChosen());
+          setNoiseCancellationTrackEnabled(newAudioTrack, false);
           const previousStream = localStreamRef.current;
           const previousAudioTracks = previousStream?.getAudioTracks() ?? [];
 
@@ -2431,10 +2431,10 @@ export function useMeetMedia({
           if (audioProducer) {
             await audioProducer.replaceTrack({ track: newAudioTrack });
             if (!switchHolds()) return;
-            setNoiseCancellationTrackEnabled(newAudioTrack, microphoneChosen());
           } else {
             requestAudioProducerRecovery();
           }
+          setNoiseCancellationTrackEnabled(newAudioTrack, microphoneChosen());
 
           commitAudioTrackToLocalStream(newAudioTrack, localStreamRef.current ?? previousStream, {
             stopReplacedTracks: false,

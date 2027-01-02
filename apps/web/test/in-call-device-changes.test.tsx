@@ -45,9 +45,10 @@ const unplugHeadset = async (listChangesLater = false) => {
 
 const microphone = () => rig.rig().refs.localStreamRef.current?.getAudioTracks()[0] as unknown as FakeTrack;
 const sentMicrophone = () => {
-  const { deviceId, groupId, readyState } = rig.rig().refs.audioProducerRef.current?.track as unknown as FakeTrack;
-  return { deviceId, groupId, readyState };
+  const { deviceId, groupId, readyState, enabled } = rig.rig().refs.audioProducerRef.current?.track as unknown as FakeTrack;
+  return { deviceId, groupId, readyState, enabled };
 };
+const toggleMute = () => act(async () => { await rig.rig().media.toggleMute(); });
 const offer = () => rig.rig().media.connectedDeviceOffer;
 
 beforeEach(() => {
@@ -57,6 +58,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  world.releaseAll();
   rig.unmount();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
@@ -67,7 +69,7 @@ describe("ADR 0109: a person who picked no microphone", () => {
     await join();
     const before = microphone();
     await devicesChange(() => { world.systemMicrophoneGroup = "headset"; });
-    expect(sentMicrophone()).toEqual({ deviceId: "default", groupId: "headset", readyState: "live" });
+    expect(sentMicrophone()).toEqual({ deviceId: "default", groupId: "headset", readyState: "live", enabled: true });
     expect(before.readyState).toBe("ended");
     expect(offer()).toBeNull();
 
@@ -82,6 +84,19 @@ describe("ADR 0109: a person who picked no microphone", () => {
     await devicesChange(() => { world.systemMicrophoneGroup = "headset"; });
     expect(microphone().getSettings()).toMatchObject({ groupId: "headset" });
     expect(microphone().enabled).toBe(false);
+  });
+
+  it("is not heard on the new microphone after a mute pressed while it takes over", async () => {
+    await join();
+    world.holds.add("replaceTrack");
+    await devicesChange(() => { world.systemMicrophoneGroup = "headset"; });
+    const next = world.tracks.at(-1)!;
+    expect(world.pending.map(({ hold }) => hold)).toEqual(["replaceTrack"]);
+    await toggleMute();
+    expect(next).toMatchObject({ groupId: "headset", enabled: false });
+    await act(async () => world.releaseAll());
+    await rig.settle();
+    expect(sentMicrophone()).toMatchObject({ groupId: "headset", enabled: false });
   });
 
   it("is moved after a reconnect when the headset came during it", async () => {
