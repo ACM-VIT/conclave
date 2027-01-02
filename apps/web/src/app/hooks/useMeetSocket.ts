@@ -8050,6 +8050,11 @@ export function useMeetSocket({
               }
               currentRoomIdRef.current = targetRoomId;
               serverRoomIdRef.current = response.roomId ?? targetRoomId;
+              if (!getFirstLiveTrack(screenShareStreamRef.current?.getVideoTracks() ?? [])) {
+                setActiveScreenShareId(
+                  response.existingProducers.find(isScreenShareVideoProducer)?.producerId ?? null,
+                );
+              }
               setIsRoomLocked(response.isLocked ?? false);
               setMeetingConfig({
                 requiresInviteCode: response.meetingRequiresInviteCode ?? false,

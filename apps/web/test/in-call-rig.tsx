@@ -38,6 +38,7 @@ export class World {
   systemMicrophoneId = "default";
   joinRefusal: string | null = null;
   joinAnswer: { status: string } | null = null;
+  remoteProducers: Array<{ producerId: string; producerUserId: string; kind: Kind; type: string; paused: boolean }> = [];
   produceRoundTripMs = Number(process.env.IN_CALL_PRODUCE_RTT_MS ?? 0);
   roundTripsInFlight = 0;
   sent: Array<{ producer: string; source: string | null }> = [];
@@ -593,7 +594,7 @@ const SFU_ACKS: Record<string, (payload: Record<string, unknown>, world: World) 
     return {
       ...answerJoinTransports(world, payload.transports as { producer?: boolean; consumer?: boolean } | undefined),
       rtpCapabilities: RTP_CAPABILITIES,
-      existingProducers: [],
+      existingProducers: world.remoteProducers,
       hostUserId: "host#session",
       hostUserIds: ["host#session"],
       roomId: "test-room",
