@@ -81,18 +81,23 @@ describe("the pause between two attempts", () => {
   const attempts = Array.from({ length: 40 }, (_, index) => index + 1);
 
   it("grows from one second to three and never further, however long the outage", () => {
-    const longest = attempts.map((attempt) => reconnectPauseMs(attempt, () => 1));
+    const longest = attempts.map((attempt) => reconnectPauseMs(attempt, { random: () => 1 }));
     expect(longest.slice(0, 4)).toEqual([1_000, 2_000, 3_000, 3_000]);
     expect(Math.max(...longest)).toBe(3_000);
   });
 
   it("spreads the calls of a restarted server over at least half the pause", () => {
     for (const attempt of attempts) {
-      const shortest = reconnectPauseMs(attempt, () => 0);
-      const longest = reconnectPauseMs(attempt, () => 1);
+      const shortest = reconnectPauseMs(attempt, { random: () => 0 });
+      const longest = reconnectPauseMs(attempt, { random: () => 1 });
       expect(shortest).toBeGreaterThanOrEqual(500);
       expect(longest - shortest).toBe(longest / 2);
     }
+  });
+
+  it("counts from the start of the attempt, so one that took long is followed by the next at once", () => {
+    const pauseAfter = (tookMs: number) => reconnectPauseMs(3, { tookMs, random: () => 1 });
+    expect([0, 300, 2_000, 15_000].map(pauseAfter)).toEqual([3_000, 2_700, 1_000, 0]);
   });
 });
 
@@ -336,6 +341,7 @@ describe("the recovery a Retry starts fresh", () => {
     retryingForRoom: true,
     skipNextDelay: false,
     nextDelayOverrideMs: 4_000,
+    lastAttemptTookMs: 15_000,
     refreshIceServers: false,
     heldJoinInfoTried: false,
     mayReuseSocket: false,

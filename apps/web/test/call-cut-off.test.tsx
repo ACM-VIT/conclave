@@ -327,6 +327,17 @@ describe("the end of the attempts", () => {
     }
     expect(call.api.reconnectPhase).toBe("failed");
   });
+
+  it("is not reached in a rush when a gateway gives up at once", async () => {
+    const call = await inCall();
+    call.route = { status: 504, error: "Gateway timeout" };
+    call.joinRefusal = { error: "Server is draining" };
+    await call.dropSocket();
+    await call.advance(5_000);
+    const before = call.joinRequests.length;
+    await call.advance(30_000);
+    expect(call.joinRequests.length - before).toBeLessThanOrEqual(25);
+  });
 });
 
 describe("a hidden tab whose timers the browser runs once a minute", () => {

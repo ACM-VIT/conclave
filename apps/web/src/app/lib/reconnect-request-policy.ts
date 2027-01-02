@@ -63,10 +63,14 @@ export const resolveInFlightReconnectRequest = (
 
 export const reconnectPauseMs = (
   attempt: number,
-  random: () => number = Math.random,
+  { tookMs = 0, random = Math.random }: { tookMs?: number; random?: () => number } = {},
 ): number =>
-  Math.min(RECONNECT_MAX_DELAY_MS, RECONNECT_DELAY_MS * 2 ** (attempt - 1)) *
-  (0.5 + random() / 2);
+  Math.max(
+    0,
+    Math.min(RECONNECT_MAX_DELAY_MS, RECONNECT_DELAY_MS * 2 ** (attempt - 1)) *
+      (0.5 + random() / 2) -
+      tookMs,
+  );
 
 /**
  * What a reconnect run that is ending still owes. A Try again pressed while
@@ -258,6 +262,7 @@ export type ReconnectAttemptState = {
   retryingForRoom: boolean;
   skipNextDelay: boolean;
   nextDelayOverrideMs: number | null;
+  lastAttemptTookMs: number;
   refreshIceServers: boolean;
   heldJoinInfoTried: boolean;
   mayReuseSocket: boolean;
@@ -272,6 +277,7 @@ export const freshReconnectAttemptState = (
   retryingForRoom: false,
   skipNextDelay: request?.immediate === true,
   nextDelayOverrideMs: null,
+  lastAttemptTookMs: 0,
   refreshIceServers: request?.refreshIceServers === true,
   heldJoinInfoTried: request?.refreshIceServers === true,
   mayReuseSocket: true,

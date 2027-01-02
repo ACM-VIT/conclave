@@ -10345,7 +10345,8 @@ export function useMeetSocket({
         const delay =
           attemptState.skipNextDelay
             ? 0
-            : (attemptState.nextDelayOverrideMs ?? reconnectPauseMs(attempt));
+            : (attemptState.nextDelayOverrideMs ??
+              reconnectPauseMs(attempt, { tookMs: attemptState.lastAttemptTookMs }));
         attemptState.skipNextDelay = false;
         attemptState.nextDelayOverrideMs = null;
         reconnectAttemptsRef.current = attempt;
@@ -10372,6 +10373,7 @@ export function useMeetSocket({
           continue;
         }
 
+        const startedAt = Date.now();
         try {
           const reconnectRoomId = currentRoomIdRef.current;
           if (!reconnectRoomId) {
@@ -10502,7 +10504,7 @@ export function useMeetSocket({
           attemptState.lastError = err;
           const reconnectFailure = describeReconnectFailure(err);
           const failureKind = getReconnectFailureKind(err);
-          if (reconnectFailureKind(err) === "timeout") attemptState.nextDelayOverrideMs = 0;
+          attemptState.lastAttemptTookMs = Date.now() - startedAt;
           attemptState.retryingForRoom = false;
           let isRecoverable = failureKind !== "final";
           const usedHeldJoinInfo = lastJoinInfoSourceRef.current === "held";
