@@ -4,6 +4,8 @@ import {
   DIRECT_HEAD_START_MS,
   DIRECT_LAST_CHANCE_MS,
   openSfuSocket,
+  ASK_AGAIN_MS,
+  openSfuSocketAfterOutage,
   type SfuSocketRequest,
 } from "../src/app/lib/sfu-socket";
 
@@ -23,14 +25,18 @@ class FakeSocket {
   }
   connect() {
     this.connected = true;
+    this.isOpening = false;
     this.handlers.get("connect")?.();
   }
   fail(error: Error) {
     this.handlers.get("connect_error")?.(error);
   }
+  isOpening = true;
+  io = { engine: { transport: { close: () => (this.isOpening = false) } } };
   disconnect() {
-    this.connected = false;
     this.isClosed = true;
+    if (this.connected) this.isOpening = false;
+    this.connected = false;
   }
 }
 
@@ -185,5 +191,102 @@ describe("a server with a direct address too", () => {
     socketTo(DIRECT).connect();
     await pass(0);
     expect(outcome.value).toBe(socketTo(DIRECT));
+  });
+});
+
+it("really hangs up a dial that never opened, which socket.io leaves open and Chrome makes the next one wait for", async () => {
+  const outcome = open("");
+  leave.abort();
+  await pass(0);
+  expect(outcome.value).toBeInstanceOf(ConnectionCancelled);
+  expect(sockets[0].isOpening).toBe(false);
+});
+
+describe("dialling again after an outage", () => {
+  type Question = { url: string; signal: AbortSignal; answer: () => void; fail: () => void };
+  let questions: Question[];
+  const dialAgain = () => {
+    questions = [];
+    vi.stubGlobal("fetch", (url: URL, { signal }: { signal: AbortSignal }) =>
+      new Promise<void>((resolve, reject) => {
+        questions.push({ url: String(url), signal, answer: resolve, fail: () => reject(new TypeError("Failed to fetch")) });
+        signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+      }),
+    );
+    const outcome = { value: undefined as unknown };
+    openSfuSocketAfterOutage({ io, url: USUAL, token: "token", signal: leave.signal }).then(
+      (socket) => (outcome.value = socket),
+      (error: unknown) => (outcome.value = error),
+    );
+    return outcome;
+  };
+
+  it("asks the same address every two seconds beside one dial, and dials anew once it answers", async () => {
+    const outcome = dialAgain();
+    await pass(ASK_AGAIN_MS * 3);
+    expect(questions.map(({ url }) => url)).toEqual(Array(4).fill(`${USUAL}/health`));
+    expect(questions.map(({ signal }) => signal.aborted)).toEqual([true, true, true, false]);
+    expect(sockets).toHaveLength(1);
+
+    questions[3].answer();
+    await pass(0);
+    expect(sockets[0].isOpening).toBe(false);
+    expect(sockets).toHaveLength(2);
+    sockets[1].connect();
+    await pass(ASK_AGAIN_MS * 3);
+    expect(outcome.value).toBe(sockets[1]);
+    expect(questions).toHaveLength(4);
+  });
+
+  it("leaves a dial alone that is only slow, because the address answered when it began", async () => {
+    const outcome = dialAgain();
+    questions[0].answer();
+    await pass(ASK_AGAIN_MS * 4);
+    expect(questions).toHaveLength(1);
+    expect(sockets).toHaveLength(1);
+    sockets[0].connect();
+    await pass(0);
+    expect(outcome.value).toBe(sockets[0]);
+    expect(sockets[0].connected).toBe(true);
+  });
+
+  it("counts a question that could not be asked as no answer", async () => {
+    dialAgain();
+    questions[0].fail();
+    await pass(ASK_AGAIN_MS);
+    questions[1].answer();
+    await pass(0);
+    expect(sockets).toHaveLength(2);
+  });
+
+  it("asks nothing for somebody who left before the dial began", async () => {
+    leave.abort();
+    const outcome = dialAgain();
+    await pass(ASK_AGAIN_MS * 2);
+    expect(outcome.value).toBeInstanceOf(ConnectionCancelled);
+    expect(questions).toHaveLength(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("stops asking when the dial opens, is refused, or the person leaves", async () => {
+    const opened = dialAgain();
+    sockets[0].connect();
+    await pass(ASK_AGAIN_MS * 2);
+    expect(opened.value).toBe(sockets[0]);
+    expect(sockets[0].connected).toBe(true);
+    expect(questions).toHaveLength(1);
+
+    const refused = dialAgain();
+    sockets[1].fail(refusal("Invalid token"));
+    await pass(ASK_AGAIN_MS * 2);
+    expect(refused.value).toMatchObject({ message: "Invalid token" });
+    expect(questions).toHaveLength(1);
+
+    const left = dialAgain();
+    leave.abort();
+    await pass(ASK_AGAIN_MS * 2);
+    expect(left.value).toBeInstanceOf(ConnectionCancelled);
+    expect(sockets[2].isOpening).toBe(false);
+    expect(questions).toHaveLength(1);
   });
 });

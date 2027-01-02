@@ -1,4 +1,5 @@
 import { ROOM_LEASE_UNCONFIRMED_ERROR } from "@conclave/meeting-core/host-commands";
+import { RECONNECT_DELAY_MS, RECONNECT_MAX_DELAY_MS } from "./constants";
 import {
   advanceMediaPathRecovery,
   type MediaDirection,
@@ -8,6 +9,7 @@ import {
 
 export type ReconnectRequest = {
   immediate?: boolean;
+  networkIsBack?: boolean;
   userInitiated?: boolean;
   /**
    * Ask the join route for current ICE servers before rebuilding, so rebuilt
@@ -41,30 +43,34 @@ export const planMediaRebuildScope = (
 export type InFlightReconnectDecision = {
   markUserRetry: boolean;
   cancelBackoff: boolean;
+  redial: boolean;
   announceQueuedRetry: boolean;
 };
 
 export const resolveInFlightReconnectRequest = (
   request: ReconnectRequest | undefined,
-  context: { isWaitingForBackoff: boolean; canCancelBackoff: boolean },
+  context: { isPausing: boolean; isDialling: boolean },
 ): InFlightReconnectDecision => {
-  if (request?.userInitiated !== true) {
-    return {
-      markUserRetry: false,
-      cancelBackoff: false,
-      announceQueuedRetry: false,
-    };
-  }
-  const cancelBackoff =
-    request.immediate === true &&
-    context.isWaitingForBackoff &&
-    context.canCancelBackoff;
+  const markUserRetry = request?.userInitiated === true;
+  const cancelBackoff = request?.immediate === true && context.isPausing;
   return {
-    markUserRetry: true,
+    markUserRetry,
     cancelBackoff,
-    announceQueuedRetry: !cancelBackoff,
+    redial: request?.networkIsBack === true && !cancelBackoff && context.isDialling,
+    announceQueuedRetry: markUserRetry && !cancelBackoff,
   };
 };
+
+export const reconnectPauseMs = (
+  attempt: number,
+  { tookMs = 0, random = Math.random }: { tookMs?: number; random?: () => number } = {},
+): number =>
+  Math.max(
+    0,
+    Math.min(RECONNECT_MAX_DELAY_MS, RECONNECT_DELAY_MS * 2 ** (attempt - 1)) *
+      (0.5 + random() / 2) -
+      tookMs,
+  );
 
 /**
  * What a reconnect run that is ending still owes. A Try again pressed while
@@ -148,8 +154,6 @@ export type ReconnectFailureKind =
   | "final";
 
 export const ROOM_UNAVAILABLE_RETRY_WINDOW_MS = 60_000;
-const ROOM_UNAVAILABLE_RETRY_FIRST_DELAY_MS = 1_000;
-const ROOM_UNAVAILABLE_RETRY_MAX_DELAY_MS = 4_000;
 
 export const classifyReconnectFailure = ({
   message,
@@ -220,10 +224,7 @@ export const planRoomUnavailableRetry = ({
     ? { retry: false }
     : {
         retry: true,
-        delayMs: Math.min(
-          ROOM_UNAVAILABLE_RETRY_FIRST_DELAY_MS * 2 ** retries,
-          ROOM_UNAVAILABLE_RETRY_MAX_DELAY_MS,
-        ),
+        delayMs: reconnectPauseMs(retries + 1),
       };
 
 export type RoomWait = {
@@ -261,6 +262,7 @@ export type ReconnectAttemptState = {
   retryingForRoom: boolean;
   skipNextDelay: boolean;
   nextDelayOverrideMs: number | null;
+  lastAttemptTookMs: number;
   refreshIceServers: boolean;
   heldJoinInfoTried: boolean;
   mayReuseSocket: boolean;
@@ -275,6 +277,7 @@ export const freshReconnectAttemptState = (
   retryingForRoom: false,
   skipNextDelay: request?.immediate === true,
   nextDelayOverrideMs: null,
+  lastAttemptTookMs: 0,
   refreshIceServers: request?.refreshIceServers === true,
   heldJoinInfoTried: request?.refreshIceServers === true,
   mayReuseSocket: true,

@@ -23,12 +23,10 @@ import { toError } from "../lib/utils";
 import type { Socket } from "socket.io-client";
 import type { Device } from "mediasoup-client";
 import {
-  BACKGROUND_TRANSPORT_DISCONNECT_GRACE_MS,
+  JOIN_ROUTE_PATIENCE_MS,
   MAX_RECONNECT_ATTEMPTS,
   MEETS_ICE_SERVERS,
-  RECONNECT_DELAY_MS,
   SOCKET_TIMEOUT_MS,
-  TRANSPORT_DISCONNECT_GRACE_MS,
   PRODUCER_SYNC_INTERVAL_MS,
   buildMicrophoneOpusCodecOptions,
   buildScreenShareAudioOpusCodecOptions,
@@ -45,7 +43,14 @@ import {
 } from "../lib/joined-room";
 import type { AskForJoinInfo, JoinInfoAnswer } from "../lib/join-info-request";
 import type { EarlyConnections } from "../lib/early-connection";
-import { ConnectionCancelled, openSfuSocket } from "../lib/sfu-socket";
+import {
+  closeLine,
+  ConnectionCancelled,
+  DialAgain,
+  openSfuSocket,
+  openSfuSocketAfterOutage,
+} from "../lib/sfu-socket";
+import { createJoinLookup, type JoinLookup } from "../lib/join-lookup";
 import {
   awaitConfirmation,
   isLoadedFor,
@@ -75,6 +80,7 @@ import {
   planReconnectSettlement,
   planScopedRebuild,
   resolveInFlightReconnectRequest,
+  reconnectPauseMs,
   resolveReconnectStartAttempts,
   restartForUserRetry,
   type ReconnectAttemptState,
@@ -166,6 +172,8 @@ import {
   reconnectErrorMessage,
   reconnectFailureKind,
 } from "../lib/reconnect-failure";
+import { readTransport } from "../lib/call-hearing";
+import { withDeadline } from "../lib/with-deadline";
 import { presentingNow, ScreenShareTakenError } from "../lib/screen-share-taken";
 import { ServerError } from "../lib/server-error";
 import { telemetry } from "../lib/telemetry";
@@ -223,14 +231,10 @@ import {
   blockedMediaDirections,
   judgeReceiveRebuild,
   planMediaPathFailure,
-  planSilentPathStep,
   readMediaPathHealth,
-  describeConsumedStream,
-  receivePathExpectsMedia,
   streamShouldFlow,
-  type ConsumedStream,
-  INITIAL_SCREEN_SHARE_WATCH,
-  advanceScreenShareWatch,
+  INITIAL_ARRIVAL_WATCH,
+  advanceArrivalWatch,
   ownPacketCountsRequestFor,
   readSenderPacketCounts,
   senderPacketCountsRequestFor,
@@ -241,9 +245,8 @@ import {
   rtpBytesMoved,
   type PathEvidence,
   type SendingProducer,
-  screenPacketsGoMissing,
-  screenVideoAwaitingSenderCheck,
-  type ScreenShareWatch,
+  packetsGoMissing,
+  type ArrivalWatch,
   type SenderPacketCounts,
   resolveRebuildRelayOnly,
   takeDeferredRebuilds,
@@ -253,6 +256,7 @@ import {
   type DirectionRebuildResult,
   type ProducerListResult,
   MEDIA_PATH_STALL_MS,
+  MEDIA_PATH_STATS_DEADLINE_MS,
   MEDIA_PATH_VERIFY_MS,
   advanceMediaPathWatch,
   hasCarriedMedia,
@@ -267,7 +271,6 @@ import {
   type MediaPathReading,
   type MediaPathWatch,
 } from "../lib/media-path-recovery";
-import { readProducerScore } from "../lib/adaptive-consumer-score";
 import {
   NO_RUNTIME_ICE_SERVERS,
   applyJoinAnswerToIceServers,
@@ -329,6 +332,7 @@ import type {
   ConnectionQuality,
   ConnectionQualityStats,
 } from "./useConnectionQuality";
+import { useCallHearing } from "./useCallHearing";
 import type {
   ProducerTransportEnsureOptions,
   RequestMediaPermissionsOptions,
@@ -421,32 +425,15 @@ const RESUME_CONSUMER_MAX_ATTEMPTS = 6;
 const getResumeConsumerRetryDelayMs = (attempt: number): number =>
   Math.min(8000, 400 * 2 ** attempt) + Math.floor(Math.random() * 250);
 const HELD_JOIN_INFO_TTL_MS = 30000;
-const RESTART_ICE_ACK_TIMEOUT_MS = 5000;
 const END_ROOM_ACK_TIMEOUT_MS = 5000;
 const CALL_NOT_ENDED_MESSAGE = "The call hasn't ended. Try again.";
 const MEDIA_PATH_SAMPLE_INTERVAL_MS = 2500;
 const SENDER_PACKET_COUNT_TIMEOUT_MS = 2000;
 const MEDIA_PATH_PROOF_INTERVAL_MS = 1500;
-const MEDIA_PATH_STATS_DEADLINE_MS = 2000;
 const MEDIA_PATH_PROOF_SAMPLE_DEADLINE_MS = Math.max(
   SENDER_PACKET_COUNT_TIMEOUT_MS,
   MEDIA_PATH_STATS_DEADLINE_MS,
 );
-
-const withDeadline = <T,>(promise: Promise<T>, ms: number): Promise<T> =>
-  new Promise<T>((resolve, reject) => {
-    const timer = window.setTimeout(() => reject(new Error("timed out")), ms);
-    promise.then(
-      (value) => {
-        window.clearTimeout(timer);
-        resolve(value);
-      },
-      (error: unknown) => {
-        window.clearTimeout(timer);
-        reject(error instanceof Error ? error : new Error(String(error)));
-      },
-    );
-  });
 
 const NOT_ASKED: SenderPacketsReading = { asked: false };
 const PATH_NOT_CARRYING: PathProbeResult = { probe: "not-carrying", evidence: null };
@@ -460,9 +447,8 @@ const CLOSE_CONSUMER_MAX_ATTEMPTS = 4;
 const CLOSE_CONSUMER_ACK_TIMEOUT_MS = 2_500;
 const SCREEN_SHARE_FREEZE_KEYFRAME_REQUEST_COOLDOWN_MS = 2000;
 const SCREEN_SHARE_FOREGROUND_KEYFRAME_REQUEST_COOLDOWN_MS = 1200;
+const PATH_HEARD_CHECK_MS = 250;
 const FOREGROUND_RECOVERY_DELAY_MS = 150;
-const SUSPENDED_EVENT_LOOP_CHECK_MS = 5000;
-const SUSPENDED_EVENT_LOOP_GAP_MS = 30000;
 const isScreenShareVideoProducer = (
   producerInfo: Pick<ProducerInfo, "kind" | "type">,
 ): boolean => producerInfo.kind === "video" && producerInfo.type === "screen";
@@ -645,13 +631,6 @@ const getConnectionStatsNetworkProfile = (
   return "good";
 };
 
-const getTransportDisconnectGraceMs = (): number => {
-  if (typeof document !== "undefined" && document.visibilityState !== "visible") {
-    return BACKGROUND_TRANSPORT_DISCONNECT_GRACE_MS;
-  }
-  return TRANSPORT_DISCONNECT_GRACE_MS;
-};
-
 const isMeetingDocumentHidden = (): boolean =>
   typeof document !== "undefined" && document.visibilityState !== "visible";
 
@@ -828,19 +807,29 @@ const getUsableProducerTransport = (
   return transport;
 };
 
-const waitForTransportConnected = async (
+const waitUntilHeard = async (
   transport: Transport,
   timeoutMs: number,
 ): Promise<boolean> => {
   const deadline = Date.now() + timeoutMs;
+  let before = await readTransport(transport);
+  let countsChecks = false;
   while (!transport.closed && Date.now() < deadline) {
-    if (transport.connectionState === "connected") return true;
     await new Promise<void>((resolve) => {
-      window.setTimeout(resolve, 250);
+      window.setTimeout(resolve, PATH_HEARD_CHECK_MS);
     });
+    if (transport.closed) return false;
+    const now = await readTransport(transport);
+    if (now && before) {
+      countsChecks ||= now.asked > 0;
+      if (transport.connectionState === "connected" && now.heard > before.heard) return true;
+    }
+    before = now ?? before;
   }
-  return !transport.closed && transport.connectionState === "connected";
+  return !countsChecks && !transport.closed && transport.connectionState === "connected";
 };
+
+type IceRestartOutcome = "reconnected" | "not-reconnected" | "line-silent";
 
 class JoinRoomRedirectError extends Error {
   readonly redirectUrl: string;
@@ -1431,7 +1420,7 @@ export function useMeetSocket({
     null,
   );
   const pendingCameraCodecTransportResetEpochRef = useRef<number | null>(null);
-  const iceRestartsRef = useRef(new WeakMap<Transport, Promise<boolean>>());
+  const iceRestartsRef = useRef(new WeakMap<Transport, Promise<IceRestartOutcome>>());
   const intentionallyClosedTransportsRef = useRef<WeakSet<Transport>>(
     new WeakSet<Transport>(),
   );
@@ -1472,8 +1461,6 @@ export function useMeetSocket({
     cameraSessionRef,
     skipMutedMicWarmupRef,
     sessionIdRef,
-    producerTransportDisconnectTimeoutRef,
-    consumerTransportDisconnectTimeoutRef,
     pendingProducerRetryTimeoutRef,
     producerSyncIntervalRef,
   } = refs;
@@ -1790,6 +1777,7 @@ export function useMeetSocket({
     if (timeout !== null) window.clearTimeout(timeout);
     relayRefreshRef.current = { chain: null, timeout: null, inFlight: false };
   }, []);
+  useEffect(() => stopRelayRefresh, [stopRelayRefresh]);
 
   const relayUsableNow = useCallback(
     () =>
@@ -2394,15 +2382,6 @@ export function useMeetSocket({
       devicePreparationRef.current = null;
       pendingCameraCodecTransportResetEpochRef.current = null;
       skipMutedMicWarmupRef.current = false;
-      if (producerTransportDisconnectTimeoutRef.current) {
-        window.clearTimeout(producerTransportDisconnectTimeoutRef.current);
-        producerTransportDisconnectTimeoutRef.current = null;
-      }
-      if (consumerTransportDisconnectTimeoutRef.current) {
-        window.clearTimeout(consumerTransportDisconnectTimeoutRef.current);
-        consumerTransportDisconnectTimeoutRef.current = null;
-      }
-
       if (!preserveMeetingState) {
         dispatchParticipants({ type: "CLEAR_ALL" });
       }
@@ -2478,8 +2457,6 @@ export function useMeetSocket({
       videoProducerRef,
       userId,
       relayOnlyIceRef,
-      producerTransportDisconnectTimeoutRef,
-      consumerTransportDisconnectTimeoutRef,
       pendingProducerRetryTimeoutRef,
       producerSyncIntervalRef,
       consumeRetryAttemptsRef,
@@ -2619,6 +2596,7 @@ export function useMeetSocket({
 
   const stopReconnecting = useCallback(
     (error: MeetError) => {
+      cleanupRoomResources({ resetRoomId: false, preserveMeetingState: true });
       updateReconnectPhase("failed");
       if (isCardWaitingForCaptures() || !error.recoverable) {
         refuseEntry(error);
@@ -2627,7 +2605,7 @@ export function useMeetSocket({
       setMeetError(error);
       setConnectionState("error");
     },
-    [refuseEntry, setConnectionState, setMeetError, updateReconnectPhase],
+    [cleanupRoomResources, refuseEntry, setConnectionState, setMeetError, updateReconnectPhase],
   );
 
   const finishLocalRoomEnded = useCallback(() => {
@@ -4050,64 +4028,92 @@ export function useMeetSocket({
     [pendingProducerRetryTimeoutRef],
   );
 
+  const recoverActiveMeetingRef = useRef<
+    (reason: "online" | "foreground" | "woke up") => void
+  >(() => {});
+  const recoverPathRef = useRef<
+    (
+      direction: "producer" | "consumer",
+      transport: Transport,
+      reason: string,
+    ) => Promise<void>
+  >(async () => {});
+  const { isCallCutOff, listenToLine, noteLineQuestion } = useCallHearing({
+    producerTransportRef,
+    consumerTransportRef,
+    socketRef,
+    isInCall: () =>
+      !intentionalDisconnectRef.current && currentRoomIdRef.current !== null,
+    isRebuilding: () => reconnectInFlightRef.current,
+    onSilentPath: (direction, transport) => {
+      void recoverPathRef.current(direction, transport, `The ${direction} transport went silent`);
+    },
+    onLineLost: (socket) => {
+      console.warn("[Meets] The server does not answer; closing its connection.");
+      closeLine(socket);
+      if (!socket.connected) void handleReconnectRef.current?.({ immediate: true });
+    },
+    onPathHeardAgain: () => {
+      if (!reconnectInFlightRef.current) return;
+      void handleReconnectRef.current?.({ immediate: true, networkIsBack: true });
+    },
+    onWake: () => recoverActiveMeetingRef.current("woke up"),
+  });
+
   const attemptIceRestart = useCallback(
     async (
       transportKind: "producer" | "consumer",
       transport: Transport,
-    ): Promise<boolean> => {
+    ): Promise<IceRestartOutcome> => {
       const isCurrent = () =>
         !transport.closed &&
         transport ===
           (transportKind === "producer"
             ? producerTransportRef.current
             : consumerTransportRef.current);
-      if (!isCurrent()) return false;
+      if (!isCurrent()) return "not-reconnected";
 
       const existingRestart = iceRestartsRef.current.get(transport);
       if (existingRestart) return existingRestart;
 
       const socket = socketRef.current;
-      if (!socket || !socket.connected) return false;
+      if (!socket?.connected) return "line-silent";
 
-      const restartPromise: Promise<boolean> = (async () => {
-        try {
-          const response = await new Promise<RestartIceResponse>(
-            (resolve, reject) => {
-              let settled = false;
-              const timeoutId = window.setTimeout(() => {
-                if (settled) return;
-                settled = true;
-                reject(new Error("restartIce acknowledgement timeout"));
-              }, RESTART_ICE_ACK_TIMEOUT_MS);
-              socket.emit(
-                "restartIce",
-                { transport: transportKind, transportId: transport.id },
-                (res: RestartIceResponse | { error: string }) => {
-                  if (settled) return;
-                  settled = true;
-                  window.clearTimeout(timeoutId);
-                  if ("error" in res) {
-                    reject(new ServerError(res.error));
-                  } else {
-                    resolve(res);
-                  }
-                },
-              );
+      const askForIceRestart = () =>
+        new Promise<RestartIceResponse | null>((resolve, reject) => {
+          const stopWaiting = () => {
+            socket.off("disconnect", noAnswer);
+            transport.observer.off("close", noAnswer);
+          };
+          const noAnswer = () => {
+            stopWaiting();
+            resolve(null);
+          };
+          socket.once("disconnect", noAnswer);
+          transport.observer.once("close", noAnswer);
+          noteLineQuestion();
+          socket.emit(
+            "restartIce",
+            { transport: transportKind, transportId: transport.id },
+            (answer: RestartIceResponse | { error: string }) => {
+              stopWaiting();
+              if ("error" in answer) reject(new ServerError(answer.error));
+              else resolve(answer);
             },
           );
+        });
 
-          if (!isCurrent()) return false;
+      const restartPromise: Promise<IceRestartOutcome> = (async () => {
+        try {
+          const answer = await askForIceRestart();
+          if (!isCurrent()) return "not-reconnected";
+          if (!answer) return "line-silent";
           await withDeadline(
-            transport.restartIce({ iceParameters: response.iceParameters }),
+            transport.restartIce({ iceParameters: answer.iceParameters }),
             MEDIA_PATH_VERIFY_MS,
           );
-          // The acknowledgement only means new credentials were exchanged.
-          // The restart worked if the transport is connected again.
-          const connected = await waitForTransportConnected(
-            transport,
-            MEDIA_PATH_VERIFY_MS,
-          );
-          if (connected) {
+          const isHeard = await waitUntilHeard(transport, MEDIA_PATH_VERIFY_MS);
+          if (isHeard) {
             console.info(
               `[Meets] ${transportKind} transport ICE restart succeeded.`,
             );
@@ -4116,7 +4122,7 @@ export function useMeetSocket({
               `[Meets] ${transportKind} transport did not reconnect after an ICE restart.`,
             );
           }
-          return connected;
+          return isHeard ? "reconnected" : "not-reconnected";
         } catch (err) {
           logCallError(
             transportKind === "producer"
@@ -4124,7 +4130,7 @@ export function useMeetSocket({
               : "[Meets] Consumer transport ICE restart failed",
             err,
           );
-          return false;
+          return "not-reconnected";
         } finally {
           iceRestartsRef.current.delete(transport);
         }
@@ -4133,8 +4139,29 @@ export function useMeetSocket({
       iceRestartsRef.current.set(transport, restartPromise);
       return restartPromise;
     },
-    [socketRef, producerTransportRef, consumerTransportRef],
+    [socketRef, producerTransportRef, consumerTransportRef, noteLineQuestion],
   );
+
+  const recoverPath = useCallback(
+    async (
+      direction: "producer" | "consumer",
+      transport: Transport,
+      reason: string,
+    ): Promise<void> => {
+      if (intentionalDisconnectRef.current) return;
+      if (mediaPathRecoveryRef.current[direction].escalation !== null) return;
+      if ((await attemptIceRestart(direction, transport)) !== "not-reconnected") return;
+      if (intentionalDisconnectRef.current) return;
+      escalateMediaPathFailure(direction, transport, {
+        reason,
+        silentWhileConnected: false,
+      });
+    },
+    [attemptIceRestart, escalateMediaPathFailure, intentionalDisconnectRef],
+  );
+  useEffect(() => {
+    recoverPathRef.current = recoverPath;
+  }, [recoverPath]);
 
   const createProducerTransport = useCallback(
     async (
@@ -4244,60 +4271,9 @@ export function useMeetSocket({
           setIsSendPathOpen(state === "connected");
         }
         if (state === "connected") {
-          if (producerTransportDisconnectTimeoutRef.current) {
-            window.clearTimeout(
-              producerTransportDisconnectTimeoutRef.current,
-            );
-            producerTransportDisconnectTimeoutRef.current = null;
-          }
           noteMediaPathConnected("producer", transport);
-          return;
-        }
-
-        if (state === "disconnected") {
-          if (
-            !intentionalDisconnectRef.current &&
-            !producerTransportDisconnectTimeoutRef.current
-          ) {
-            producerTransportDisconnectTimeoutRef.current =
-              window.setTimeout(() => {
-                producerTransportDisconnectTimeoutRef.current = null;
-                if (
-                  !intentionalDisconnectRef.current &&
-                  transport.connectionState === "disconnected"
-                ) {
-                  void attemptIceRestart("producer", transport).then((restarted) => {
-                    if (!restarted) {
-                      escalateMediaPathFailure("producer", transport, {
-                        reason: "Producer transport interrupted",
-                        silentWhileConnected: false,
-                      });
-                    }
-                  });
-                }
-              }, getTransportDisconnectGraceMs());
-          }
-          return;
-        }
-
-        if (producerTransportDisconnectTimeoutRef.current) {
-          window.clearTimeout(
-            producerTransportDisconnectTimeoutRef.current,
-          );
-          producerTransportDisconnectTimeoutRef.current = null;
-        }
-
-        if (state === "failed") {
-          if (!intentionalDisconnectRef.current) {
-            void attemptIceRestart("producer", transport).then((restarted) => {
-              if (!restarted) {
-                escalateMediaPathFailure("producer", transport, {
-                  reason: "Producer transport failed",
-                  silentWhileConnected: false,
-                });
-              }
-            });
-          }
+        } else if (state === "failed") {
+          void recoverPath("producer", transport, "Producer transport failed");
         } else if (state === "closed") {
           if (!intentionalDisconnectRef.current) {
             setMeetError({
@@ -4317,8 +4293,7 @@ export function useMeetSocket({
       setMeetError,
       handleReconnectRef,
       intentionalDisconnectRef,
-      producerTransportDisconnectTimeoutRef,
-      attemptIceRestart,
+      recoverPath,
       escalateMediaPathFailure,
       noteMediaPathConnected,
       resolveIceTransportPolicy,
@@ -4492,62 +4467,10 @@ export function useMeetSocket({
           return;
         }
         if (state === "connected") {
-          if (consumerTransportDisconnectTimeoutRef.current) {
-            window.clearTimeout(
-              consumerTransportDisconnectTimeoutRef.current,
-            );
-            consumerTransportDisconnectTimeoutRef.current = null;
-          }
           noteMediaPathConnected("consumer", transport);
-          return;
-        }
-
-        if (state === "disconnected") {
-          if (
-            !intentionalDisconnectRef.current &&
-            !consumerTransportDisconnectTimeoutRef.current
-          ) {
-            consumerTransportDisconnectTimeoutRef.current =
-              window.setTimeout(() => {
-                consumerTransportDisconnectTimeoutRef.current = null;
-                if (
-                  !intentionalDisconnectRef.current &&
-                  transport.connectionState === "disconnected"
-                ) {
-                  void attemptIceRestart("consumer", transport).then((restarted) => {
-                    if (!restarted) {
-                      escalateMediaPathFailure("consumer", transport, {
-                        reason: "Consumer transport interrupted",
-                        silentWhileConnected: false,
-                      });
-                    }
-                  });
-                }
-              }, getTransportDisconnectGraceMs());
-          }
-          return;
-        }
-
-        if (consumerTransportDisconnectTimeoutRef.current) {
-          window.clearTimeout(
-            consumerTransportDisconnectTimeoutRef.current,
-          );
-          consumerTransportDisconnectTimeoutRef.current = null;
-        }
-
-        if (state === "failed") {
-          if (!intentionalDisconnectRef.current) {
-            void attemptIceRestart("consumer", transport).then((restarted) => {
-              if (!restarted) {
-                escalateMediaPathFailure("consumer", transport, {
-                  reason: "Consumer transport failed",
-                  silentWhileConnected: false,
-                });
-              }
-            });
-          }
-        }
-        if (state === "closed") {
+        } else if (state === "failed") {
+          void recoverPath("consumer", transport, "Consumer transport failed");
+        } else if (state === "closed") {
           if (!intentionalDisconnectRef.current) {
             void handleReconnectRef.current?.();
           }
@@ -4560,8 +4483,7 @@ export function useMeetSocket({
       consumerTransportRef,
       handleReconnectRef,
       intentionalDisconnectRef,
-      consumerTransportDisconnectTimeoutRef,
-      attemptIceRestart,
+      recoverPath,
       escalateMediaPathFailure,
       noteMediaPathConnected,
       resolveIceTransportPolicy,
@@ -6599,32 +6521,26 @@ export function useMeetSocket({
   // moves, without ever reporting a failure. Sample both transports and start
   // the recovery a reported failure would get.
   useEffect(() => {
-    // A direction's watch lasts as long as its transport, with the relay its
-    // last sample had selected. The note that its silence was logged as the
-    // senders' doing also clears once media moves.
     const watched: Record<
       "producer" | "consumer",
       {
         transport: Transport | null;
         watch: MediaPathWatch;
         relayBytes: Record<string, number> | null;
-        reportedRemoteSilence: boolean;
-        screen: ScreenShareWatch;
+        arrivals: ArrivalWatch;
       }
     > = {
       producer: {
         transport: null,
         watch: INITIAL_MEDIA_PATH_WATCH,
         relayBytes: null,
-        reportedRemoteSilence: false,
-        screen: INITIAL_SCREEN_SHARE_WATCH,
+        arrivals: INITIAL_ARRIVAL_WATCH,
       },
       consumer: {
         transport: null,
         watch: INITIAL_MEDIA_PATH_WATCH,
         relayBytes: null,
-        reportedRemoteSilence: false,
-        screen: INITIAL_SCREEN_SHARE_WATCH,
+        arrivals: INITIAL_ARRIVAL_WATCH,
       },
     };
     // Transports seen carrying media. Connecting alone does not count: a path
@@ -6653,41 +6569,24 @@ export function useMeetSocket({
           producer.track.enabled &&
           !producer.track.muted,
       );
-    const consumedStreams = (): Array<{
-      producerId: string;
-      consumerId: string;
-      stream: ConsumedStream;
-    }> => {
-      const streams: Array<{
-        producerId: string;
-        consumerId: string;
-        stream: ConsumedStream;
-      }> = [];
-      for (const [producerId, consumer] of consumersRef.current) {
-        if (consumer.closed) continue;
-        streams.push({
-          producerId,
-          consumerId: consumer.id,
-          stream: describeConsumedStream({
-            kind: consumer.kind,
-            source:
-              producerMapRef.current.get(producerId)?.type === "screen"
-                ? "screen"
-                : "webcam",
-            consumerPaused: consumer.paused,
-            adaptivelyPaused:
-              adaptivelyPausedConsumerProducerIdsRef.current.has(producerId),
-            producerPausedHere:
-              producerPausedStateRef.current.get(producerId) === true ||
-              visibleParticipantReconnectingIdsRef.current.has(
-                producerMapRef.current.get(producerId)?.userId ?? "",
-              ),
-            server: consumerTelemetryRef.current.get(producerId),
-          }),
+    const isConsuming = (): boolean =>
+      [...consumersRef.current.values()].some(({ closed }) => !closed);
+    const awaitedConsumerIds = (): string[] =>
+      [...consumersRef.current].flatMap(([producerId, consumer]) => {
+        if (consumer.closed) return [];
+        const shouldFlow = streamShouldFlow({
+          consumerPaused: consumer.paused,
+          adaptivelyPaused:
+            adaptivelyPausedConsumerProducerIdsRef.current.has(producerId),
+          producerPausedHere:
+            producerPausedStateRef.current.get(producerId) === true ||
+            visibleParticipantReconnectingIdsRef.current.has(
+              producerMapRef.current.get(producerId)?.userId ?? "",
+            ),
+          server: consumerTelemetryRef.current.get(producerId),
         });
-      }
-      return streams;
-    };
+        return shouldFlow ? [consumer.id] : [];
+      });
     const published = (): PublishedStream[] =>
       (
         [
@@ -6722,19 +6621,14 @@ export function useMeetSocket({
       kind === "producer"
         ? sendPathExpectation(published(), connected)
         : {
-            expectsMedia:
-              receivePathExpectsMedia(
-                consumedStreams().map(({ stream }) => stream),
-                connected,
-              ) ||
-              (connected && screenPacketsGoMissing(watched.consumer.screen)),
+            expectsMedia: connected
+              ? packetsGoMissing(watched.consumer.arrivals)
+              : isConsuming(),
             framesOptional: false,
           };
 
-    const screenSenderPackets = async (): Promise<SenderPacketsReading> => {
-      const request = senderPacketCountsRequestFor(
-        screenVideoAwaitingSenderCheck(consumedStreams(), true),
-      );
+    const senderPackets = async (): Promise<SenderPacketsReading> => {
+      const request = senderPacketCountsRequestFor(awaitedConsumerIds());
       const socket = socketRef.current;
       if (
         !request ||
@@ -6805,13 +6699,6 @@ export function useMeetSocket({
       };
     };
 
-    const expectedConsumerProducerScores = (): Array<number | null> =>
-      consumedStreams()
-        .filter(({ stream }) => streamShouldFlow(stream))
-        .map(({ producerId }) =>
-          readProducerScore(consumerTelemetryRef.current.get(producerId)?.score),
-        );
-
     // Restarts ICE on a path that says connected but carries nothing, and
     // reports whether media moved again within the check window. A path that
     // never carried media is not restarted; it goes straight to a rebuild.
@@ -6823,7 +6710,9 @@ export function useMeetSocket({
       if (!carriedMediaOnce.has(transport)) return notRecovered;
       try {
         const before = (await readPath(kind, transport)).reading;
-        if (!(await attemptIceRestart(kind, transport))) return notRecovered;
+        const outcome = await attemptIceRestart(kind, transport);
+        if (outcome === "line-silent") return { verdict: "line-silent", evidence: null };
+        if (outcome === "not-reconnected") return notRecovered;
         const halfWindow = () =>
           new Promise<void>((resolve) =>
             window.setTimeout(resolve, MEDIA_PATH_FLOW_CHECK_MS / 2),
@@ -6831,7 +6720,7 @@ export function useMeetSocket({
         await halfWindow();
         const sentBefore =
           kind === "consumer" && !transport.closed
-            ? await screenSenderPackets()
+            ? await senderPackets()
             : NOT_ASKED;
         const ownBefore =
           kind === "producer" && !transport.closed ? await ownPackets() : NOT_ASKED;
@@ -6850,7 +6739,7 @@ export function useMeetSocket({
           : expectation(kind, transport.connectionState === "connected");
         const sentAfter =
           now !== null && kind === "consumer"
-            ? await screenSenderPackets()
+            ? await senderPackets()
             : NOT_ASKED;
         const ownAfter =
           now !== null && kind === "producer" ? await ownPackets() : NOT_ASKED;
@@ -6918,7 +6807,7 @@ export function useMeetSocket({
         entry.transport = transport ?? null;
         entry.watch = INITIAL_MEDIA_PATH_WATCH;
         entry.relayBytes = null;
-        entry.screen = INITIAL_SCREEN_SHARE_WATCH;
+        entry.arrivals = INITIAL_ARRIVAL_WATCH;
         return;
       }
       // A new transport starts a fresh watch, and this sample already counts
@@ -6926,9 +6815,8 @@ export function useMeetSocket({
       if (entry.transport !== transport) {
         entry.transport = transport;
         entry.watch = INITIAL_MEDIA_PATH_WATCH;
-        entry.reportedRemoteSilence = false;
         entry.relayBytes = null;
-        entry.screen = INITIAL_SCREEN_SHARE_WATCH;
+        entry.arrivals = INITIAL_ARRIVAL_WATCH;
       }
 
       const generation = reconnectGenerationRef.current;
@@ -6942,8 +6830,6 @@ export function useMeetSocket({
         generation === reconnectGenerationRef.current &&
         !intentionalDisconnectRef.current;
       const connectedNow = transport.connectionState === "connected";
-      const sender =
-        kind === "consumer" && connectedNow ? await screenSenderPackets() : NOT_ASKED;
       const own = kind === "producer" && connectedNow ? await ownPackets() : NOT_ASKED;
       if (!sampled()) return;
       let reading: MediaPathReading;
@@ -6956,17 +6842,21 @@ export function useMeetSocket({
         return;
       }
       if (!sampled()) return;
-      entry.screen =
-        transport.connectionState === "connected" && sender.asked
-          ? advanceScreenShareWatch(entry.screen, {
-              ...sender,
-              received: rtpBytesMoved(entry.watch.lastReading, reading) > 0,
-            })
-          : INITIAL_SCREEN_SHARE_WATCH;
+      const isQuiet =
+        kind === "consumer" &&
+        connectedNow &&
+        entry.watch.lastReading !== null &&
+        rtpBytesMoved(entry.watch.lastReading, reading) === 0;
+      const sender = isQuiet ? await senderPackets() : NOT_ASKED;
+      if (!sampled()) return;
+      entry.arrivals = sender.asked
+        ? advanceArrivalWatch(entry.arrivals, { ...sender, at: Date.now() })
+        : INITIAL_ARRIVAL_WATCH;
 
       const result = advanceMediaPathWatch(entry.watch, {
         ...reading,
         ...expectation(kind, transport.connectionState === "connected"),
+        missingSince: entry.arrivals.quietSince,
         at: Date.now(),
         connectionState: transport.connectionState,
         sending:
@@ -6992,7 +6882,6 @@ export function useMeetSocket({
       });
       entry.relayBytes = relayBytes;
       if (noteDeliveryProof(kind, transport, result.evidence)) {
-        entry.reportedRemoteSilence = false;
         // Only a relay seen carrying media replaces the one that worked
         // before; a newer relay that merely connected stays on probation.
         const carrier = provenRelayUrl
@@ -7013,29 +6902,13 @@ export function useMeetSocket({
       if (result.stalledForMs < MEDIA_PATH_STALL_MS || reconnectInFlightRef.current) return;
 
       entry.watch = INITIAL_MEDIA_PATH_WATCH;
-      entry.screen = INITIAL_SCREEN_SHARE_WATCH;
+      entry.arrivals = INITIAL_ARRIVAL_WATCH;
       const isSilentWhileConnected =
         result.condition === "connected-without-media";
       if (isSilentWhileConnected && kind === "consumer") {
         void syncProducersRef.current();
       }
       const stalledSeconds = Math.round(result.stalledForMs / 1000);
-      if (
-        isSilentWhileConnected &&
-        planSilentPathStep({
-          direction: kind,
-          expectedProducerScores:
-            kind === "consumer" ? expectedConsumerProducerScores() : [],
-        }) === "remote-not-sending"
-      ) {
-        if (!entry.reportedRemoteSilence) {
-          entry.reportedRemoteSilence = true;
-          console.warn(
-            `[Meets] ${kind} transport has carried no media for ${stalledSeconds}s, and its senders report sending nothing.`,
-          );
-        }
-        return;
-      }
       console.warn(
         `[Meets] ${kind} transport has carried no media for ${stalledSeconds}s (${result.condition}).`,
       );
@@ -7064,9 +6937,11 @@ export function useMeetSocket({
       }
       // An ICE restart can revive a path that carried media before. One that
       // never did needs different candidates, so go straight to a rebuild.
-      const restarted =
-        carriedMediaOnce.has(transport) && (await attemptIceRestart(kind, transport));
-      if (restarted) {
+      const restart = carriedMediaOnce.has(transport)
+        ? await attemptIceRestart(kind, transport)
+        : "not-reconnected";
+      if (restart === "line-silent") return;
+      if (restart === "reconnected") {
         if (kind === "consumer") void syncProducersRef.current();
         return;
       }
@@ -7654,75 +7529,33 @@ export function useMeetSocket({
   }, [pendingProducersRef, consumeProducer, producerMapRef]);
 
   const recoverActiveMeeting = useCallback(
-    (reason: "online" | "foreground") => {
+    (reason: "online" | "foreground" | "woke up") => {
       if (intentionalDisconnectRef.current) return;
       if (!currentRoomIdRef.current) return;
 
-      const socket = socketRef.current;
-      const producerState = producerTransportRef.current?.connectionState;
-      const consumerState = consumerTransportRef.current?.connectionState;
-      const hasTerminalTransportFailure = [producerState, consumerState].some(
-        (state) => state === "closed" || state === "failed",
+      const transports = [
+        ["producer", producerTransportRef.current],
+        ["consumer", consumerTransportRef.current],
+      ] as const;
+      const hasTerminalTransportFailure = transports.some(
+        ([, transport]) =>
+          transport?.connectionState === "closed" ||
+          transport?.connectionState === "failed",
       );
 
-      if (!socket?.connected || hasTerminalTransportFailure) {
+      if (!socketRef.current?.connected || hasTerminalTransportFailure) {
         console.info(`[Meets] ${reason} recovery triggered reconnect.`);
-        void handleReconnectRef.current?.();
-        return;
-      }
-
-      const disconnectedTransportKinds: Array<"producer" | "consumer"> = [];
-      if (producerState === "disconnected") {
-        disconnectedTransportKinds.push("producer");
-      }
-      if (consumerState === "disconnected") {
-        disconnectedTransportKinds.push("consumer");
-      }
-
-      if (disconnectedTransportKinds.length > 0) {
-        console.info(`[Meets] ${reason} recovery restarting ICE.`, {
-          transports: disconnectedTransportKinds,
-        });
-        const currentTransport = (kind: "producer" | "consumer") =>
-          kind === "producer"
-            ? producerTransportRef.current
-            : consumerTransportRef.current;
-        const generation = reconnectGenerationRef.current;
-        const restartedTransports = disconnectedTransportKinds.flatMap((direction) => {
-          const transport = currentTransport(direction);
-          return transport ? [{ direction, transport }] : [];
-        });
-        void Promise.all(
-          restartedTransports.map(({ direction, transport }) => attemptIceRestart(direction, transport)),
-        ).then((results) => {
-          if (intentionalDisconnectRef.current || generation !== reconnectGenerationRef.current) return;
-          // A transport replaced on purpose while its restart was checked
-          // says nothing about the path in use now.
-          const failedPaths = restartedTransports.flatMap(
-            ({ direction, transport }, index) =>
-              !results[index] && transport === currentTransport(direction) && !transport.closed
-                ? [{ direction, transportId: transport.id, generation }]
-                : [],
-          );
-          if (failedPaths.length === 0) {
-            void syncProducers()
-              .then(() => flushPendingProducers())
-              .catch((error) => {
-                console.warn(
-                  `[Meets] ${reason} producer sync failed after ICE restart:`,
-                  error,
-                );
-              });
-            return;
-          }
-          void handleReconnectRef.current?.({
-            refreshIceServers: true,
-            failedPath: failedPaths.length === 1 ? failedPaths[0] : undefined,
-          });
+        void handleReconnectRef.current?.({
+          immediate: true,
+          networkIsBack: reason !== "foreground",
         });
         return;
       }
 
+      for (const [direction, transport] of transports) {
+        if (transport?.connectionState !== "disconnected") continue;
+        void recoverPath(direction, transport, `The ${direction} transport was interrupted`);
+      }
       void syncProducers()
         .then(() => flushPendingProducers())
         .catch((error) => {
@@ -7734,13 +7567,17 @@ export function useMeetSocket({
       currentRoomIdRef,
       flushPendingProducers,
       handleReconnectRef,
-      attemptIceRestart,
       intentionalDisconnectRef,
       producerTransportRef,
+      recoverPath,
       socketRef,
       syncProducers,
     ],
   );
+
+  useEffect(() => {
+    recoverActiveMeetingRef.current = recoverActiveMeeting;
+  }, [recoverActiveMeeting]);
 
   const requestForegroundScreenShareKeyFrames = useCallback(() => {
     const socket = socketRef.current;
@@ -8044,6 +7881,13 @@ export function useMeetSocket({
               joinOptionsRef.current = { ...joinOptionsRef.current, ownSeats: undefined };
               currentRoomIdRef.current = targetRoomId;
               serverRoomIdRef.current = response.roomId ?? targetRoomId;
+              if (!getFirstLiveTrack(screenShareStreamRef.current?.getVideoTracks() ?? [])) {
+                const isStillThere = (shareId: string) =>
+                  response.existingProducers.some(({ producerId }) => producerId === shareId);
+                setActiveScreenShareId((shareId) =>
+                  shareId !== null && isStillThere(shareId) ? shareId : null,
+                );
+              }
               setIsRoomLocked(response.isLocked ?? false);
               setMeetingConfig({
                 requiresInviteCode: response.meetingRequiresInviteCode ?? false,
@@ -8361,6 +8205,7 @@ export function useMeetSocket({
         sfuUrlOverride?: string;
         /** Set by a reconnect. The first join always asks the join route. */
         reconnectJoinInfo?: "held-first" | "fresh-first";
+        joinLookup?: JoinLookup<JoinInfo>;
       },
     ): Promise<Socket> => {
       const connectionGeneration = reconnectGenerationRef.current;
@@ -8443,29 +8288,43 @@ export function useMeetSocket({
             });
             lastJoinInfoSourceRef.current =
               !cachedToken && joinInfoPlan.source === "held" ? "held" : "fresh";
+            const fallback = joinInfoPlan.source === "fresh" ? joinInfoPlan.fallback : null;
+            const joinLookup = options?.joinLookup ?? createJoinLookup<JoinInfo>();
+            request.signal.addEventListener("abort", joinLookup.drop, { once: true });
+            const askJoinRoute = async (): Promise<JoinInfo> => {
+              const answer = await joinLookup
+                .ask(
+                  (signal) =>
+                    getJoinInfo(roomIdForJoin, sessionIdRef.current, {
+                      user,
+                      isHost: isAdmin,
+                      joinMode,
+                      signal,
+                    }),
+                  fallback ? JOIN_ROUTE_PATIENCE_MS : null,
+                )
+                .catch((error: unknown) => {
+                  if (
+                    !fallback ||
+                    request.signal.aborted ||
+                    getReconnectFailureKind(error) !== "transient"
+                  ) {
+                    throw error;
+                  }
+                  console.warn("[Meets] Join route unreachable:", error);
+                  return null;
+                });
+              if (answer) return answer;
+              if (!fallback) throw new Error("The join route gave no answer");
+              console.warn("[Meets] Reconnecting with the held SFU token.");
+              lastJoinInfoSourceRef.current = "held";
+              return fallback;
+            };
             const tokenPromise = cachedToken
               ? Promise.resolve(cachedToken)
               : joinInfoPlan.source === "held"
                 ? Promise.resolve(joinInfoPlan.joinInfo)
-                : getJoinInfo(roomIdForJoin, sessionIdRef.current, {
-                    user,
-                    isHost: isAdmin,
-                    joinMode,
-                    signal: request.signal,
-                  }).catch((error: unknown) => {
-                    if (
-                      !joinInfoPlan.fallback ||
-                      getReconnectFailureKind(error) !== "transient"
-                    ) {
-                      throw error;
-                    }
-                    console.warn(
-                      "[Meets] Join route unreachable; reconnecting with the held SFU token:",
-                      error,
-                    );
-                    lastJoinInfoSourceRef.current = "held";
-                    return joinInfoPlan.fallback;
-                  });
+                : askJoinRoute();
 
             const [joinInfo, { io }] = await Promise.all([
               tokenPromise,
@@ -8505,7 +8364,7 @@ export function useMeetSocket({
             earlyUseRef.current = earlySocket ? "socket" : answerInHand?.cameEarly ? "answer" : null;
             const socket =
               earlySocket ??
-              (await openSfuSocket({
+              (await (options?.reconnectJoinInfo ? openSfuSocketAfterOutage : openSfuSocket)({
                 io,
                 url: sfuUrlOverride ?? sfuUrl,
                 directUrl: sfuUrlOverride ? undefined : directSfuUrl,
@@ -8562,6 +8421,7 @@ export function useMeetSocket({
                 setConnectionState("disconnected");
               }
             });
+            listenToLine(socket);
 
             onLive("roomClosed", ({ reason }: { reason: string }) => {
               console.info("[Meets] Room closed:", reason);
@@ -10093,7 +9953,8 @@ export function useMeetSocket({
             resolve(socket);
           } catch (err) {
             if (!isWanted()) {
-              reject(new ConnectionCancelled());
+              const reason: unknown = request.signal.reason;
+              reject(reason instanceof DialAgain ? reason : new ConnectionCancelled());
               return;
             }
             // Adopting the identity the token names is the expected way in:
@@ -10124,6 +9985,8 @@ export function useMeetSocket({
             });
             setConnectionState("error");
             reject(toError(err));
+          } finally {
+            if (connectionRequestRef.current === request) connectionRequestRef.current = null;
           }
         })();
       });
@@ -10351,9 +10214,10 @@ export function useMeetSocket({
       noteEscalation("escalation-settled");
       const cancelBackoff = reconnectBackoffCancelRef.current;
       const decision = resolveInFlightReconnectRequest(options, {
-        isWaitingForBackoff: reconnectPhaseRef.current === "waiting",
-        canCancelBackoff: Boolean(cancelBackoff),
+        isPausing: Boolean(cancelBackoff),
+        isDialling: !socketRef.current?.connected,
       });
+      if (decision.redial) connectionRequestRef.current?.abort(new DialAgain());
       if (decision.markUserRetry) {
         manualReconnectRetryRequestedRef.current = true;
       }
@@ -10371,6 +10235,7 @@ export function useMeetSocket({
     let attemptState = freshReconnectAttemptState(options);
     let rejoined = false;
     let signalingIntact = false;
+    const joinLookup = createJoinLookup<JoinInfo>();
     const applyRequestedRelayPolicy = (budget: RelayRefreshBudget) => {
       const relayOnly = resolveRebuildRelayOnly({
         requested: attemptState.relayOnlyRequest !== null,
@@ -10497,10 +10362,11 @@ export function useMeetSocket({
           );
         }
         const attempt = reconnectAttemptsRef.current + 1;
-        const delay = attemptState.skipNextDelay
-          ? 0
-          : (attemptState.nextDelayOverrideMs ??
-            RECONNECT_DELAY_MS * 2 ** (attempt - 1));
+        const delay =
+          attemptState.skipNextDelay
+            ? 0
+            : (attemptState.nextDelayOverrideMs ??
+              reconnectPauseMs(attempt, { tookMs: attemptState.lastAttemptTookMs }));
         attemptState.skipNextDelay = false;
         attemptState.nextDelayOverrideMs = null;
         reconnectAttemptsRef.current = attempt;
@@ -10527,6 +10393,7 @@ export function useMeetSocket({
           continue;
         }
 
+        const startedAt = Date.now();
         try {
           const reconnectRoomId = currentRoomIdRef.current;
           if (!reconnectRoomId) {
@@ -10550,11 +10417,6 @@ export function useMeetSocket({
           const canReuseSocket =
             attemptState.mayReuseSocket && socketRef.current?.connected === true;
           attemptState.mayReuseSocket = true;
-          noteEscalation("rebuild-started");
-          cleanupRoomResources({
-            resetRoomId: false,
-            preserveMeetingState: true,
-          });
           lastJoinInfoSourceRef.current = "fresh";
           if (!canReuseSocket) {
             retireSocket(socketRef, onSocketReady);
@@ -10562,13 +10424,18 @@ export function useMeetSocket({
               ? "fresh-first"
               : "held-first";
             attemptState.heldJoinInfoTried = true;
-            await connectSocket(reconnectRoomId, { reconnectJoinInfo });
+            await connectSocket(reconnectRoomId, { reconnectJoinInfo, joinLookup });
             attemptState.refreshIceServers = false;
           } else {
             setMeetError(null);
           }
           if (reconnectGeneration !== reconnectGenerationRef.current) return;
           if (intentionalDisconnectRef.current) return;
+          noteEscalation("rebuild-started");
+          cleanupRoomResources({
+            resetRoomId: false,
+            preserveMeetingState: true,
+          });
           applyRequestedRelayPolicy("renew");
 
           const joinOptions = joinOptionsRef.current;
@@ -10607,6 +10474,7 @@ export function useMeetSocket({
             await connectSocket(reconnectRoomId, {
               sfuUrlOverride: joinError.redirectUrl,
               reconnectJoinInfo: "fresh-first",
+              joinLookup,
             });
             if (intentionalDisconnectRef.current) return;
             joinResult = await joinRoomInternal(reconnectRoomId, stream, joinOptions, "before-the-call");
@@ -10636,6 +10504,10 @@ export function useMeetSocket({
             finishRoomEnded(err.notice);
             return;
           }
+          if (err instanceof DialAgain) {
+            attemptState.skipNextDelay = true;
+            continue;
+          }
           if (err instanceof JoinIdentityChangedError) {
             cleanupRoomResources({
               resetRoomId: false,
@@ -10647,6 +10519,7 @@ export function useMeetSocket({
           attemptState.lastError = err;
           const reconnectFailure = describeReconnectFailure(err);
           const failureKind = getReconnectFailureKind(err);
+          attemptState.lastAttemptTookMs = Date.now() - startedAt;
           attemptState.retryingForRoom = false;
           let isRecoverable = failureKind !== "final";
           const usedHeldJoinInfo = lastJoinInfoSourceRef.current === "held";
@@ -10738,6 +10611,7 @@ export function useMeetSocket({
         recoverable: true,
       });
     } finally {
+      joinLookup.drop();
       noteEscalation("escalation-settled");
       if (reconnectGeneration === reconnectGenerationRef.current) {
         reconnectInFlightRef.current = false;
@@ -10825,8 +10699,6 @@ export function useMeetSocket({
   useEffect(() => {
     if (typeof window === "undefined") return;
 
-    let lastEventLoopHeartbeatAt = Date.now();
-
     const scheduleForegroundRecovery = () => {
       if (foregroundRecoveryTimeoutRef.current) {
         window.clearTimeout(foregroundRecoveryTimeoutRef.current);
@@ -10852,32 +10724,11 @@ export function useMeetSocket({
       scheduleForegroundRecovery();
     };
 
-    const handleEventLoopHeartbeat = () => {
-      const now = Date.now();
-      const gapMs = now - lastEventLoopHeartbeatAt;
-      lastEventLoopHeartbeatAt = now;
-
-      if (gapMs < SUSPENDED_EVENT_LOOP_GAP_MS) return;
-      if (document.visibilityState !== "visible") return;
-
-      console.warn(
-        "[Meets] Browser event loop was suspended; recovering meeting media.",
-        { gapMs },
-      );
-      scheduleForegroundRecovery();
-    };
-
-    const eventLoopHeartbeatInterval = window.setInterval(
-      handleEventLoopHeartbeat,
-      SUSPENDED_EVENT_LOOP_CHECK_MS,
-    );
-
     document.addEventListener("visibilitychange", handleVisibilityChange);
     window.addEventListener("pageshow", handlePageShow);
     window.addEventListener("focus", handleFocus);
 
     return () => {
-      window.clearInterval(eventLoopHeartbeatInterval);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.removeEventListener("pageshow", handlePageShow);
       window.removeEventListener("focus", handleFocus);
@@ -11874,6 +11725,7 @@ export function useMeetSocket({
     retryReconnect,
     forgetCameraDelivery,
     mediaPathHealth,
+    isCallCutOff,
     reconnectPhase,
     admittedAt,
     reconnectInFlight,

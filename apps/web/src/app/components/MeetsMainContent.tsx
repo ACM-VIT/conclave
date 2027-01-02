@@ -371,6 +371,7 @@ interface MeetsMainContentProps {
   hostUserIds: string[];
   ownerUserIds: string[];
   isNetworkOffline: boolean;
+  isReconnecting: boolean;
   serverRestartNotice?: string | null;
   adminNotice?: AdminNoticeNotification | null;
   isTtsDisabled: boolean;
@@ -649,6 +650,7 @@ export default function MeetsMainContent({
   hostUserIds,
   ownerUserIds,
   isNetworkOffline,
+  isReconnecting,
   serverRestartNotice = null,
   adminNotice = null,
   isTtsDisabled,
@@ -2261,6 +2263,7 @@ export default function MeetsMainContent({
           <ConnectionBanner
             state={connectionState}
             isOffline={isNetworkOffline}
+            isReconnecting={isReconnecting}
             serverRestartNotice={serverRestartNotice}
           />
           <SecondDeviceSoundNotice

@@ -20,6 +20,7 @@ const createHarness = (
 ) => {
   const handlers = new Map<string, (...args: never[]) => void>();
   const socket = {
+    io: { on: vi.fn(), engine: { transport: { close: vi.fn() } } },
     connected: false,
     on: vi.fn((event: string, handler: (...args: never[]) => void) => handlers.set(event, handler)),
     emit: vi.fn(),
@@ -452,6 +453,7 @@ describe("a tab that follows a redirect to another SFU", () => {
   const io = vi.fn((url: string) => {
     const handlers = new Map<string, (...args: never[]) => void>();
     const socket = {
+      io: { on: vi.fn(), engine: { transport: { close: vi.fn() } } },
       url,
       connected: false,
       handlers,
