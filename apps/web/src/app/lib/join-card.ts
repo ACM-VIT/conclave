@@ -160,7 +160,7 @@ export const joinCardWords = (
     ? { title: "Ready to join?", detail: "Check your camera and mic before you join." }
     : { title: "Start or join a meeting", detail: null };
   const alreadyInCall: JoinCardWords = isRoutedRoom
-    ? { title: "You're already in this call", detail: "Switching ends it on your other tab or device." }
+    ? { title: "Already in this call", detail: "Switching ends it on your other tab or device." }
     : { title: ready.title, detail: "You're already in this call" };
   switch (phase.kind) {
     case "ready":

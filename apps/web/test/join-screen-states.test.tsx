@@ -366,12 +366,12 @@ describe("a call the person is in already", () => {
 
   it("moves here with the main button, and says the same until it has", async () => {
     await open({ rooms });
-    expect(heading()).toBe("You're already in this call");
+    expect(heading()).toBe("Already in this call");
     expect(container.textContent).toContain("1 other here");
     await click("Switch here");
     expect(onEnterStart).toHaveBeenCalledExactlyOnceWith("switch");
     expect(onJoinRoom).toHaveBeenCalledExactlyOnceWith(ROOM, "switch");
-    expect(heading()).toBe("You're already in this call");
+    expect(heading()).toBe("Already in this call");
     expect(button("Switching…")).toBeDefined();
   });
 
@@ -400,7 +400,7 @@ describe("a call the person is in already", () => {
     await open();
     await click("Join");
     await setPhase({ kind: "alreadyInCall" });
-    expect(heard()).toContain("You're already in this call.");
+    expect(heard()).toContain("Already in this call.");
     await click("Switch here");
     expect(onJoinRoom).toHaveBeenLastCalledWith(ROOM, "switch");
   });
