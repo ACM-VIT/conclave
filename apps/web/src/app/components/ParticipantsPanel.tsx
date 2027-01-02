@@ -74,6 +74,9 @@ interface ParticipantsPanelProps {
 const ICON = 18;
 const STROKE = 1.75;
 
+const isReconnecting = ({ connectionStatus }: Participant) =>
+  connectionStatus?.state === "reconnecting";
+
 const getAdminActionError = (
   response: unknown,
   fallbackMessage: string,
@@ -141,6 +144,7 @@ function ParticipantsPanel({
   const displayParticipants = localParticipant
     ? [localParticipant, ...participantsList]
     : participantsList;
+  const awayCount = displayParticipants.filter(isReconnecting).length;
   const pendingList = pendingUsers ? Array.from(pendingUsers.entries()) : [];
   const [expandedUserId, setExpandedUserId] = useState<string | null>(null);
   const [isPendingExpanded, setIsPendingExpanded] = useState(true);
@@ -375,7 +379,7 @@ function ParticipantsPanel({
     >
       <PanelHeader
         title="Participants"
-        note={displayParticipants.length}
+        note={displayParticipants.length - awayCount}
         onClose={onClose}
         closeLabel="Close participants panel"
       />
@@ -750,6 +754,11 @@ function ParticipantsPanel({
                     {isMe && (
                       <span className="shrink-0 rounded-md bg-white/[0.06] px-1.5 py-0.5 text-[11px] font-medium text-[#a1a1aa]">
                         You
+                      </span>
+                    )}
+                    {isReconnecting(participant) && (
+                      <span className="shrink-0 rounded-md bg-white/[0.06] px-1.5 py-0.5 text-[11px] font-medium text-[#a1a1aa]">
+                        Reconnecting
                       </span>
                     )}
                     {isHost && (

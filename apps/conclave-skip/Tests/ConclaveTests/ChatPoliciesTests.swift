@@ -410,6 +410,86 @@ struct ChatViewModelWiringTests {
         #expect(viewModel.chat.timeline.rowIds.contains("s-9"))
     }
 
+    @Test func whoReactedStillHasANameAfterTheyLeave() async {
+        let viewModel = joinedViewModel()
+        let avery = "avery@example.com#w1"
+        viewModel.state.participants[avery] = Participant(id: avery, displayName: "Avery Lee")
+        viewModel.state.displayNames = [avery: "Avery Lee"]
+        viewModel.state.chatMessages = [
+            ChatMessage(id: "s-1", userId: "local@example.com#local-session", displayName: "Local", content: "hi", roomId: "room-a",
+                        reactions: [ChatMessageReaction(emoji: "👍", userIds: [avery])]),
+        ]
+        #expect(viewModel.chat.reactors(rowId: "s-1", emoji: "👍").map(\.name) == ["Avery Lee"])
+        viewModel.socketManager.onUserLeft?(UserLeftNotification(userId: avery, roomId: "room-a"))
+        #expect(await settle { viewModel.state.participants[avery] == nil })
+        #expect(viewModel.chat.reactors(rowId: "s-1", emoji: "👍").map(\.name) == ["Avery Lee"])
+        #expect(!viewModel.chat.composer.recipients.contains { $0.userId == avery })
+    }
+
+    private func reacted(_ viewModel: MeetingViewModel, by ids: [String]) -> [String] {
+        viewModel.state.chatMessages = [
+            ChatMessage(id: "s-1", userId: "local@example.com#local-session", displayName: "Local", content: "hi", roomId: "room-a",
+                        reactions: [ChatMessageReaction(emoji: "👍", userIds: ids)]),
+        ]
+        return viewModel.chat.reactors(rowId: "s-1", emoji: "👍").map(\.name)
+    }
+
+    private func arrive(_ id: String, _ name: String, in viewModel: MeetingViewModel) {
+        viewModel.socketManager.onUserJoined?(UserJoinedNotification(userId: id, displayName: name, roomId: "room-a"))
+    }
+
+    private func leave(_ id: String, in viewModel: MeetingViewModel) async {
+        viewModel.socketManager.onUserLeft?(UserLeftNotification(userId: id, roomId: "room-a"))
+        #expect(await settle { viewModel.state.participants[id] == nil })
+    }
+
+    @Test func peopleOnOneAccountKeepTheirOwnNamesWhenOneLeaves() async {
+        let viewModel = joinedViewModel()
+        let alice = "person_shared#a1"
+        let bob = "person_shared#b2"
+        arrive(alice, "Alice", in: viewModel)
+        arrive(bob, "Bob", in: viewModel)
+        #expect(await settle { viewModel.state.participants[bob] != nil })
+        await leave(alice, in: viewModel)
+        #expect(reacted(viewModel, by: [alice]) == ["Alice"])
+        #expect(reacted(viewModel, by: [bob]) == ["Bob"])
+    }
+
+    @Test func aNewcomerIsNeverGivenTheNameOfSomebodyWhoLeft() async {
+        let viewModel = joinedViewModel()
+        arrive("person_shared#a1", "Alice", in: viewModel)
+        #expect(await settle { viewModel.state.participants["person_shared#a1"] != nil })
+        await leave("person_shared#a1", in: viewModel)
+        arrive("person_shared#c3", "", in: viewModel)
+        #expect(await settle { viewModel.state.participants["person_shared#c3"] != nil })
+        #expect(viewModel.displayNameForUser("person_shared#c3") == "Participant")
+        #expect(viewModel.displayNameForUser("person_shared#a1") == "Alice")
+    }
+
+    @Test func aNameThatMatchesTheAddressIsKeptAsItWasWritten() async {
+        let viewModel = joinedViewModel()
+        let john = "john.doe@example.com#j1"
+        arrive(john, "John Doe", in: viewModel)
+        #expect(await settle { viewModel.state.participants[john] != nil })
+        #expect(reacted(viewModel, by: [john]) == ["John Doe"])
+        await leave(john, in: viewModel)
+        #expect(reacted(viewModel, by: [john]) == ["John Doe"])
+    }
+
+    @Test func namesOfThePeopleWhoLeftDoNotPileUpForever() {
+        let state = MeetingState(userId: "local#1", sessionId: "1")
+        let count = MeetingState.maxDepartedNames + 20
+        for index in 0..<count {
+            let id = "person_\(index)#s"
+            state.displayNames = [id: "Name \(index)"]
+            state.keepNames(ofDeparting: [id])
+        }
+        state.displayNames = [:]
+        #expect(state.departedNames.count == MeetingState.maxDepartedNames)
+        #expect(state.knownDisplayName(for: "person_0#s") == nil)
+        #expect(state.knownDisplayName(for: "person_\(count - 1)#s") == "Name \(count - 1)")
+    }
+
     @Test func isChatOpenFollowsTheNativeChatPanelOnScreen() {
         let viewModel = joinedViewModel()
         viewModel.state.unreadChatCount = 4

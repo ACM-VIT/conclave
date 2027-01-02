@@ -49,6 +49,7 @@ import { config } from "../config.js";
 import { Admin } from "./Admin.js";
 import { Client } from "./Client.js";
 import type { ProducerType } from "./Client.js";
+import type { LostLine } from "./LostLine.js";
 import type { GameSession } from "../../server/games/engine.js";
 import type { AppDocumentPool } from "../../server/apps/documents/pool.js";
 import {
@@ -325,16 +326,7 @@ export class Room {
   public recoveryPassesVoidUntil: number | null = null;
   public clients: Map<string, Client> = new Map();
   public pendingClients: Map<string, WaitingRequest> = new Map();
-  public pendingDisconnects: Map<
-    string,
-    {
-      timeout: NodeJS.Timeout;
-      socketId: string;
-      startedAt: number;
-      notificationTimeout?: NodeJS.Timeout;
-      notificationEmittedAt?: number;
-    }
-  > = new Map();
+  readonly lostLines = new Map<string, LostLine>();
   public currentScreenShareProducerId: string | null = null;
   public currentQuality: VideoQuality = "standard";
   public userKeysById: Map<string, string> = new Map();
@@ -753,7 +745,7 @@ export class Room {
         isObserver: client.isObserver,
         connected:
           client.socket.connected !== false &&
-          !this.hasPendingDisconnect(client.id),
+          !this.isAbsent(client.id),
         transportConnected: this.isWebcamProofTransportConnected(
           client.id === ownerClientId
             ? client.producerTransport
@@ -1831,14 +1823,7 @@ export class Room {
 
   removeClient(clientId: string): Client | undefined {
     const client = this.clients.get(clientId);
-    const pending = this.pendingDisconnects.get(clientId);
-    if (pending) {
-      clearTimeout(pending.timeout);
-      if (pending.notificationTimeout) {
-        clearTimeout(pending.notificationTimeout);
-      }
-      this.pendingDisconnects.delete(clientId);
-    }
+    this.regainLine(clientId);
     const departing = this.personAtSeat(clientId);
     if (departing) this.reportEvidence.recordDeparture(departing);
     if (client) {
@@ -2247,7 +2232,7 @@ export class Room {
   // or refreshing client can be seeded with prior conversation. Direct messages
   // are intentionally excluded: they are only ever delivered to the sender and
   // target, so they must not be replayed to other participants on join.
-  recordChatMessage(message: ChatMessage): void {
+  recordChatMessage(message: ChatMessage, sendId?: string): void {
     this.reportEvidence.recordMessage(
       message,
       (userId) => this.userKeysById.get(userId) ?? userId,
@@ -2255,7 +2240,7 @@ export class Room {
     if (message.isDirect) {
       return;
     }
-    this.recentChatMessages.push(message);
+    this.recentChatMessages.push(sendId ? { ...message, sendId } : message);
     if (this.recentChatMessages.length > CHAT_HISTORY_LIMIT) {
       this.recentChatMessages.splice(
         0,
@@ -2266,6 +2251,12 @@ export class Room {
 
   getChatHistorySnapshot(): ChatMessage[] {
     return this.recentChatMessages.slice();
+  }
+
+  findSentChatMessage(userId: string, sendId: string): ChatMessage | undefined {
+    return this.recentChatMessages.find(
+      (message) => message.userId === userId && message.sendId === sendId,
+    );
   }
 
   personAtSeat(userId: string): SeatedPerson | null {
@@ -3678,13 +3669,7 @@ export class Room {
     this.cancelWebcamCodecPolicyUpgrade();
     this.webcamReceiverCapacityProofCoordinator.close();
     this.webcamTopLayerDemand.close();
-    for (const pending of this.pendingDisconnects.values()) {
-      clearTimeout(pending.timeout);
-      if (pending.notificationTimeout) {
-        clearTimeout(pending.notificationTimeout);
-      }
-    }
-    this.pendingDisconnects.clear();
+    for (const userId of this.lostLines.keys()) this.regainLine(userId);
     for (const client of this.clients.values()) {
       client.close();
     }
@@ -3741,71 +3726,39 @@ export class Room {
     this.assignMeetingInviteCodeHash(null);
   }
 
-  scheduleDisconnect(
-    userId: string,
-    socketId: string,
-    delayMs: number,
-    onExpire: () => void,
-  ): void {
-    this.clearPendingDisconnect(userId);
-    const timeout = setTimeout(() => {
-      const pending = this.pendingDisconnects.get(userId);
-      if (!pending || pending.socketId !== socketId) return;
-      this.pendingDisconnects.delete(userId);
-      onExpire();
-    }, delayMs);
-    this.pendingDisconnects.set(userId, {
-      timeout,
-      socketId,
-      startedAt: Date.now(),
+  regainLine(userId: string): LostLine | undefined {
+    const line = this.lostLines.get(userId);
+    line?.end();
+    this.lostLines.delete(userId);
+    return line;
+  }
+
+  isAbsent(userId: string): boolean {
+    const line = this.lostLines.get(userId);
+    return line !== undefined && (line.isClosed || line.isAway);
+  }
+
+  get presentCount(): number {
+    let away = 0;
+    for (const { isAway } of this.lostLines.values()) away += isAway ? 1 : 0;
+    return this.clients.size - away;
+  }
+
+  laterSeatOfSamePerson(userId: string): Client | undefined {
+    const userKey = this.userKeysById.get(userId);
+    const seat = this.clients.get(userId);
+    if (userKey === undefined || !seat) return undefined;
+    return [...this.clients.values()].find((other) => {
+      const otherKey = this.userKeysById.get(other.id);
+      return (
+        other !== seat &&
+        other.seatedAt > seat.heardAt &&
+        otherKey !== undefined &&
+        !this.isAbsent(other.id) &&
+        (seat.isWebinarAttendee || !other.isWebinarAttendee) &&
+        this.isSamePerson(userKey, otherKey, "rights")
+      );
     });
-  }
-
-  schedulePendingDisconnectNotification(
-    userId: string,
-    socketId: string,
-    delayMs: number,
-    onNotify: () => void,
-  ): void {
-    const pending = this.pendingDisconnects.get(userId);
-    if (!pending || pending.socketId !== socketId) return;
-    if (pending.notificationTimeout) {
-      clearTimeout(pending.notificationTimeout);
-    }
-    pending.notificationTimeout = setTimeout(() => {
-      const current = this.pendingDisconnects.get(userId);
-      if (!current || current.socketId !== socketId) return;
-      current.notificationTimeout = undefined;
-      current.notificationEmittedAt = Date.now();
-      onNotify();
-    }, delayMs);
-  }
-
-  clearPendingDisconnect(userId: string, socketId?: string): boolean {
-    const pending = this.pendingDisconnects.get(userId);
-    if (!pending) return false;
-    if (socketId && pending.socketId !== socketId) return false;
-    clearTimeout(pending.timeout);
-    if (pending.notificationTimeout) {
-      clearTimeout(pending.notificationTimeout);
-    }
-    this.pendingDisconnects.delete(userId);
-    return true;
-  }
-
-  hasPendingDisconnect(userId: string, socketId?: string): boolean {
-    const pending = this.pendingDisconnects.get(userId);
-    if (!pending) return false;
-    if (socketId && pending.socketId !== socketId) return false;
-    return true;
-  }
-
-  getPendingDisconnectStartedAt(userId: string): number | null {
-    return this.pendingDisconnects.get(userId)?.startedAt ?? null;
-  }
-
-  wasPendingDisconnectNotified(userId: string): boolean {
-    return this.pendingDisconnects.get(userId)?.notificationEmittedAt != null;
   }
 
   get cleanupDeadline(): number | null {
@@ -4275,7 +4228,8 @@ export class Room {
     guestProof: string | undefined = this.guestProofsByUserKey.get(userKey),
     link?: GuestLinkPlan,
   ): boolean {
-    return this.isKeyOf(this.personOf(userKey, reach, guestProof, link?.passes), otherKey);
+    const passes = reach === "rights" ? rightsPassesOf(link) : link?.passes;
+    return this.isKeyOf(this.personOf(userKey, reach, guestProof, passes), otherKey);
   }
 
   guestPassesFor(userKeys: Iterable<string>): Record<string, string[]> {
