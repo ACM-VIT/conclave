@@ -8427,30 +8427,11 @@ final class ConclaveTests: XCTestCase {
         XCTAssertEqual(MeetingReactionFlightPolicy.verticalTravel(availableHeight: 1_000.0), 280.0)
     }
 
-    func testAssistantErrorsNeverExposeGeneratedAndroidClassNames() throws {
-        let prefixedError = NSError(
-            domain: "test",
-            code: 1,
-            userInfo: [
-                NSLocalizedDescriptionKey:
-                    "conclave.module.NativeConclaveAssistantError: Network unavailable.",
-            ]
-        )
-        let expiredError = NSError(
-            domain: "test",
-            code: 2,
-            userInfo: [
-                NSLocalizedDescriptionKey:
-                    "conclave.module.NativeConclaveAssistantError: Conclave assistant authorization is invalid or expired.",
-            ]
-        )
-
+    func testAnExpiredAssistantSignInIsToldInPlainWords() throws {
+        let expired = NativeConclaveAssistantError(message: "Conclave assistant authorization is invalid or expired.",
+                                                   requiresApiKey: false)
         XCTAssertEqual(
-            NativeConclaveAssistantService.presentationMessage(for: prefixedError),
-            "Network unavailable."
-        )
-        XCTAssertEqual(
-            NativeConclaveAssistantService.presentationMessage(for: expiredError),
+            NativeConclaveAssistantService.presentationMessage(for: expired),
             "Conclave AI authorization expired. Please try again."
         )
     }

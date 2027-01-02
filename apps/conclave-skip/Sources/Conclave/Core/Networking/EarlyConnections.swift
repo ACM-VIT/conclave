@@ -114,7 +114,7 @@ final class EarlyOpening {
         do {
             return try await opening.open()
         } catch {
-            guard error.localizedDescription == EarlyConnections.refusal else { throw error }
+            guard error.sentence == EarlyConnections.refusal else { throw error }
             return nil
         }
     }

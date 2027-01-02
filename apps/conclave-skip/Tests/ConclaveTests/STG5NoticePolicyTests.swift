@@ -52,14 +52,13 @@ struct STG5NoticePolicyTests {
                                            isRecapPosting: true, isOnHold: true, pendingUserIds: ["w1"], pendingFirstName: "Sam",
                                            isScreenSharing: true, shareIssue: MeetingNoticePolicy.shareIssueRestoreFailed,
                                            shareIssueSerial: 1, liveNotesProviders: "Sarvam", catchUpMinutes: 3, isAudioOnly: true,
-                                           connectionQuality: .emergency, cameraPermissionRevoked: true,
-                                           microphonePermissionRevoked: true, showsNotificationsPrime: true)
+                                           connectionQuality: .emergency, showsNotificationsPrime: true)
         let android = MeetingNoticePolicy.bannerCandidates(first, hostNotice: notice, currentPanel: "",
                                                            platform: NoticePlatform.android, invitePhase: .nobodyYet)
         #expect(android.map(\.kind) == [NoticeKind.captivePortal, NoticeKind.reconnecting, NoticeKind.serverRestart,
                                          NoticeKind.recapPosting, NoticeKind.onHold, NoticeKind.knock,
                                          NoticeKind.sharing, NoticeKind.shareRestoreFailed, NoticeKind.hostNotice,
-                                         NoticeKind.catchUp, NoticeKind.audioOnly, NoticeKind.permission, NoticeKind.permission,
+                                         NoticeKind.catchUp, NoticeKind.audioOnly,
                                          NoticeKind.invite, NoticeKind.notificationsOff])
         let second = StageNoticeInputs.make(callSession: 1, isHost: true, localUserId: "you", isOffline: true, isAudioPaused: true,
                                             shareIssue: MeetingNoticePolicy.shareIssueNotSending, shareIssueSerial: 2,
@@ -73,7 +72,7 @@ struct STG5NoticePolicyTests {
             priorities.insert(candidate.priority)
             #expect(candidate.lane == .banner && candidate.expiresAtMillis == 0)
         }
-        #expect(priorities == Set(1...17))
+        #expect(priorities == Set(1...16))
         for list in [android, ios] {
             #expect(list.map(\.priority) == list.map(\.priority).sorted())
         }
@@ -82,7 +81,7 @@ struct STG5NoticePolicyTests {
                                                           platform: NoticePlatform.ios)
         #expect(iosAll.first?.kind == NoticeKind.offline)
         #expect(!iosAll.map(\.kind).contains(NoticeKind.captivePortal) && !iosAll.map(\.kind).contains(NoticeKind.notificationsOff))
-        #expect(NoticeKind.bannerKinds.count == 19)
+        #expect(NoticeKind.bannerKinds.count == 18)
     }
 
     @Test func closingOrDecliningTheNotificationsPromptBothRememberTheChoice() {
@@ -232,7 +231,6 @@ struct STG5NoticePolicyTests {
             .onHold: NoticeKind.onHold, .audioPaused: NoticeKind.audioPaused, .shareStalled: NoticeKind.shareNotSending,
             .hostNotice: NoticeKind.hostNotice, .hostNoticeLong: NoticeKind.hostNotice,
             .catchUp: NoticeKind.catchUp, .veryPoor: NoticeKind.veryPoorConnection,
-            .permissionMicrophone: NoticeKind.permission,
         ]
         for (state, kind) in banners {
             #expect(StageFixtureSession(state: state).stage.banner?.kind == kind, "\(state.rawValue)")
@@ -243,7 +241,7 @@ struct STG5NoticePolicyTests {
         #expect(StageFixtureSession(state: .liveNotes).stage.banner == nil)
         let toasts: [StageFixtureState: String] = [
             .toastJoins: NoticeKind.joined, .toastHand: NoticeKind.handRaised, .toastFailure: NoticeKind.actionFailed,
-            .toastChat: NoticeKind.chatPreview, .toastRoute: NoticeKind.routeChanged,
+            .toastChat: NoticeKind.chatPreview, .toastRoute: NoticeKind.routeChanged, .permissionMicrophone: NoticeKind.permission,
         ]
         for (state, kind) in toasts {
             let session = StageFixtureSession(state: state)
@@ -504,6 +502,24 @@ struct STG5NoticePolicyTests {
         stage.post(StageEvent.make(kind: StageEventKind.lostHost))
         #expect(stage.feedbackState.token.kind == .lostHost)
         #expect(stage.toast?.kind == NoticeKind.hostMutedYou)
+    }
+
+    @Test func aRefusedCameraOrMicrophoneIsNamedAndOffersWhatStillHelps() {
+        func toast(_ kind: MeetingActionKind, _ category: MeetingErrorCategory, canAskAgain: [LobbyMediaKind]) -> MeetingNotice? {
+            let center = MeetingNoticeCenter()
+            _ = center.applyState(host(), nowMillis: 0)
+            _ = center.post(MeetingNoticePolicy.event(forFailedMedia: kind, category: category, serverText: "",
+                                                      canAskAgain: { canAskAgain.contains($0) }), nowMillis: 0)
+            return center.toast
+        }
+
+        let camera = toast(.camera, .cameraPermission, canAskAgain: [.microphone])
+        #expect(camera?.kind == NoticeKind.permission && camera?.detail == "camera")
+        #expect(camera?.actions == [NoticeAction.make(NoticeAction.openSettings)])
+        let microphone = toast(.microphone, .microphonePermission, canAskAgain: [.microphone])
+        #expect(microphone?.kind == NoticeKind.permission && microphone?.detail == "microphone")
+        #expect(microphone?.actions == [NoticeAction.make(NoticeAction.retry)])
+        #expect(toast(.camera, .deviceInUse, canAskAgain: [])?.kind == NoticeKind.actionFailed)
     }
 
     @Test func losingTheShareNamesTheNewPresenterOrSaysAHostDidIt() throws {

@@ -107,12 +107,15 @@ internal fun StageCanvas(stage: StagePresenter, renderers: StageRenderers, chrom
         val slots = remember(snapshot, inPip, shown, next) {
             if (inPip) PipStageLayoutPolicy.slots(snapshot.slots, shown = shown, next = next) else snapshot.slots
         }
-        val frames = remember(snapshot, viewport, inPip, shown, next, isGroup, shownRatio) {
+        val stageViewport = if (inPip) stage.viewport else viewport
+        val frames = remember(snapshot, viewport, stageViewport, inPip, shown, next, isGroup, shownRatio) {
+            val stageFrames = StageLayoutPolicy.frames(viewport = stageViewport, kind = snapshot.kind, slots = snapshot.slots,
+                selfCorner = snapshot.selfCorner)
             if (inPip) {
-                PipStageLayoutPolicy.frames(shown = shown, next = next, isGroup = isGroup, shownRatio = shownRatio,
-                    width = maxWidth.value.toDouble(), height = maxHeight.value.toDouble())
+                PipStageLayoutPolicy.frames(shown = shown, next = next, slots = slots, stageFrames = stageFrames, isGroup = isGroup,
+                    shownRatio = shownRatio, width = maxWidth.value.toDouble(), height = maxHeight.value.toDouble())
             } else {
-                StageLayoutPolicy.frames(viewport = viewport, kind = snapshot.kind, slots = snapshot.slots, selfCorner = snapshot.selfCorner)
+                stageFrames
             }
         }
         if (inPip) PipNextPicture(stage)

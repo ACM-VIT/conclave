@@ -3636,6 +3636,10 @@
     "Microphone Access Is Restricted" : {
       "extractionState" : "manual"
     },
+    "Microphone access is off" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "Microphone access is off in Settings." : {
       "extractionState" : "manual"
     },

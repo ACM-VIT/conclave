@@ -157,13 +157,19 @@ struct NoticeBottomLanes: View {
 struct NoticeToastLane: View {
     let stage: StagePresenter
     let screenReader: Bool
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         let current = stage.toast
         let item = ChatPreviewPolicy.isChatPreview(current) ? nil : current.map { NoticeCopy.toastItem($0) }
         ZStack(alignment: .bottom) {
             ConclaveToastHost(item: item, isScreenReaderRunning: screenReader, identifier: "stage.toast",
-                              onAction: { shown in stage.performNoticeAction(noticeId: shown.id, actionId: shown.actionId) },
+                              onAction: { shown in
+                                  if shown.actionId == NoticeAction.openSettings, let url = URL(string: UIApplication.openSettingsURLString) {
+                                      openURL(url)
+                                  }
+                                  stage.performNoticeAction(noticeId: shown.id, actionId: shown.actionId)
+                              },
                               onDismiss: { id in stage.dismissNotice(id: id) })
             ChatPreviewToastHost(stage: stage, screenReader: screenReader)
         }
@@ -233,11 +239,6 @@ enum NoticeCopy {
             return ConclaveStrings.text("Audio-only mode is on. Video is paused for you.")
         case NoticeKind.veryPoorConnection:
             return ConclaveStrings.text("Your connection is very poor. Audio may cut out.")
-        case NoticeKind.permission:
-            if notice.detail == MeetingNoticePolicy.permissionMicrophone {
-                return ConclaveStrings.text("Microphone access is off. Turn it on in Settings.")
-            }
-            return ConclaveStrings.text("Camera access is off. Turn it on in Settings.")
         default:
 
             return ""
@@ -311,6 +312,11 @@ enum NoticeCopy {
 
             if notice.detail == "flipCamera" { return ConclaveStrings.text("Couldn’t switch cameras. Try again.") }
             return ConclaveStrings.text("That didn’t go through. Try again.")
+        case NoticeKind.permission:
+            if notice.detail == MeetingActionKind.microphone.rawValue {
+                return ConclaveStrings.text("Microphone access is off")
+            }
+            return ConclaveStrings.text("Camera access is off")
         case NoticeKind.rateLimited:
             if notice.detail == "hand" { return ConclaveStrings.text("You’re raising your hand too quickly.") }
             return ConclaveStrings.text("You’re reacting too quickly.")

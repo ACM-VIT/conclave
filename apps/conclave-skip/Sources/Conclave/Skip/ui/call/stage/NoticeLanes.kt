@@ -149,7 +149,7 @@ private fun NoticeBanner(stage: StagePresenter, notice: MeetingNotice) {
             action.isEnabled, if (action.id == NoticeAction.retryRecovery) conclaveString("sys_retrying_now") else "") {
             when (action.id) {
                 NoticeAction.expand -> expanded = !expanded
-                NoticeAction.openSettings -> openNoticeSettings(context, notice)
+                NoticeAction.openSettings -> openWifiSettings(context)
                 NoticeAction.shareInvite -> NativeMeetingShare.shareMeetingLink(link = stage.layout.inviteLink, roomId = stage.capsule.title)
                 else -> stage.performNoticeAction(noticeId = notice.id, actionId = action.id)
             }
@@ -202,27 +202,25 @@ private fun NoticeToastLane(stage: StagePresenter, modifier: Modifier) {
         ConclaveToastHost(
             item = item,
             identifier = "stage.toast",
-            onAction = { shown -> stage.performNoticeAction(noticeId = shown.id, actionId = shown.actionId) },
+            onAction = { shown ->
+                if (shown.actionId == NoticeAction.openSettings) PermissionHelper.openAppSettings()
+                stage.performNoticeAction(noticeId = shown.id, actionId = shown.actionId)
+            },
             onDismiss = { id -> stage.dismissNotice(id = id) },
         )
         ChatPreviewSnackbarHost(stage)
     }
 }
 
-private fun openNoticeSettings(context: Context, notice: MeetingNotice) {
-
-    if (notice.kind == NoticeKind.captivePortal) {
-        val intent = if (Build.VERSION.SDK_INT >= 29) Intent(Settings.Panel.ACTION_WIFI) else Intent(Settings.ACTION_WIFI_SETTINGS)
-        val activity = UIApplication.shared.androidActivity
-        if (activity == null) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        try {
-            (activity ?: context).startActivity(intent)
-        } catch (error: Throwable) {
-            NativePerformanceDiagnostics.event("notice_settings_failed", error.message ?: "unknown")
-        }
-        return
+private fun openWifiSettings(context: Context) {
+    val intent = if (Build.VERSION.SDK_INT >= 29) Intent(Settings.Panel.ACTION_WIFI) else Intent(Settings.ACTION_WIFI_SETTINGS)
+    val activity = UIApplication.shared.androidActivity
+    if (activity == null) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    try {
+        (activity ?: context).startActivity(intent)
+    } catch (error: Throwable) {
+        NativePerformanceDiagnostics.event("notice_settings_failed", error.message ?: "unknown")
     }
-    PermissionHelper.openAppSettings()
 }
 
 internal fun noticeBannerKind(notice: MeetingNotice): ConclaveBannerKind = when (notice.severity) {
@@ -256,8 +254,6 @@ internal fun noticeBannerText(notice: MeetingNotice): String = when (notice.kind
     NoticeKind.catchUp -> conclavePlural("stg_banner_catch_up", notice.count, notice.count)
     NoticeKind.audioOnly -> conclaveString("stg_banner_audio_only")
     NoticeKind.veryPoorConnection -> conclaveString("stg_banner_poor_connection")
-    NoticeKind.permission -> if (notice.detail == MeetingNoticePolicy.permissionMicrophone) conclaveString("stg_banner_mic_permission")
-        else conclaveString("stg_banner_camera_permission")
     NoticeKind.notificationsOff -> conclaveString("sys_notif_prime_call")
     else -> ""
 }
@@ -319,6 +315,7 @@ internal fun noticeToastMessage(notice: MeetingNotice): String = when (notice.ki
     NoticeKind.lostHost -> conclaveString("stg_toast_lost_host")
     NoticeKind.routeChanged -> conclaveString("stg_toast_route", notice.name)
     NoticeKind.actionFailed -> when (notice.detail) { "hand" -> conclaveString("stg_toast_hand_failed"); "flipCamera" -> conclaveString("stg_flip_failed"); else -> conclaveString("stg_toast_failed_generic") }
+    NoticeKind.permission -> conclaveString(if (notice.detail == MeetingActionKind.microphone.rawValue) "ctl_mic_denied_title" else "ctl_camera_denied_title")
     NoticeKind.rateLimited -> if (notice.detail == "hand") conclaveString("sys_err_hand_rate") else conclaveString("stg_toast_reaction_rate")
     NoticeKind.voteOpened -> conclaveString("stg_toast_vote_opened", notice.name)
     NoticeKind.resumedMuted -> conclaveString("stg_toast_resumed_muted")

@@ -2,6 +2,8 @@ package conclave.module
 
 import android.graphics.SurfaceTexture
 import android.os.Looper
+import android.view.SurfaceHolder
+import android.view.SurfaceView
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -13,9 +15,11 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.shadows.ShadowChoreographer
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.shadows.ShadowSurfaceView
 import org.webrtc.VideoFrame
-import java.time.Duration
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingDeque
@@ -129,9 +133,12 @@ private class RecordingBackend(private val eglLock: Any = Any()) : VideoRenderBa
         stall.await()
     }
     override fun clear(red: Float, green: Float, blue: Float) { calls.add("clear") }
-    override fun draw(frame: VideoFrame, layout: VideoDrawLayout): Boolean {
-        calls.add("draw")
+    override fun take(frame: VideoFrame): Boolean {
         drawn.add(frame)
+        return true
+    }
+    override fun draw(layout: VideoDrawLayout): Boolean {
+        calls.add("draw")
         layouts.add(layout)
         duringDraw?.invoke()
         return drawSucceeds
@@ -194,13 +201,28 @@ private class CountingTexture : SurfaceTexture(0) {
     override fun release() { releases.incrementAndGet() }
 }
 
+@Implements(SurfaceView::class)
+class SurfaceSizeRequests : ShadowSurfaceView() {
+    @Implementation
+    override fun getHolder(): SurfaceHolder {
+        val holder = super.getHolder()
+        return object : SurfaceHolder by holder {
+            override fun setFixedSize(width: Int, height: Int) { seen.add("$width x $height") }
+            override fun setSizeFromLayout() { seen.add("layout") }
+        }
+    }
+
+    companion object {
+        val seen = mutableListOf<String>()
+    }
+}
+
 @RunWith(RobolectricTestRunner::class)
 class VideoRenderingTests {
     private val backend = RecordingBackend()
     private val buffers = mutableListOf<CountingBuffer>()
     private val frameSizes: MutableList<String> = Collections.synchronizedList(mutableListOf())
     private val firstFrames: MutableList<Int> = Collections.synchronizedList(mutableListOf())
-    private val shownSizes: MutableList<String> = Collections.synchronizedList(mutableListOf())
     private val clockNanos = AtomicLong(1)
 
     @After fun tearDown() { backend.shutdown() }
@@ -209,7 +231,6 @@ class VideoRenderingTests {
         backend = backend, letterboxInBuffer = letterboxInBuffer, backgroundRgb = 0x0A0A0BL,
         onFrameSizeChanged = { width, height -> frameSizes.add("$width x $height") },
         onFirstFramePresented = { generation -> firstFrames.add(generation) },
-        onBufferSizeShown = { generation, width, height -> shownSizes.add("$generation: $width x $height") },
         nanoTime = { clockNanos.get() },
     )
 
@@ -435,27 +456,7 @@ class VideoRenderingTests {
         renderer.onFrame(frame())
         backend.settle()
         assertEquals(listOf("create", "draw", "swap surface-1", "destroy surface-1", "create", "draw", "swap surface-2"), backend.calls.toList())
-        assertEquals(listOf("1: 160 x 62", "1: 320 x 124"), shownSizes.toList())
         assertEquals(listOf(1), firstFrames.toList())
-        assertEveryFrameGivenBack()
-    }
-
-    @Test fun theSizeOfTheBufferOnScreenIsReportedEachTimeItChanges() {
-        val renderer = rendererWithA160By62Window()
-        renderer.attachSurface("window", 1)
-        renderer.onFrame(frame())
-        backend.settle()
-        renderer.onFrame(frame())
-        backend.settle()
-        renderer.windowSized(320, 124)
-        backend.width = 320
-        backend.height = 124
-        renderer.onFrame(frame())
-        backend.settle()
-        renderer.attachSurface("window", 2)
-        renderer.onFrame(frame())
-        backend.settle()
-        assertEquals(listOf("1: 160 x 62", "1: 320 x 124", "2: 320 x 124"), shownSizes.toList())
         assertEveryFrameGivenBack()
     }
 
@@ -727,12 +728,6 @@ class VideoRenderingTests {
         assertLayout(VideoDrawLayout(287, 0, 225, 400, 1f, 1f, mirror = false, clearsSurface = true), layout)
     }
 
-    @Test fun aFitFrameIsBoxedForTheViewWhileTheBufferStillHasTheShapeOfTheViewsOldSize() {
-        val layout = VideoDrawLayoutPolicy.layout(frameWidth = 640, frameHeight = 480, surfaceWidth = 540, surfaceHeight = 1200,
-            viewAspect = 16f / 9f, fit = true, letterboxInBuffer = true, mirror = false)
-        assertLayout(VideoDrawLayout(67, 0, 405, 1200, 1f, 1f, mirror = false, clearsSurface = true), layout)
-    }
-
     @Test fun aFitFrameThatAlreadyMatchesTheSurfaceNeedsNoClear() {
         val layout = VideoDrawLayoutPolicy.layout(frameWidth = 640, frameHeight = 360, surfaceWidth = 320, surfaceHeight = 180,
             viewAspect = 0f, fit = true, letterboxInBuffer = true, mirror = false)
@@ -771,7 +766,7 @@ class VideoRenderingTests {
         assertTrue(backend.layouts.single().mirror)
     }
 
-    @Test fun cornersAreCutOnlyWithARadiusAndInBufferPixels() {
+    @Test fun cornersAreCutOnlyWithARadius() {
         val renderer = renderer()
         backend.width = 200
         backend.height = 150
@@ -779,11 +774,10 @@ class VideoRenderingTests {
         renderer.onFrame(frame())
         backend.settle()
         assertTrue(backend.corners.isEmpty())
-        renderer.cornerRadiusInViewPixels = 42f
-        renderer.viewWidth = 400
+        renderer.cornerRadius = 42f
         renderer.onFrame(frame())
         backend.settle()
-        assertEquals(listOf("200 x 150 r21.0"), backend.corners.toList())
+        assertEquals(listOf("200 x 150 r42.0"), backend.corners.toList())
     }
 
     @Test fun theFrameSizeIsReportedWhenItChangesIncludingAQuarterTurn() {
@@ -797,28 +791,6 @@ class VideoRenderingTests {
         assertEquals(320, renderer.frameWidth)
         assertEquals(180, renderer.frameHeight)
         assertEveryFrameGivenBack()
-    }
-
-    @Test fun aBufferIsNeverLargerThanTheVisiblePartOfTheFrame() {
-        assertEquals(VideoBufferSize(162, 360), VideoBufferSizePolicy.bufferSize(1080, 2400, 640, 360, fit = false))
-        assertEquals(VideoBufferSize(640, 1422), VideoBufferSizePolicy.bufferSize(1080, 2400, 640, 360, fit = true))
-    }
-
-    @Test fun aFrameWithEnoughPixelsKeepsTheBufferAtTheViewSize() {
-        assertEquals(VideoBufferSize(516, 453), VideoBufferSizePolicy.bufferSize(516, 453, 1280, 720, fit = false))
-        assertEquals(VideoBufferSize(516, 453), VideoBufferSizePolicy.bufferSize(516, 453, 640, 360, fit = true))
-        assertEquals(VideoBufferSize(680, 380), VideoBufferSizePolicy.bufferSize(680, 380, 640, 360, fit = false))
-    }
-
-    @Test fun aSmallerBufferKeepsTheViewsShape() {
-        val size = VideoBufferSizePolicy.bufferSize(1080, 2400, 640, 360, fit = false)
-        assertEquals(1080f / 2400f, size.width.toFloat() / size.height.toFloat(), 0.01f)
-    }
-
-    @Test fun unknownOrTinySizesFallBackToTheView() {
-        assertEquals(VideoBufferSize(400, 300), VideoBufferSizePolicy.bufferSize(400, 300, 0, 0, fit = false))
-        assertEquals(VideoBufferSize(0, 300), VideoBufferSizePolicy.bufferSize(0, 300, 640, 360, fit = false))
-        assertEquals(VideoBufferSize(400, 4000), VideoBufferSizePolicy.bufferSize(400, 4000, 32, 32, fit = false))
     }
 
     @Test fun theCornerPassTouchesOnlyTheFourCornerSquares() {
@@ -968,10 +940,6 @@ class VideoRenderingTests {
         shadowOf(Looper.getMainLooper()).idleFor(200, TimeUnit.MILLISECONDS)
     }
 
-    private fun runOneMainFrame() {
-        shadowOf(Looper.getMainLooper()).idleFor(ShadowChoreographer.getFrameDelay())
-    }
-
     private class InvalidationCounter(context: android.content.Context) : android.widget.FrameLayout(context) {
         var count = 0
         override fun onDescendantInvalidated(child: android.view.View, target: android.view.View) {
@@ -1117,15 +1085,6 @@ class VideoRenderingTests {
         assertNotEquals(0, store.revision)
     }
 
-    private fun showPicture(host: SurfaceVideoHost, bufferWidth: Int, bufferHeight: Int, picture: VideoFrame) {
-        backend.width = bufferWidth
-        backend.height = bufferHeight
-        host.surfaceChanged(host.holder, 0, bufferWidth, bufferHeight)
-        host.sink.onFrame(picture)
-        backend.settle()
-        settleMainFrames()
-    }
-
     @Test fun aWindowSizeIsForgottenWithItsSurfaceSoTheNextSurfacesFirstFrameIsNotHeldBack() {
         val host = surfaceHost()
         backend.width = 160
@@ -1144,83 +1103,79 @@ class VideoRenderingTests {
         assertEveryFrameGivenBack()
     }
 
-    @Test fun aSurfaceTilesFirstPictureGoesIntoTheBufferItWasCreatedWithAndTheResizeFollows() {
+    @Config(shadows = [SurfaceSizeRequests::class])
+    @Test fun aPictureOfAnotherSizeIsDrawnOverTheWholeTileAndLeavesItsSurfaceAlone() {
+        SurfaceSizeRequests.seen.clear()
         val host = surfaceHost()
         host.layout(0, 0, 1032, 400)
-        host.sink.onFrame(frame(160, 90))
-        settleMainFrames()
-        assertEquals("a window with no picture was asked to resize", VideoBufferSize(0, 0), host.bufferSize)
+        backend.width = 1032
+        backend.height = 400
         host.surfaceAvailable("window")
-        showPicture(host, 1032, 400, frame(160, 90))
-        assertEquals(listOf("create", "draw", "swap surface-1"), backend.calls.toList())
-        assertTrue(host.hasFrame)
-        assertEquals(VideoBufferSize(160, 62), host.bufferSize)
+        host.surfaceChanged(host.holder, 0, 1032, 400)
+        for (height in listOf(360, 90, 180, 720)) {
+            host.sink.onFrame(frame(height * 16 / 9, height))
+            backend.settle()
+            settleMainFrames()
+        }
+        assertEquals("a new picture size resized the surface under the picture before it", emptyList<String>(), SurfaceSizeRequests.seen)
+        assertEquals(listOf("create") + List(4) { listOf("draw", "swap surface-1") }.flatten(), backend.calls.toList())
+        for (layout in backend.layouts.toList()) {
+            assertLayout(VideoDrawLayout(0, 0, 1032, 400, 1f, 16f / 9f / (1032f / 400f), mirror = false, clearsSurface = false), layout)
+        }
         assertEveryFrameGivenBack()
     }
 
-    @Test fun aTileThatComesBackStartsWithTheBufferOfItsLastPicture() {
-        val store = RendererFrameSizeStore()
-        val left = VideoHostRecords()
-        left.attachFrameSizes(store, "p:r1")
-        left.frameSizeChanged(160, 90)
-        left.detachFrameSizes()
+    @Test fun aTileThatChangesItsSizeIsFilledAgainBeforeTheNextFrameArrives() {
         val host = surfaceHost()
-        host.attachFrameSizes(store, "p:r1")
-        host.layout(0, 0, 1032, 400)
-        assertEquals(VideoBufferSize(160, 62), host.bufferSize)
+        backend.width = 1032
+        backend.height = 400
         host.surfaceAvailable("window")
-        showPicture(host, 160, 62, frame(160, 90))
-        assertEquals("the first picture was followed by a resize", VideoBufferSize(160, 62), host.bufferSize)
-        assertEveryFrameGivenBack()
-    }
-
-    @Test fun aSurfaceTileAsksForItsNextBufferSizeOnlyOnceTheLastOneIsOnScreen() {
-        val host = surfaceHost()
-        host.layout(0, 0, 1032, 400)
-        host.surfaceAvailable("window")
-        showPicture(host, 1032, 400, frame(160, 90))
-        assertEquals(VideoBufferSize(160, 62), host.bufferSize)
-        host.sink.onFrame(frame(320, 180))
+        host.surfaceChanged(host.holder, 0, 1032, 400)
+        host.sink.onFrame(frame())
         backend.settle()
         settleMainFrames()
-        assertEquals("a second size was asked for before the first was on screen", VideoBufferSize(160, 62), host.bufferSize)
-        showPicture(host, 160, 62, frame(320, 180))
-        assertEquals(VideoBufferSize(320, 124), host.bufferSize)
         assertEveryFrameGivenBack()
+        backend.sizeOfTheNextSurface = 504 to 800
+        host.surfaceChanged(host.holder, 0, 504, 800)
+        val callsWhenFinished = mutableListOf<String>()
+        host.surfaceRedrawNeededAsync(host.holder) { callsWhenFinished.addAll(backend.calls) }
+        backend.settle()
+        assertEquals(listOf("create", "draw", "swap surface-1", "destroy surface-1", "create", "draw", "swap surface-2"), callsWhenFinished)
+        assertLayout(VideoDrawLayout(0, 0, 504, 800, (504f / 800f) / (16f / 9f), 1f, mirror = false, clearsSurface = false), backend.layouts.last())
     }
 
-    private fun hostShowingA320By180Picture(width: Int, height: Int): SurfaceVideoHost {
+    @Test fun aTileWithNothingToShowAnswersARedrawAtOnceAndNeverShowsAForgottenPicture() {
         val host = surfaceHost()
-        host.layout(0, 0, width, height)
+        var answers = 0
         host.surfaceAvailable("window")
-        showPicture(host, width, height, frame(320, 180))
-        showPicture(host, host.bufferSize.width, host.bufferSize.height, frame(320, 180))
-        return host
+        val gate = backend.park()
+        host.surfaceRedrawNeededAsync(host.holder) { answers += 1 }
+        assertEquals("the window waited for a tile that has no picture", 1, answers)
+        gate.countDown()
+        host.sink.onFrame(frame())
+        backend.settle()
+        settleMainFrames()
+        host.clearImage()
+        host.surfaceRedrawNeededAsync(host.holder) { answers += 1 }
+        backend.settle()
+        assertEquals(2, answers)
+        assertEquals(1, backend.count("draw"))
     }
 
-    @Test fun aSurfaceTileAsksForItsBufferOnlyOnceANewLayoutHasSettled() {
-        val host = hostShowingA320By180Picture(1920, 1080)
-        assertEquals(VideoBufferSize(320, 180), host.bufferSize)
-        host.layout(0, 0, 1080, 1920)
-        assertEquals("the size of a layout whose fit has not followed yet was asked for", VideoBufferSize(320, 180), host.bufferSize)
-        host.setFit(true)
-        settleMainFrames()
-        assertEquals(VideoBufferSize(320, 569), host.bufferSize)
-        assertEveryFrameGivenBack()
-    }
-
-    @Test fun aSurfaceTileKeepsItsBufferWhileItsSizeChangesFrameAfterFrame() {
-        ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
-        val host = hostShowingA320By180Picture(1920, 1080)
-        for (width in listOf(1600, 1200, 800)) {
-            host.layout(0, 0, width, width * 9 / 16)
-            runOneMainFrame()
-            assertEquals(VideoBufferSize(320, 180), host.bufferSize)
-        }
-        host.layout(0, 0, 160, 90)
-        settleMainFrames()
-        assertEquals(VideoBufferSize(160, 90), host.bufferSize)
-        assertEveryFrameGivenBack()
+    @Test fun aRedrawIsAnsweredEvenWhenItsSurfaceIsGoneOrItsRendererStopped() {
+        val renderer = renderer()
+        val answers = AtomicInteger(0)
+        renderer.attachSurface("window", 1)
+        renderer.onFrame(frame())
+        backend.settle()
+        renderer.detachSurface(null)
+        renderer.redraw { answers.incrementAndGet() }
+        backend.settle()
+        assertEquals(1, answers.get())
+        assertEquals(1, backend.count("draw"))
+        backend.release()
+        renderer.redraw { answers.incrementAndGet() }
+        assertEquals(2, answers.get())
     }
 
     @Test fun aSurfaceIsDestroyedWhenItsCallbackReturnsEvenUnderABusyRenderThreadAndTheNextOneAttaches() {
