@@ -645,7 +645,7 @@ final class MeetingViewModel {
     private var pendingGameVote: GameVoteState?
     private var pendingGameVoteClear = false
     private var webRTCJoinAttemptId: UUID?
-    private var refusedTransportJoinAttemptId: UUID?
+    private var lostMediaJoinAttemptId: UUID?
     private var pendingProducerRetryTask: Task<Void, Never>?
 
     private var muteToggleToken: UUID? = nil {
@@ -669,8 +669,6 @@ final class MeetingViewModel {
     @ObservationIgnored private var micReplay = MicReplaySession()
     @ObservationIgnored private var micReplayTask: Task<Void, Never>?
     @ObservationIgnored private var micReplayPauseToken: UUID?
-    private var isReplacingLocalAudioProducer = false
-    private var localAudioProducerReplacementToken: UUID?
     private var cameraToggleToken: UUID? = nil {
         didSet { requestShellRefresh(); requestStageRefresh() }
     }
@@ -2668,7 +2666,6 @@ final class MeetingViewModel {
                 #endif
                 guard let reportContext, self.isSameCallContext(reportContext) else { return }
                 if heldReport || self.isCameraHoldBlockingVideo { return }
-                self.setLocalCameraOffState(!enabled)
                 self.requestStageRefresh()
                 if enabled {
 
@@ -2681,29 +2678,14 @@ final class MeetingViewModel {
         }
 
         webRTCClient.onLocalAudioEnabledChanged = { [weak self] enabled in
-            let pausedForTest = self?.micReplayPauseToken != nil
             Task { @MainActor in
                 guard let self = self else { return }
                 #if os(macOS) && !SKIP
                 defer { self.testLocalMediaReportHandled?() }
                 #endif
-                if !enabled && pausedForTest { return }
                 if enabled && self.micReplay.isActive {
                     self.webRTCClient.suspendLocalAudioForRecovery()
-                    return
                 }
-                if !enabled,
-                   self.isReplacingLocalAudioProducer,
-                   self.state.connectionState == .joined,
-                   !self.state.mediaPublishingDisabled {
-                    return
-                }
-
-                if enabled, !self.webRTCClient.isLocalAudioPublishingHealthy {
-                    return
-                }
-                self.state.isMuted = !enabled
-                self.syncCallPresenceState()
             }
         }
 
@@ -2863,7 +2845,28 @@ final class MeetingViewModel {
         abandonJoinAttempt()
         recovery.lineLost(now: recoveryClock())
         state.connectionState = .reconnecting
+        endScreenShareOfLostLine()
         driveRecovery()
+    }
+
+    private func endScreenShareOfLostLine() {
+        screenShareToggleToken = nil
+        publishScreenShare(ScreenSharePhasePolicy.ended(screenShare, failure: ScreenShareFailure.none,
+                                                        stopSource: ScreenShareStopSource.recovery))
+        guard state.isScreenSharing else { return }
+        state.isScreenSharing = false
+        clearLocalActiveScreenShareIfNeeded()
+        Task { @MainActor [weak self] in
+            await self?.stopScreenCapture()
+            guard let self, !self.state.isScreenSharing else { return }
+            await self.webRTCClient.closeLocalScreenProducer()
+        }
+    }
+
+    private func retireMediaOfLostLine(keepsAudioRoute: Bool) async {
+        await stopScreenCaptureManager(source: ScreenShareStopSource.recovery)
+        await webRTCClient.cleanup(notifyLocalState: false, preserveCallAudioRouting: keepsAudioRoute)
+        webRTCJoinAttemptId = nil
     }
 
     func retryRecoveryNow() {
@@ -3039,7 +3042,7 @@ final class MeetingViewModel {
             await reassertLocalVideoPublishingIfNeeded(context: eventContext)
         case "refused":
             guard state.connectionState == .joined, !isSettingUpJoinMedia else {
-                refusedTransportJoinAttemptId = webRTCJoinAttemptId
+                lostMediaJoinAttemptId = webRTCJoinAttemptId
                 return
             }
             guard socketManager.isConnected else { return }
@@ -3093,12 +3096,7 @@ final class MeetingViewModel {
         state.waitingFor = nil
 
         if webRTCClient.isConfigured {
-            await stopScreenCaptureManager(source: ScreenShareStopSource.recovery)
-            await webRTCClient.cleanup(
-                notifyLocalState: false,
-                preserveCallAudioRouting: isRecoveryJoin
-            )
-            webRTCJoinAttemptId = nil
+            await retireMediaOfLostLine(keepsAudioRoute: isRecoveryJoin)
             guard isCurrentJoinAttempt(joinAttemptId) else {
                 await cleanupAbandonedJoinAttempt(cleanupMedia: true, joinAttemptId: joinAttemptId)
                 return
@@ -3248,8 +3246,8 @@ final class MeetingViewModel {
             await cleanupAbandonedJoinAttempt(cleanupMedia: true, joinAttemptId: joinAttemptId)
             return false
         }
-        guard refusedTransportJoinAttemptId != joinAttemptId else {
-            throw MeetingActionResponseError(message: "SFU did not accept a transport connection")
+        guard lostMediaJoinAttemptId != joinAttemptId else {
+            throw MeetingActionResponseError(message: "SFU did not answer the media set-up")
         }
         return true
     }
@@ -6038,12 +6036,14 @@ final class MeetingViewModel {
             return true
         }
 
+        let keepsChoice = recovery.isActive && notification.adminEnforced != true
         let wasMuted = state.isMuted
         if await webRTCClient.closeLocalMedia(
             kind: "audio",
             type: ProducerType.webcam.rawValue,
             producerId: notification.producerId
         ) {
+            if keepsChoice { return true }
             if !wasMuted,
                notification.adminEnforced != true,
                state.connectionState == ConnectionState.joined,
@@ -6061,6 +6061,8 @@ final class MeetingViewModel {
                         return true
                     }
                 } catch {
+                    guard isCurrentJoinedCall(actionContext) else { return false }
+                    if rejoinsAfterLineFailure(error) { return true }
                     applyActionError(error, context: actionContext)
                 }
             }
@@ -6078,6 +6080,7 @@ final class MeetingViewModel {
             type: ProducerType.webcam.rawValue,
             producerId: notification.producerId
         ) {
+            if keepsChoice { return true }
 
             if !wasCameraOff,
                notification.adminEnforced != true,
@@ -6106,6 +6109,8 @@ final class MeetingViewModel {
                     showLocalCameraStarted()
                     return true
                 } catch {
+                    guard isCurrentJoinedCall(actionContext) else { return false }
+                    if rejoinsAfterLineFailure(error) { return true }
                     applyActionError(error, context: actionContext)
                 }
             }
@@ -6812,6 +6817,14 @@ final class MeetingViewModel {
 
                 roomRecoveryPass.accept(response, scope: recoveryScope(for: join), attempt: joinAttemptId)
                 if response.status == "waiting" {
+                    if webRTCClient.isConfigured {
+                        await retireMediaOfLostLine(keepsAudioRoute: recovery.isActive)
+                        LocalPreviewController.shared.resetCallCamera()
+                        guard self.activeJoinAttemptId == joinAttemptId else {
+                            await self.cleanupAbandonedJoinAttempt()
+                            return
+                        }
+                    }
                     resetLiveRoomSnapshotStateForJoin()
                     applyJoinSnapshot(response)
                     redirectContinuationPending = false
@@ -7147,10 +7160,7 @@ final class MeetingViewModel {
         } catch {
             guard isCurrentJoinedCall(actionContext) else { return }
             debugLog("[Meeting] Failed to reassert microphone publishing: \(error)")
-            if shouldForceRejoinAfterAudioPublishingFailure(error) {
-                recoverLostLine()
-                return
-            }
+            if rejoinsAfterLineFailure(error) { return }
             rollbackLocalUnmuteAfterAudioPublishingFailure(error)
         }
     }
@@ -7196,18 +7206,6 @@ final class MeetingViewModel {
               !state.mediaPublishingDisabled,
               !state.isMuted,
               allowCurrentMuteToggle || !isMuteToggleInFlight else { return }
-        let replacementToken = UUID()
-        localAudioProducerReplacementToken = replacementToken
-        isReplacingLocalAudioProducer = true
-        defer {
-            Task { @MainActor [weak self] in
-                try? await Task.sleep(nanoseconds: 100_000_000)
-                guard let self,
-                      self.localAudioProducerReplacementToken == replacementToken else { return }
-                self.isReplacingLocalAudioProducer = false
-                self.localAudioProducerReplacementToken = nil
-            }
-        }
         await webRTCClient.closeLocalAudioProducer()
         guard isCurrentJoinedCall(actionContext),
               state.connectionState == ConnectionState.joined,
@@ -7224,10 +7222,7 @@ final class MeetingViewModel {
         } catch {
             guard isCurrentJoinedCall(actionContext) else { return }
             debugLog("[Meeting] Failed to recreate microphone producer after unmute confirmation failure: \(error)")
-            if shouldForceRejoinAfterAudioPublishingFailure(error) {
-                recoverLostLine()
-                return
-            }
+            if rejoinsAfterLineFailure(error) { return }
             rollbackLocalUnmuteAfterAudioPublishingFailure(error)
         }
     }
@@ -7286,20 +7281,10 @@ final class MeetingViewModel {
                 videoPolicyRevision: videoPolicyRevision
             ) else { return }
             debugLog("[Meeting] Failed to reassert camera publishing: \(error)")
-            if shouldDisableCameraIntentAfterPublishingFailure(error) {
-                setLocalCameraOffState(true)
-                reportMediaFailure(error, kind: .camera)
-            }
+            if rejoinsAfterLineFailure(error) { return }
+            setLocalCameraOffState(true)
+            reportMediaFailure(error, kind: .camera)
         }
-    }
-
-    private func shouldDisableCameraIntentAfterPublishingFailure(_ error: Error) -> Bool {
-        let message = error.localizedDescription.lowercased()
-        return message.contains("permission") ||
-            message.contains("no camera") ||
-            message.contains("camera capturer") ||
-            message.contains("video source unavailable") ||
-            message.contains("video track unavailable")
     }
 
     private func syncProducers(context: SocketEventContext? = nil) async {
@@ -7740,7 +7725,11 @@ final class MeetingViewModel {
         } catch {
             guard isCurrentJoinAttempt(joinAttemptId) else { return }
             debugLog("[Meeting] Failed to start audio: \(error)")
-            if !state.isMuted && !isLineAway(error) {
+            guard !isLineFailure(error) else {
+                lostMediaJoinAttemptId = joinAttemptId
+                return
+            }
+            if !state.isMuted {
                 state.isMuted = true
                 syncCallPresenceState()
                 reportMediaFailure(error, kind: .microphone)
@@ -7748,10 +7737,16 @@ final class MeetingViewModel {
         }
     }
 
-    private func isLineAway(_ error: Error) -> Bool {
-        guard !socketManager.isConnected else { return false }
-        let category = MeetingErrorClassifier.classify(error, context: .rejoin).category
-        return category == .offline || category == .serverUnreachable
+    private func isLineFailure(_ error: Error) -> Bool {
+        RejoinFailurePolicy.isLineFailure(
+            MeetingErrorClassifier.classify(error, context: .media, isNetworkOffline: state.isNetworkOffline)
+        )
+    }
+
+    private func rejoinsAfterLineFailure(_ error: Error) -> Bool {
+        guard isLineFailure(error) else { return false }
+        recoverLostLine()
+        return true
     }
 
     private func startJoinCamera(joinAttemptId: UUID?) async -> Bool {
@@ -7782,7 +7777,10 @@ final class MeetingViewModel {
                 guard !isCameraHoldBlockingVideo else { return true }
                 if state.connectionState == .joined && localCameraIntentRevision != cameraIntentRevision { return true }
                 debugLog("[Meeting] Failed to start video: \(error)")
-                guard !isLineAway(error) else { return true }
+                guard !isLineFailure(error) else {
+                    lostMediaJoinAttemptId = joinAttemptId
+                    return true
+                }
                 setLocalCameraOffState(true)
                 reportMediaFailure(error, kind: .camera)
             }
@@ -10622,8 +10620,6 @@ final class MeetingViewModel {
         currentRoomAliases.removeAll()
         activeJoinAttemptId = nil
         releaseLocalToggleGuards()
-        isReplacingLocalAudioProducer = false
-        localAudioProducerReplacementToken = nil
         isDisplayNameUpdateInFlight = false
         adminActionsInFlight.removeAll()
         state.chatMessages.removeAll()
@@ -10902,11 +10898,6 @@ final class MeetingViewModel {
         return staleFailures.contains { message.contains($0) }
     }
 
-    private func shouldForceRejoinAfterAudioPublishingFailure(_ error: Error) -> Bool {
-        let classified = MeetingErrorClassifier.classify(error, context: .media, isNetworkOffline: state.isNetworkOffline)
-        return classified.category == .mediaSessionStale
-    }
-
     private func toggleMuteIntentDuringRecovery() {
         guard state.isRecoveringConnection else { return }
         let newState = !state.isMuted
@@ -10922,21 +10913,15 @@ final class MeetingViewModel {
         guard state.isRecoveringConnection else { return }
         let newState = !state.isCameraOff
         localCameraIntentRevision += 1
-        let intentRevision = localCameraIntentRevision
         setLocalCameraOffState(newState)
 
         guard newState else { return }
-        let lifecycleGeneration = meetingLifecycleGeneration
+        webRTCClient.fenceLocalVideoForHold()
         Task { @MainActor [weak self] in
-
-            guard let self,
-                  self.meetingLifecycleGeneration == lifecycleGeneration,
-                  self.localCameraIntentRevision == intentRevision else { return }
-            self.setLocalCameraOffState(true)
-
+            guard let self, self.state.isCameraOff else { return }
             if self.state.connectionState == .joined {
                 await self.webRTCClient.closeLocalVideoProducer()
-            } else {
+            } else if self.state.isRecoveringConnection {
                 await self.webRTCClient.suspendLocalVideoForRecovery()
             }
         }
@@ -11003,6 +10988,7 @@ final class MeetingViewModel {
                 guard isCurrentJoinedCall(roomId: actionRoomId, joinAttemptId: actionJoinAttemptId) else { return }
 
                 guard newState || localMuteIntentRevision == actionMuteRevision else { return }
+                if rejoinsAfterLineFailure(error) { return }
 
                 state.isMuted = true
                 syncCallPresenceState()
@@ -11072,6 +11058,7 @@ final class MeetingViewModel {
                 guard isCurrentJoinedCall(roomId: actionRoomId, joinAttemptId: actionJoinAttemptId) else { return }
 
                 guard newState || localCameraIntentRevision == actionCameraIntentRevision else { return }
+                if rejoinsAfterLineFailure(error) { return }
                 setLocalCameraOffState(!newState)
                 reportMediaFailure(error, kind: .camera)
             }
@@ -11313,7 +11300,6 @@ final class MeetingViewModel {
                         )
                     }
                     try await ScreenCaptureManager.shared.startCapture(webRTCClient: webRTCClient, presentation: presentation)
-                    publishScreenShare(ScreenSharePhasePolicy.starting(screenShare))
                     guard isCurrentJoinedCall(roomId: actionRoomId, joinAttemptId: actionJoinAttemptId) else {
                         if canOrphanedScreenShareToggleStopCapture() {
                             ScreenCaptureManager.shared.onBroadcastStopped = nil
@@ -11321,6 +11307,7 @@ final class MeetingViewModel {
                         }
                         return
                     }
+                    publishScreenShare(ScreenSharePhasePolicy.starting(screenShare))
                     guard actionVideoPolicyRevision == videoPublishingPolicyRevision,
                           !state.isAudioOnlyMode else {
                         ScreenCaptureManager.shared.onBroadcastStopped = nil
@@ -12250,6 +12237,7 @@ final class MeetingViewModel {
         } catch {
             guard isCurrentJoinedCall(roomId: actionRoomId, joinAttemptId: actionJoinAttemptId) else { return }
             guard muted || localMuteIntentRevision == actionMuteRevision else { return }
+            if rejoinsAfterLineFailure(error) { return }
 
             state.isMuted = muted ? true : previousMuted
             syncCallPresenceState()
@@ -12304,6 +12292,7 @@ final class MeetingViewModel {
             guard isCurrentJoinedCall(roomId: actionRoomId, joinAttemptId: actionJoinAttemptId) else { return }
 
             guard cameraOff || localCameraIntentRevision == actionCameraIntentRevision else { return }
+            if rejoinsAfterLineFailure(error) { return }
             setLocalCameraOffState(previousCameraOff)
             reportMediaFailure(error, kind: .camera)
         }

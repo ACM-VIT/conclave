@@ -29,6 +29,7 @@ struct CallRecoveryTests {
 
     private enum Line {
         case open
+        case waitingRoom
         case away
         case hanging
         case answers(Error)
@@ -39,6 +40,7 @@ struct CallRecoveryTests {
         let call = RejoinHarness()
         let links = LinkRig()
         let clock = Clock()
+        let screen: FakeScreenShareConsent
         var line = Line.open
         var tries = 0
         var isOffline = false
@@ -48,6 +50,17 @@ struct CallRecoveryTests {
         @MainActor init() {
             call.calls.releaseAll()
             call.media.isConfigured = false
+            call.media.testModelsLocalAudioState = true
+            call.media.testReportsLocalVideoState = true
+            let gate = call.media.testCallGate
+            call.media.testCallGate = { [weak media = call.media] name in
+                try await gate?(name)
+                if name.hasPrefix("cleanup(") { media?.isConfigured = false }
+            }
+            let screen = FakeScreenShareConsent(calls: call.calls)
+            self.screen = screen
+            call.media.testReleasesScreenConsent = { screen.releaseConsent($0) }
+            call.viewModel.screenShareConsent = screen
             links.answers["usual"] = .success(())
             let links = links
             let clock = clock
@@ -60,26 +73,46 @@ struct CallRecoveryTests {
                 switch self.line {
                 case .away: throw URLError(.cannotConnectToHost)
                 case .hanging: await withCheckedContinuation { self.hanging.append($0) }
-                case .open, .answers: break
+                case .open, .waitingRoom, .answers: break
                 }
                 return SfuJoinInfo(token: "token", sfuUrl: "https://usual.test", iceServers: nil)
             }
             viewModel.makeOpening = { _ in links.opening() }
             viewModel.socketManager.testJoinRoom = { [weak self] _, _ in
                 if case .answers(let error) = self?.line { throw error }
+                var status = "joined"
+                if case .waitingRoom = self?.line { status = "waiting" }
                 return JoinRoomResponse(rtpCapabilities: RtpCapabilities(codecs: nil, headerExtensions: nil),
-                                        existingProducers: [], status: "joined", roomId: "room-a")
+                                        existingProducers: [], status: status, roomId: "room-a")
             }
             viewModel.premeeting.handleIncomingURL("https://conclave.acmvit.in/room-a")
             viewModel.premeeting.setGuestName("Ana")
         }
 
-        @MainActor func join(micOn: Bool = false) async -> Bool {
-            viewModel.joinRoom(roomId: "room-a", displayName: "Ana", clientId: "test-client")
-            guard await reaches(.joined) else { return false }
+        @MainActor func join(micOn: Bool = false, cameraOn: Bool = false) async -> Bool {
             viewModel.state.isMuted = !micOn
+            viewModel.state.isCameraOff = !cameraOn
+            viewModel.joinRoom(roomId: "room-a", displayName: "Ana", clientId: "test-client")
+            guard await settle({ self.viewModel.state.connectionState == .joined && !self.viewModel.isSettingUpJoinMedia })
+            else { return false }
+            call.media.isConfigured = true
             tries = 0
-            return true
+            return isSending(mic: micOn, camera: cameraOn)
+        }
+
+        @MainActor func isSending(mic: Bool, camera: Bool) -> Bool {
+            call.media.isLocalAudioPublishingHealthy == mic && call.media.hasLocalVideoProducer == camera
+                && viewModel.state.isMuted == !mic && viewModel.state.isCameraOff == !camera
+        }
+
+        @MainActor func shareScreen() async -> Bool {
+            viewModel.toggleScreenShare()
+            return await settle { self.viewModel.state.isScreenSharing && self.screen.holdsAnything }
+        }
+
+        @MainActor func answerHangingTries() {
+            for ask in hanging { ask.resume() }
+            hanging.removeAll()
         }
 
         @MainActor func reaches(_ state: ConnectionState) async -> Bool {
@@ -130,8 +163,7 @@ struct CallRecoveryTests {
         }
 
         @MainActor func finish() async {
-            for ask in hanging { ask.resume() }
-            hanging.removeAll()
+            answerHangingTries()
             await call.finish()
             clock.move(1_000_000)
         }
@@ -267,17 +299,152 @@ struct CallRecoveryTests {
         await rig.finish()
     }
 
-    @Test func aMicrophoneThatCouldNotStartBecauseTheLineFellStaysOn() async {
+    @Test(arguments: ["Socket is not connected", "Timed out waiting for produce acknowledgement"])
+    func aMicrophoneAndCameraThatDidNotStartForWantOfALineStartWithTheNextTry(failure: String) async {
+        let rig = Rig()
+        #expect(await rig.join(micOn: true, cameraOn: true))
+        rig.call.calls.hold("startProducingAudio")
+        rig.call.calls.hold("startProducingVideo")
+        #expect(await rig.lose(.open))
+        #expect(await settle {
+            rig.call.calls.isHolding("startProducingAudio") && rig.call.calls.isHolding("startProducingVideo")
+        })
+        rig.call.calls.fail("startProducingAudio", with: LineFailure(failure))
+        rig.call.calls.fail("startProducingVideo", with: LineFailure(failure))
+        #expect(await settle { rig.viewModel.recovery.phase == .waiting })
+        #expect(await rig.wait(1))
+        #expect(await rig.reaches(.joined))
+        #expect(rig.tries == 2)
+        #expect(rig.isSending(mic: true, camera: true))
+        #expect(rig.viewModel.state.errorMessage == nil)
+        await rig.finish()
+    }
+
+    @Test func aFirstJoinThatLosesTheLineWhileTheCameraStartsKeepsTheCameraOn() async {
+        let rig = Rig()
+        rig.viewModel.state.isCameraOff = false
+        rig.call.calls.hold("startProducingVideo")
+        rig.viewModel.joinRoom(roomId: "room-a", displayName: "Ana", clientId: "test-client")
+        #expect(await settle { rig.call.calls.isHolding("startProducingVideo") })
+        rig.call.calls.fail("startProducingVideo", with: LineFailure("Timed out waiting for produce acknowledgement"))
+        #expect(await settle { rig.tries == 2 })
+        #expect(await rig.reaches(.joined))
+        #expect(rig.isSending(mic: false, camera: true))
+        await rig.finish()
+    }
+
+    enum Change: CaseIterable {
+        case unmute, mute, cameraOn, chatUnmute, chatCameraOn, lostMicrophone, lostCamera
+    }
+
+    @Test(arguments: Change.allCases)
+    func aChangeWhoseAnswerNeverCameKeepsTheChoiceAndRejoins(change: Change) async throws {
+        let rig = Rig()
+        let viewModel = rig.viewModel
+        let startsOn = change == .mute || change == .lostMicrophone || change == .lostCamera
+        #expect(await rig.join(micOn: startsOn, cameraOn: startsOn))
+        let mic = startsOn ? change != .mute : change == .unmute || change == .chatUnmute
+        let camera = startsOn || change == .cameraOn || change == .chatCameraOn
+        let request: String
+        switch change {
+        case .mute: request = "setAudioEnabled(false)"
+        case .unmute, .chatUnmute, .lostMicrophone: request = "startProducingAudio"
+        case .cameraOn, .chatCameraOn, .lostCamera: request = "startProducingVideo"
+        }
+        rig.call.calls.hold(request)
+        switch change {
+        case .unmute, .mute: viewModel.toggleMute()
+        case .cameraOn: viewModel.toggleCamera()
+        case .chatUnmute: viewModel.executeChatCommand(try #require(ChatCommandParser.parse("/unmute")))
+        case .chatCameraOn: viewModel.executeChatCommand(try #require(ChatCommandParser.parse("/camera on")))
+        case .lostMicrophone:
+            rig.call.media.hasLocalAudioProducer = false
+            rig.call.media.onLocalAudioProducerLost?()
+        case .lostCamera:
+            rig.call.media.hasLocalVideoProducer = false
+            rig.call.media.onLocalVideoProducerLost?()
+        }
+        #expect(await settle { rig.call.calls.isHolding(request) })
+        rig.call.calls.fail(request, with: LineFailure("Timed out waiting for an acknowledgement"))
+        #expect(await settle { rig.tries == 1 })
+        #expect(await rig.reaches(.joined))
+        #expect(rig.isSending(mic: mic, camera: camera))
+        #expect(viewModel.state.errorMessage == nil)
+        await rig.finish()
+    }
+
+    @Test func aRejoinThatHasToWaitStopsFilmingAndBeingLetInStartsAgainOnTheSameAudioRoute() async {
+        let rig = Rig()
+        #expect(await rig.join(micOn: true, cameraOn: true))
+        #expect(await rig.lose(.waitingRoom))
+        #expect(await rig.reaches(.waiting))
+        #expect(!rig.call.media.isLocalAudioPublishingHealthy)
+        #expect(!rig.call.media.hasLocalVideoProducer)
+        #expect(!rig.viewModel.state.isMuted && !rig.viewModel.state.isCameraOff)
+        rig.line = .open
+        rig.viewModel.socketManager.onJoinApproved?(JoinDecisionNotification(roomId: "room-a"))
+        #expect(await settle { rig.viewModel.state.connectionState == .joined && !rig.viewModel.isSettingUpJoinMedia })
+        #expect(rig.isSending(mic: true, camera: true))
+        #expect(rig.call.calls.count("releaseCallAudio") == 0)
+        await rig.finish()
+    }
+
+    @Test func aSharedScreenStopsWhenTheLineIsLost() async {
+        let rig = Rig()
+        #expect(await rig.join())
+        #expect(await rig.shareScreen())
+        await rig.loseTheNetwork()
+        #expect(await rig.lose(.away))
+        #expect(!rig.viewModel.state.isScreenSharing)
+        #expect(await settle { !rig.screen.holdsAnything && rig.call.media.testScreenShareGrant == nil })
+        #expect(rig.viewModel.screenShare.phase == .idle)
+        #expect(rig.tries == 0)
+        await rig.finish()
+    }
+
+    @Test func aCameraTurnedOffWhileReconnectingStopsFilmingAlthoughATryStartsRightAfter() async {
+        let rig = Rig()
+        #expect(await rig.join(cameraOn: true))
+        #expect(await rig.lose(.away))
+        #expect(await settle { rig.viewModel.recovery.phase == .waiting })
+        rig.line = .hanging
+        rig.viewModel.toggleCamera()
+        #expect(!rig.call.media.localVideoEnabled)
+        rig.viewModel.retryRecoveryNow()
+        #expect(await settle { rig.call.calls.count("suspendLocalVideoForRecovery") == 1 })
+        #expect(rig.viewModel.state.isCameraOff)
+        await rig.finish()
+    }
+
+    @Test func theLastChoiceMadeWhileReconnectingIsTheOneThatIsSent() async {
+        let rig = Rig()
+        #expect(await rig.join(micOn: true, cameraOn: true))
+        #expect(await rig.lose(.away))
+        #expect(await settle { rig.viewModel.recovery.phase == .waiting })
+        rig.viewModel.toggleCamera()
+        rig.viewModel.toggleMute()
+        #expect(await settle { rig.call.calls.count("suspendLocalVideoForRecovery") == 1 })
+        rig.viewModel.toggleCamera()
+        rig.viewModel.toggleMute()
+        #expect(await rig.call.reportsHandled())
+        rig.line = .open
+        #expect(await rig.wait(1))
+        #expect(await rig.reaches(.joined))
+        #expect(rig.isSending(mic: true, camera: true))
+        await rig.finish()
+    }
+
+    @Test func aMicrophoneTheServerClosedDuringARejoinStaysOn() async {
         let rig = Rig()
         #expect(await rig.join(micOn: true))
-        rig.call.calls.hold("startProducingAudio")
-        #expect(await rig.lose(.open))
-        #expect(await settle { rig.call.calls.isHolding("startProducingAudio") })
-        rig.viewModel.socketManager.isConnected = false
-        rig.call.calls.fail("startProducingAudio", with: SocketLineAway())
-        #expect(await settle { rig.call.calls.outstandingCount == 0 })
+        #expect(await rig.lose(.hanging))
+        rig.call.media.testClosesLocalMedia = rig.call.closesLocalProducerOnce("audio")
+        rig.call.closeLocalMicrophone()
+        #expect(await settle { !rig.call.media.hasLocalAudioProducer })
+        rig.line = .open
+        rig.answerHangingTries()
         #expect(await rig.reaches(.joined))
-        #expect(!rig.viewModel.state.isMuted)
+        #expect(rig.isSending(mic: true, camera: false))
         await rig.finish()
     }
 
@@ -295,7 +462,11 @@ struct CallRecoveryTests {
     }
 }
 
-private struct SocketLineAway: LocalizedError {
-    var errorDescription: String? { "Socket is not connected" }
+private struct LineFailure: LocalizedError {
+    let errorDescription: String?
+
+    init(_ message: String) {
+        errorDescription = message
+    }
 }
 #endif

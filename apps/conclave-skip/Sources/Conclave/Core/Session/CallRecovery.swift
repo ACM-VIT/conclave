@@ -116,6 +116,15 @@ enum RejoinFailurePolicy {
         return false
     }
 
+    static func isLineFailure(_ classified: ClassifiedError) -> Bool {
+        switch classified.category {
+        case .offline, .serverUnreachable, .timedOut, .serverBusy, .serverRestarting, .mediaSessionStale, .notJoined:
+            return true
+        default:
+            return false
+        }
+    }
+
     static func wasRefused(_ classified: ClassifiedError) -> Bool {
         switch classified.category {
         case .offline, .serverUnreachable, .timedOut, .serverBusy, .serverRestarting, .rateLimited, .cancelled:

@@ -490,14 +490,14 @@ struct LocalToggleGuardRecoveryTests {
     }
 
     @Test
-    func failedMuteStaysMutedReportsTheErrorAndFreesTheGuard() async {
+    func aRefusedMuteStaysMutedReportsTheErrorAndFreesTheGuard() async {
         let call = RejoinHarness()
         #expect(await call.join(muted: false))
         call.calls.hold("setAudioEnabled(false)")
         call.viewModel.toggleMute()
         #expect(await settle { call.calls.isHolding("setAudioEnabled(false)") })
 
-        call.calls.fail("setAudioEnabled(false)", with: StubAckTimeout())
+        call.calls.fail("setAudioEnabled(false)", with: StubMediaError("Invalid mute state"))
         #expect(await settle { call.endedToggleCount("toggleMute") == 1 })
         #expect(call.viewModel.state.isMuted)
         #expect(call.viewModel.state.errorMessage != nil)
@@ -1071,11 +1071,11 @@ struct LocalToggleGuardRecoveryTests {
         call.calls.hold("startProducingVideo")
         call.closeLocalCamera()
         #expect(await settle { call.calls.isHolding("startProducingVideo") })
-        #expect(await settle { call.viewModel.state.isCameraOff })
 
         call.viewModel.setAudioOnlyMode(true)
-        call.calls.release("startProducingVideo")
         #expect(await settle { call.calls.count("closeLocalVideoProducer", inGeneration: session) == 1 })
+        call.calls.release("startProducingVideo")
+        #expect(await settle { call.calls.count("closeLocalVideoProducer", inGeneration: session) == 2 })
         #expect(!call.media.hasLocalVideoProducer)
         #expect(await call.reportsHandled())
         #expect(call.viewModel.state.isCameraOff)
