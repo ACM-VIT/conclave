@@ -680,6 +680,7 @@
     <string name="stg_toast_host_camera">A host turned off your camera.</string>
     <string name="stg_toast_host_hand">A host lowered your hand.</string>
     <string name="stg_toast_host_share">A host stopped your screen share.</string>
+    <string name="stg_toast_presenter_replaced">%1$s is presenting now</string>
     <string name="stg_toast_became_host">You’re now a host.</string>
     <string name="stg_toast_lost_host">You’re no longer a host.</string>
     <string name="stg_toast_route">Audio switched to %1$s</string>

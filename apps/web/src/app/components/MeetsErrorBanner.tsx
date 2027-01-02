@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { AlertCircle, X } from "lucide-react";
+import { AlertCircle, Info, X } from "lucide-react";
 import type { MeetError } from "../lib/types";
 import { mediaErrorAdvice } from "../lib/utils";
 import InCallNoticeCard from "./InCallNoticeCard";
@@ -56,8 +56,8 @@ export default function MeetsErrorBanner({
   if (variant === "strip") {
     return (
       <InCallNoticeCard
-        tone="error"
-        icon={AlertCircle}
+        tone={meetError.isNotice ? "neutral" : "error"}
+        icon={meetError.isNotice ? Info : AlertCircle}
         title={meetError.message}
         detail={helperText}
         actionLabel={primaryActionLabel}
@@ -70,7 +70,7 @@ export default function MeetsErrorBanner({
               ? () => setCollapsedError(meetError)
               : onDismiss
         }
-        dismissLabel="Dismiss error"
+        dismissLabel={meetError.isNotice ? "Dismiss" : "Dismiss error"}
       />
     );
   }

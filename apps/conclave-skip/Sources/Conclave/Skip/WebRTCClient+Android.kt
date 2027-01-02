@@ -75,7 +75,6 @@ import kotlin.coroutines.resume
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
 import java.util.UUID
 
 private data class ConsumerGenerationIdentity(
@@ -131,31 +130,25 @@ private enum class PlannedWebcamConsumerResetOutcome(val rawValue: String) {
 }
 
 private class FirstDecodedVideoFrameObserver(
-    track: VideoTrack,
     private val signal: CompletableDeferred<Unit>,
 ) : org.webrtc.VideoSink {
     private val isFinished = AtomicBoolean(false)
-    private val attachedTrack = AtomicReference<VideoTrack?>(track)
+    private var attachment: VideoSinkAttachment? = null
+
+    fun watch(track: VideoTrack) {
+        attachment = VideoSinkAttachment.attach(track, this)
+    }
 
     override fun onFrame(frame: org.webrtc.VideoFrame) {
         if (!isFinished.compareAndSet(false, true)) return
         signal.complete(Unit)
-        mainHandler.post { detach() }
+        mainHandler.post { attachment?.detach() }
     }
 
     fun cancel() {
         isFinished.set(true)
-        detach()
+        attachment?.detach()
         signal.cancel()
-    }
-
-    private fun detach() {
-        val trackToDetach = attachedTrack.getAndSet(null) ?: return
-        try {
-            trackToDetach.removeSink(this)
-        } catch (_: Throwable) {
-
-        }
     }
 
     private companion object {
@@ -1394,7 +1387,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
             return
         }
 
-        VideoTrackLedger.recordClosed(info.consumer)
+        VideoTrackLedger.end(info.consumer)
         if (closeConsumer) {
             closeReceiveConsumer(info.consumer)
             if (notifyServer) {
@@ -2320,6 +2313,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
     }
 
     private fun retireReceiveTransport() {
+        consumers.values.forEach { VideoTrackLedger.end(it.consumer) }
         val transport = receiveTransport ?: return
         val lane = receiveTransportLane
         receiveTransport = null
@@ -2989,9 +2983,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         val videoTrack = if (response.kind == "video") consumer.track as? VideoTrack else null
         val firstFrameSignal = videoTrack?.let { CompletableDeferred<Unit>() }
         val firstFrameObserver = if (videoTrack != null && firstFrameSignal != null) {
-            FirstDecodedVideoFrameObserver(videoTrack, firstFrameSignal).also {
-                videoTrack.addSink(it)
-            }
+            FirstDecodedVideoFrameObserver(firstFrameSignal).also { it.watch(videoTrack) }
         } else {
             null
         }
@@ -5413,7 +5405,6 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         videoSettingsRefreshPending = false
         lastAppliedLocalBandwidthSignature = null
 
-        consumers.values.forEach { VideoTrackLedger.recordClosed(it.consumer) }
         retireReceiveTransport()
         telemetryDuringConsumerCreation.clear()
         microphoneLevel.clear()

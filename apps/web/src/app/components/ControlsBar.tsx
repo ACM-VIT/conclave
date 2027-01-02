@@ -513,6 +513,17 @@ function useClickOutside(
   }, [open, ref, close]);
 }
 
+function useCloseOnEscape(open: boolean, close: () => void) {
+  useEffect(() => {
+    if (!open) return;
+    const handler = ({ key, defaultPrevented }: globalThis.KeyboardEvent) => {
+      if (key === "Escape" && !defaultPrevented) close();
+    };
+    document.addEventListener("keydown", handler);
+    return () => document.removeEventListener("keydown", handler);
+  }, [open, close]);
+}
+
 function LeaveControl({
   onLeave,
   onEndForEveryone,
@@ -680,6 +691,9 @@ function ControlsBar(props: ControlsBarProps) {
   useClickOutside(reactionsOpen, reactionRef, () => setReactionsOpen(false));
   useClickOutside(moreOpen && !compact, moreRef, () => setMoreOpen(false));
   useClickOutside(browserOpen, browserRef, () => setBrowserOpen(false));
+  useCloseOnEscape(reactionsOpen, () => setReactionsOpen(false));
+  useCloseOnEscape(browserOpen, () => setBrowserOpen(false));
+  useCloseOnEscape(moreOpen && !compact && !browserOpen, () => setMoreOpen(false));
 
   const moreRows = config.overflow.filter((row) => !row.paletteOnly);
 
@@ -908,6 +922,7 @@ function ControlsBar(props: ControlsBarProps) {
               <ControlButton
                 icon={Smile}
                 variant={reactionsOpen ? "active" : "default"}
+                expanded={reactionsOpen}
                 size={48}
                 iconSize={ICON}
                 label="Reactions"
@@ -958,6 +973,7 @@ function ControlsBar(props: ControlsBarProps) {
           <ControlButton
             icon={MoreHorizontal}
             variant={moreOpen ? "active" : "default"}
+            expanded={moreOpen}
             size={48}
             iconSize={ICON}
             label="More options"

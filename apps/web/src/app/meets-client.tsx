@@ -37,6 +37,7 @@ import { JoinCardLoading } from "./components/JoinCardLoading";
 import { WebinarCardLoading } from "./components/WebinarCard";
 import MeetingOutcomeScreen from "./components/MeetingOutcomeScreen";
 import AiConsentDialog from "./components/AiConsentDialog";
+import PresentInsteadDialog from "./components/PresentInsteadDialog";
 import GameAnswersConsent from "./components/games/GameAnswersConsent";
 import InCallNoticeCard from "./components/InCallNoticeCard";
 import PersonSafetyProvider from "./components/PersonSafety";
@@ -122,6 +123,7 @@ import {
   PRODUCER_TRANSPORT_PROFILE_ACK_TIMEOUT_MS,
 } from "./lib/producer-transport-network-profile";
 import { useMirrorMyVideo } from "./hooks/useMirrorMyVideo";
+import { usePresentInstead } from "./hooks/usePresentInstead";
 import { useMutedTalkNote } from "./hooks/useMutedTalkNote";
 import { useSilentMicrophone } from "./hooks/useSilentMicrophone";
 import { useScreenWakeLock } from "./hooks/useScreenWakeLock";
@@ -170,6 +172,7 @@ import {
 } from "./lib/network-information";
 import { resolveEffectiveCameraPublishSettings } from "./lib/media-quality-settings";
 import { isSelfViewMirrored, writeMirrorMyVideo } from "./lib/mirror-my-video";
+import { findScreenShareBlock } from "./lib/screen-share-block";
 import { ServerError } from "./lib/server-error";
 import {
   clearMediaDeviceError,
@@ -221,6 +224,7 @@ const VIDEO_EFFECTS_OFF_STATE: VideoEffectsBridgeState = {
   debugStats: null,
 };
 
+const NOTICE_SHOWN_MS = 10000;
 const MEDIA_BLOCKED_ALERT: MeetError = {
   code: "NETWORK_BLOCKED",
   message: NETWORK_BLOCKED_MESSAGE,
@@ -2368,9 +2372,26 @@ export default function MeetsClient({
     },
   );
 
-  useHotkey(HOTKEYS.toggleScreenShare.keys, () => {
-    void toggleScreenShare();
-  }, {
+  const presenterId = useMemo(() => {
+    if (isScreenSharing || !activeScreenShareId) return null;
+    for (const { userId: id, screenShareProducerId } of participants.values()) {
+      if (screenShareProducerId === activeScreenShareId && !isSystemUserId(id)) return id;
+    }
+    return null;
+  }, [activeScreenShareId, isScreenSharing, participants]);
+  const screenShareBlock = findScreenShareBlock({
+    isScreenSharing,
+    isWatching: isWebinarAttendee,
+    isDisabledByHost: isScreenShareDisabledByHost,
+    isAudioOnly: viewSettings.audioOnlyMode,
+  });
+  const presentInstead = usePresentInstead({
+    presenterId,
+    isBlocked: screenShareBlock !== null,
+    toggleScreenShare,
+  });
+
+  useHotkey(HOTKEYS.toggleScreenShare.keys, presentInstead.shareScreen, {
     enabled: connectionState === "joined",
     requireReset: true,
     ignoreInputs: true,
@@ -2847,6 +2868,15 @@ export default function MeetsClient({
     meetError,
     mediaPathHealth: socket.mediaPathHealth,
   });
+  useEffect(() => {
+    if (!meetError?.isNotice || !isDocumentVisible) return;
+    const timer = window.setTimeout(
+      () => setMeetError((current) => (current === meetError ? null : current)),
+      NOTICE_SHOWN_MS,
+    );
+    return () => window.clearTimeout(timer);
+  }, [isDocumentVisible, meetError, setMeetError]);
+
   const reconnectPhase = socket.reconnectPhase;
   const getMeetingConfig = socket.getMeetingConfig;
   const getWebinarConfig = socket.getWebinarConfig;
@@ -3373,6 +3403,12 @@ export default function MeetsClient({
                 </GameAnswersConsent>
               </PersonSafetyProvider>
               <AiConsentDialog request={aiConsentRequest} answer={answerAiConsent} />
+              {presenterId && presentInstead.isAsking ? (
+                <PresentInsteadDialog
+                  presenterName={resolveDisplayName(presenterId)}
+                  answer={presentInstead.answer}
+                />
+              ) : null}
             </MeetVolumeProvider>
           </AuthorityProvider>
         </GameProvider>
@@ -3477,6 +3513,10 @@ export default function MeetsClient({
         setDisplayNameInput={setDisplayNameInput}
         presentationStream={presentationStream}
         presenterName={presenterName || ""}
+        hiddenPresenterName={
+          socket.hiddenPresenterId ? resolveDisplayName(socket.hiddenPresenterId) : null
+        }
+        onShowHiddenScreenShare={socket.showHiddenScreenShare}
         presentationProducerId={presentationProducerId}
         screenShareControlState={screenShareControlState}
         screenShareCaptureController={refs.screenShareCaptureControllerRef.current}
@@ -3543,7 +3583,8 @@ export default function MeetsClient({
         reactionOptions={reactionOptions}
         toggleMute={toggleMute}
         toggleCamera={toggleCamera}
-        toggleScreenShare={toggleScreenShare}
+        toggleScreenShare={presentInstead.shareScreen}
+        screenShareBlock={screenShareBlock}
         toggleChat={toggleChat}
         toggleHandRaised={toggleHandRaised}
         sendReaction={sendReaction}
